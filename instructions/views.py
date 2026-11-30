@@ -79,7 +79,7 @@ BROWSER_ROW_LIMIT = 600
 
 
 def _station_groups(instructions):
-    """بندهای یک محصول/قطعه را به ترتیب رسمی ایستگاه‌ها دسته‌بندی می‌کند."""
+    """دستورالعمل‌های یک محصول/قطعه را به ترتیب رسمی ایستگاه‌ها دسته‌بندی می‌کند."""
     by_station = {}
     for ins in instructions:
         by_station.setdefault(ins.station, []).append(ins)
@@ -91,51 +91,29 @@ def _station_groups(instructions):
 @login_required
 @user_passes_test(_is_staff)
 def knowledge_browser(request):
-    """فهرست همه‌ی محصولات؛ بندهای هر محصول زیر خودش و به تفکیک ایستگاه."""
-    instructions = (WorkInstruction.objects
-                    .select_related('product', 'part', 'condition_material', 'condition_color'))
-    products = (Product.objects.select_related('category')
-                .annotate(total=Count('work_instructions', distinct=True),
-                          active_count=Count('work_instructions', distinct=True,
-                                             filter=Q(work_instructions__active=True)),
-                          warning_count=Count('work_instructions', distinct=True,
-                                              filter=Q(work_instructions__active=True,
-                                                       work_instructions__kind=WorkInstruction.KIND_WARNING)))
-                .order_by('name', 'id'))
-    products = list(products)
-    stats = {
-        'total': instructions.count(),
-        'active': instructions.filter(active=True).count(),
-        'warnings': instructions.filter(active=True, kind=WorkInstruction.KIND_WARNING).count(),
-        'checklists': instructions.filter(active=True, kind=WorkInstruction.KIND_CHECKLIST).count(),
-        'products': sum(1 for p in products if p.total),
-        'empty_products': sum(1 for p in products if not p.total),
-    }
+    """فهرست محصولات با دستورالعمل‌های هر کدام؛ فقط یک جست‌وجو (نام محصول/قطعه، عنوان و متن)."""
+    products = list(
+        Product.objects.select_related('category')
+        .annotate(total=Count('work_instructions', distinct=True),
+                  active_count=Count('work_instructions', distinct=True,
+                                     filter=Q(work_instructions__active=True)),
+                  warning_count=Count('work_instructions', distinct=True,
+                                      filter=Q(work_instructions__active=True,
+                                               work_instructions__kind=WorkInstruction.KIND_WARNING)))
+        .order_by('name', 'id'))
 
     q = (request.GET.get('q') or '').strip()
-    station = request.GET.get('station') or ''
-    kind = request.GET.get('kind') or ''
-    status = request.GET.get('status') or ''
-    product_id = request.GET.get('product') or ''
-    empty_only = status == 'empty'
-
-    filtered = instructions
+    instructions = (WorkInstruction.objects
+                    .select_related('product', 'part', 'condition_material', 'condition_color'))
+    name_ids = set()
     if q:
-        filtered = filtered.filter(Q(title__icontains=q) | Q(body__icontains=q))
-    if station:
-        filtered = filtered.filter(station=station)
-    if kind:
-        filtered = filtered.filter(kind=kind)
-    if status == 'active':
-        filtered = filtered.filter(active=True)
-    elif status == 'inactive':
-        filtered = filtered.filter(active=False)
-    if product_id.isdigit():
-        filtered = filtered.filter(product_id=int(product_id), part__isnull=True)
+        instructions = instructions.filter(
+            Q(title__icontains=q) | Q(body__icontains=q)
+            | Q(product__name__icontains=q) | Q(part__name__icontains=q))
+        name_ids = set(Product.objects.filter(name__icontains=q).values_list('pk', flat=True))
 
-    narrowed = bool(q or station or kind or status in ('active', 'inactive'))
-    matched = 0 if empty_only else filtered.count()
-    rows = [] if empty_only else list(filtered.order_by('station', 'sequence', 'id')[:BROWSER_ROW_LIMIT])
+    matched = instructions.count()
+    rows = list(instructions.order_by('station', 'sequence', 'id')[:BROWSER_ROW_LIMIT])
 
     by_product, by_part = {}, {}
     for ins in rows:
@@ -144,43 +122,29 @@ def knowledge_browser(request):
         else:
             by_part.setdefault(ins.part_id, []).append(ins)
 
-    groups = []
+    groups_with, groups_empty = [], []
     for p in products:
         items = by_product.get(p.pk, [])
-        if empty_only:
-            if p.total:
-                continue
-        elif product_id.isdigit():
-            if p.pk != int(product_id):
-                continue
-        elif narrowed and not items:
+        if q and not items and p.pk not in name_ids:
             continue
-        groups.append({'product': p, 'stations': _station_groups(items), 'shown': len(items),
-                       'open': bool(items) and (narrowed or product_id.isdigit())})
+        group = {'product': p, 'stations': _station_groups(items), 'shown': len(items),
+                 'open': bool(q and items)}
+        (groups_with if p.total else groups_empty).append(group)
 
-    part_groups = []
-    if not product_id.isdigit() and not empty_only:
-        for items in by_part.values():
-            part_groups.append({'part': items[0].part, 'stations': _station_groups(items), 'shown': len(items),
-                                'open': narrowed})
-        part_groups.sort(key=lambda g: (g['part'].name or '', g['part'].pk))
+    part_groups = [{'part': items[0].part, 'stations': _station_groups(items), 'shown': len(items), 'open': bool(q)}
+                   for items in by_part.values()]
+    part_groups.sort(key=lambda g: (g['part'].name or '', g['part'].pk))
 
-    context = {
-        'stats': stats,
-        'groups': groups,
+    return render(request, 'instructions/browser.html', {
+        'q': q,
+        'groups_with': groups_with,
+        'groups_empty': groups_empty,
         'part_groups': part_groups,
         'rows': rows,
         'matched': matched,
         'truncated': matched > len(rows),
         'row_limit': BROWSER_ROW_LIMIT,
-        'narrowed': narrowed or empty_only or product_id.isdigit(),
-        'all_products': products,
-        'stations': WorkInstruction.STATION_FILTER_CHOICES,
-        'kinds': WorkInstruction.KIND_CHOICES,
-        'filters': {'q': q, 'station': station, 'kind': kind, 'status': status, 'product': product_id},
-        'cnc_setup_active': get_active_setup() is not None,
-    }
-    return render(request, 'instructions/browser.html', context)
+    })
 
 
 def _group_for_editor(product):
@@ -379,7 +343,7 @@ def checklist_toggle(request):
 
     ins = get_object_or_404(WorkInstruction, pk=instruction_id)
     if ins.kind != WorkInstruction.KIND_CHECKLIST:
-        return _json_error('این بند چک‌لیست نیست.')
+        return _json_error('این دستورالعمل چک‌لیست نیست.')
     if line_index < 0 or line_index >= len(ins.body_lines()):
         return _json_error('شماره‌ی خط با متن فعلی هم‌خوانی ندارد.')
     item = get_object_or_404(OrderItem, pk=order_item_id)

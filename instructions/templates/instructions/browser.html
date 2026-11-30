@@ -1,16 +1,7 @@
 {% extends 'instructions/base.html' %}
-{% block title %}بندها{% endblock %}
+{% block title %}دستورالعمل‌ها{% endblock %}
 {% block head %}
 <style>
-  .stats { display: flex; flex-wrap: wrap; gap: 8px 28px; padding: 4px 0 10px; }
-  .stats a { display: flex; flex-direction: column; color: inherit; text-decoration: none; }
-  .stats a:hover b { color: var(--accent); }
-  .stats b { font-size: 22px; line-height: 1.3; }
-  .stats span { font-size: 12px; color: var(--muted); }
-  .filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
-  .filters input, .filters select { font: inherit; padding: 5px 10px; border: 1px solid var(--line); border-radius: 7px; background: #fff; max-width: 100%; }
-  .filters input[type=text] { flex: 1; min-width: 180px; }
-  .result-line { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 6px 0 12px; }
 
   .prod-list { display: flex; flex-direction: column; gap: 8px; }
   details.prod, .prod.flat { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -39,53 +30,33 @@
   .ins-row.off { opacity: .6; }
   .off-text { color: var(--danger); }
   .sect-note { margin: 0 0 8px; }
+  .search { display: flex; gap: 8px; margin: 4px 0 14px; }
+  .search input { flex: 1; min-width: 0; font: inherit; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .group-title { display: flex; align-items: baseline; gap: 8px; margin: 22px 0 8px; font-size: 14px; }
+  details.more > summary { cursor: pointer; font-weight: 700; padding: 6px 0; list-style: none; }
+  details.more > summary::-webkit-details-marker { display: none; }
+  details.more > summary::before { content: "◂"; color: var(--muted); font-size: 11px; margin-inline-end: 8px; display: inline-block; transition: transform .15s; }
+  details.more[open] > summary::before { transform: rotate(-90deg); }
 </style>
 {% endblock %}
 {% block body %}
-<header class="doc-head"><div>
-  <h1>بندها</h1>
-  <div class="meta"><span>هر محصول با بندهای خودش؛ برای نوشتن یا ویرایش، «ویرایش» محصول را بزنید.</span></div>
-</div></header>
+<header class="doc-head"><div><h1>دستورالعمل‌ها</h1></div></header>
 
-<div class="stats">
-  <a href="?status=active"><b>{{ stats.active }}</b><span>بند فعال</span></a>
-  <a href="?kind=warning&status=active"><b>{{ stats.warnings }}</b><span>هشدار فعال</span></a>
-  <a href="?kind=checklist&status=active"><b>{{ stats.checklists }}</b><span>چک‌لیست فعال</span></a>
-  <a href="."><b>{{ stats.products }}</b><span>محصول دارای بند</span></a>
-  <a href="?status=empty"><b>{{ stats.empty_products }}</b><span>محصول بدون بند</span></a>
-  <a href="."><b>{{ stats.total }}</b><span>کل بندها</span></a>
-</div>
-
-<form class="filters" method="get">
-  <input type="text" name="q" value="{{ filters.q }}" placeholder="جست‌وجو در عنوان و متن بندها" aria-label="جست‌وجو">
-  <select name="product" aria-label="محصول"><option value="">همه‌ی محصولات</option>
-    {% for p in all_products %}<option value="{{ p.pk }}" {% if filters.product == p.pk|stringformat:'s' %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select>
-  <select name="station" aria-label="ایستگاه"><option value="">همه‌ی ایستگاه‌ها</option>
-    {% for code, label in stations %}<option value="{{ code }}" {% if filters.station == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-  <select name="kind" aria-label="نوع"><option value="">همه‌ی انواع</option>
-    {% for code, label in kinds %}<option value="{{ code }}" {% if filters.kind == code %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-  <select name="status" aria-label="وضعیت"><option value="">فعال و غیرفعال</option>
-    <option value="active" {% if filters.status == 'active' %}selected{% endif %}>فقط فعال</option>
-    <option value="inactive" {% if filters.status == 'inactive' %}selected{% endif %}>فقط غیرفعال</option>
-    <option value="empty" {% if filters.status == 'empty' %}selected{% endif %}>محصولات بدون بند</option></select>
-  <button class="btn primary" type="submit">اعمال فیلتر</button>
-  {% if narrowed %}<a class="btn" href=".">پاک‌کردن فیلترها</a>{% endif %}
+<form class="search" method="get" role="search">
+  <input type="search" name="q" value="{{ q }}" placeholder="جست‌وجوی محصول، قطعه یا متن دستورالعمل" aria-label="جست‌وجو" autofocus>
+  <button class="btn primary" type="submit">جست‌وجو</button>
+  {% if q %}<a class="btn" href=".">پاک‌کردن</a>{% endif %}
 </form>
 
-{% if narrowed and filters.status != 'empty' %}
-  <div class="result-line hint">
-    <span>{{ matched }} بند در {{ groups|length }} محصول{% if part_groups %} و {{ part_groups|length }} قطعه{% endif %}</span>
-    {% if truncated %}<span class="off-text">فقط {{ row_limit }} بند اول نمایش داده شد؛ فیلتر را دقیق‌تر کنید.</span>{% endif %}
-  </div>
+{% if q %}
+  <p class="hint">{{ matched }} دستورالعمل پیدا شد{% if truncated %} — فقط {{ row_limit }} مورد اول نمایش داده شد؛ عبارت دقیق‌تری بنویسید{% endif %}.</p>
 {% endif %}
 
-<section class="station">
-  <h2>محصولات</h2>
-  {% if groups %}
-    <div class="prod-list">
-      {% for g in groups %}
-        {% with p=g.product %}
-          {% if p.total and g.stations %}
+{% if groups_with %}
+  <div class="prod-list">
+    {% for g in groups_with %}
+          {% with p=g.product %}
+          {% if g.stations %}
           <details class="prod" {% if g.open %}open{% endif %}>
             <summary>
               <span class="name"><bdi>{{ p.name }}</bdi></span>
@@ -110,35 +81,47 @@
             <span class="name"><bdi>{{ p.name }}</bdi></span>
             <span class="hint">{{ p.category.name|default:'بدون دسته' }}</span>
             <span class="grow"></span>
-            {% if p.total %}
-              <span class="badge">{{ p.active_count }} فعال از {{ p.total }}</span>
-              <a class="btn sm primary" href="{% url 'instructions:product_editor' p.pk %}">ویرایش</a>
-              <a class="btn sm" href="{% url 'instructions:product_doc' p.pk %}">سند</a>
-            {% else %}
-              <span class="badge">بدون بند</span>
-              <a class="btn sm primary" href="{% url 'instructions:product_editor' p.pk %}">شروع نوشتن</a>
-            {% endif %}
+            <span class="badge">{{ p.active_count }} فعال از {{ p.total }}</span>
+            <a class="btn sm primary" href="{% url 'instructions:product_editor' p.pk %}">ویرایش</a>
+            <a class="btn sm" href="{% url 'instructions:product_doc' p.pk %}">سند</a>
           </div>
           {% endif %}
-        {% endwith %}
+          {% endwith %}
+        {% endfor %}
+  </div>
+{% endif %}
+
+{% if groups_empty %}
+  <details class="more" {% if q or not groups_with %}open{% endif %} style="margin-top:18px">
+    <summary>محصولات بدون دستورالعمل ({{ groups_empty|length }})</summary>
+    <div class="prod-list">
+      {% for g in groups_empty %}
+        <div class="prod flat">
+          <span class="name"><bdi>{{ g.product.name }}</bdi></span>
+          <span class="hint">{{ g.product.category.name|default:'بدون دسته' }}</span>
+          <span class="grow"></span>
+          <a class="btn sm primary" href="{% url 'instructions:product_editor' g.product.pk %}">شروع نوشتن</a>
+        </div>
       {% endfor %}
     </div>
-  {% else %}
-    <div class="empty">{% if narrowed %}موردی با این فیلترها پیدا نشد.{% else %}محصولی ثبت نشده است.{% endif %}</div>
-  {% endif %}
-</section>
+  </details>
+{% endif %}
+
+{% if not groups_with and not groups_empty and not part_groups %}
+  <div class="empty">{% if q %}موردی پیدا نشد.{% else %}محصولی ثبت نشده است.{% endif %}</div>
+{% endif %}
 
 {% if part_groups %}
 <section class="station">
-  <h2>بندهای سطح قطعه</h2>
-  <p class="hint sect-note">این بندها به یک قطعه وصل‌اند، نه به محصول؛ ویرایش آن‌ها از ادمین انجام می‌شود.</p>
+  <h2>دستورالعمل‌های سطح قطعه</h2>
+  <p class="hint sect-note">این دستورالعمل‌ها به یک قطعه وصل‌اند، نه به محصول؛ ویرایش آن‌ها از ادمین انجام می‌شود.</p>
   <div class="prod-list">
     {% for g in part_groups %}
       <details class="prod" {% if g.open %}open{% endif %}>
         <summary>
           <span class="name"><bdi>{{ g.part.name }}</bdi></span>
           <span class="grow"></span>
-          <span class="badge">{{ g.shown }} بند</span>
+          <span class="badge">{{ g.shown }} دستورالعمل</span>
         </summary>
         <div class="prod-body">
           {% for st in g.stations %}
@@ -153,6 +136,4 @@
   </div>
 </section>
 {% endif %}
-
-<p class="hint" style="margin-top:20px">راه‌اندازی CNC: {% if cnc_setup_active %}فعال{% else %}ثبت نشده{% endif %}</p>
 {% endblock %}

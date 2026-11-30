@@ -48,7 +48,7 @@ class WorkInstructionQuerySet(models.QuerySet):
 
 
 class WorkInstruction(models.Model):
-    """یک بند دانش تولید: مرحله، نکته، هشدار، چک‌لیست یا مشخصات فنی."""
+    """یک دستورالعمل دانش تولید: مرحله، نکته، هشدار، چک‌لیست یا مشخصات فنی."""
 
     GENERAL = 'general'
 
@@ -96,7 +96,7 @@ class WorkInstruction(models.Model):
     title = models.CharField(max_length=200, verbose_name='عنوان')
     body = models.TextField(
         blank=True, verbose_name='متن',
-        help_text='هر خط یک بند جدا نمایش داده می‌شود؛ در چک‌لیست هر خط یک تیک است.',
+        help_text='هر خط یک دستورالعمل جدا نمایش داده می‌شود؛ در چک‌لیست هر خط یک تیک است.',
     )
     condition_material = models.ForeignKey(
         Material, null=True, blank=True, on_delete=models.SET_NULL,
@@ -124,8 +124,8 @@ class WorkInstruction(models.Model):
     objects = WorkInstructionQuerySet.as_manager()
 
     class Meta:
-        verbose_name = 'بند'
-        verbose_name_plural = 'بندها'
+        verbose_name = 'دستورالعمل'
+        verbose_name_plural = 'دستورالعمل‌ها'
         ordering = ('station', 'sequence', 'id')
 
     def __str__(self):
@@ -134,9 +134,9 @@ class WorkInstruction(models.Model):
 
     def clean(self):
         if not self.product_id and not self.part_id:
-            raise ValidationError('بند باید به یک محصول یا یک قطعه وصل باشد.')
+            raise ValidationError('دستورالعمل باید به یک محصول یا یک قطعه وصل باشد.')
         if self.product_id and self.part_id:
-            raise ValidationError('بند فقط یکی از محصول یا قطعه را می‌پذیرد.')
+            raise ValidationError('دستورالعمل فقط یکی از محصول یا قطعه را می‌پذیرد.')
 
     @property
     def badge(self):
@@ -161,15 +161,15 @@ class WorkInstructionImage(models.Model):
     """عکس کمکی دستورالعمل (مثلاً صفحه شش‌ضلعی با ضلع‌های علامت‌خورده)."""
 
     instruction = models.ForeignKey(
-        WorkInstruction, on_delete=models.CASCADE, related_name='images', verbose_name='بند',
+        WorkInstruction, on_delete=models.CASCADE, related_name='images', verbose_name='دستورالعمل',
     )
     image = models.ImageField(upload_to='instruction_images/', verbose_name='تصویر')
     caption = models.CharField(max_length=200, blank=True, verbose_name='توضیح تصویر')
     sort_order = models.PositiveIntegerField(default=0, verbose_name='ترتیب')
 
     class Meta:
-        verbose_name = 'تصویر بند'
-        verbose_name_plural = 'تصاویر بند'
+        verbose_name = 'تصویر دستورالعمل'
+        verbose_name_plural = 'تصاویر دستورالعمل'
         ordering = ('sort_order', 'id')
 
     def __str__(self):
@@ -183,14 +183,14 @@ class ChecklistState(models.Model):
     می‌پریدند)؛ این مدل وضعیت واقعی «انجام شد» را ذخیره می‌کند تا اپراتور
     بعدی یا اپراتور شیفت بعد همان‌جا ادامه دهد.
 
-    ``line_index`` شماره‌ی خط در متن ``body`` است (از صفر)؛ اگر متن بند
+    ``line_index`` شماره‌ی خط در متن ``body`` است (از صفر)؛ اگر متن دستورالعمل
     ویرایش شود ممکن است جای خط‌ها جابه‌جا شود — این سادگی عمدی است و
     هزینه‌ی نگهداری سقف‌های متن ساده‌تر از ذخیره‌ی متن هر خط است.
     """
 
     instruction = models.ForeignKey(
         WorkInstruction, on_delete=models.CASCADE,
-        related_name='check_states', verbose_name='بند',
+        related_name='check_states', verbose_name='دستورالعمل',
     )
     order_item = models.ForeignKey(
         'product.OrderItem', on_delete=models.CASCADE,
@@ -249,11 +249,11 @@ class CncMachineSetup(models.Model):
     )
     offset_procedure = models.TextField(
         blank=True, verbose_name='روند آفست‌زدن',
-        help_text='هر خط یک بند: مثلاً «بعد از فیکس، دیس تاج را روی سطح بالای ورق بگذارید» / «Z آفست را روی -16.5 تنظیم کنید».',
+        help_text='هر خط یک دستورالعمل: مثلاً «بعد از فیکس، دیس تاج را روی سطح بالای ورق بگذارید» / «Z آفست را روی -16.5 تنظیم کنید».',
     )
     notes = models.TextField(
         blank=True, verbose_name='توضیحات عمومی',
-        help_text='هر خط یک بند؛ مثلاً «ورق را با لبه‌ی پشتی به ریل توقف بچسبانید».',
+        help_text='هر خط یک دستورالعمل؛ مثلاً «ورق را با لبه‌ی پشتی به ریل توقف بچسبانید».',
     )
     active = models.BooleanField(default=True, verbose_name='فعال')
     updated_at = models.DateTimeField(auto_now=True, verbose_name='ویرایش')

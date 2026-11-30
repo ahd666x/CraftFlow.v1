@@ -52,7 +52,7 @@ def collect_item_instructions(order_item, station=None, with_checklist=False):
     - ایستگاه داده شود → همان ایستگاه + دستورالعمل‌های عمومی.
     - شرط متریال/رنگ با واقعیت سفارش مقایسه می‌شود.
     - خروجی بر اساس ترتیب ثبت‌شده و نوع مرتب است؛ عکس‌ها از قبل لود شده‌اند.
-    - ``with_checklist`` → برای بندهای چک‌لیستی، فهرست خط‌های تیک‌خورده‌ی
+    - ``with_checklist`` → برای دستورالعمل‌های چک‌لیستی، فهرست خط‌های تیک‌خورده‌ی
       ماندگار همان آیتم هم در ``checked_lines`` می‌آید (فاز ۳).
     """
     if order_item is None or order_item.product_id is None:

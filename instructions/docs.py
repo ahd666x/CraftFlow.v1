@@ -1,6 +1,6 @@
 """گردآوری داده‌ی سندها.
 
-قالب HTML و خروجی Word هر دو از همین ساختار می‌خوانند؛ پس منطق «کدام بند
+قالب HTML و خروجی Word هر دو از همین ساختار می‌خوانند؛ پس منطق «کدام دستورالعمل
 در کدام ایستگاه بیاید» فقط یک‌جا نوشته شده است.
 """
 import re
@@ -52,7 +52,7 @@ def kind_summary(instructions):
 
 
 def build_sections(instructions, cnc_auto=False):
-    """گروه‌بندی بندها به ترتیب مسیر تولید؛ ایستگاه خالی نمایش داده نمی‌شود."""
+    """گروه‌بندی دستورالعمل‌ها به ترتیب مسیر تولید؛ ایستگاه خالی نمایش داده نمی‌شود."""
     grouped = defaultdict(list)
     for ins in instructions:
         grouped[ins.station].append(ins)

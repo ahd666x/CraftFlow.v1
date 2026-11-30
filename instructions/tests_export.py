@@ -27,7 +27,7 @@ class DocxExportTests(TestCase):
         cls.staff = User.objects.create_user('exp_staff', password='x', is_staff=True)
         WorkInstruction.objects.create(product=cls.product, station='cnc', kind='step', title='مرحله اکسپورت')
         WorkInstruction.objects.create(product=cls.product, station='pvc', kind='note', title='نکته اکسپورت')
-        WorkInstruction.objects.create(product=cls.product, station='shipping', kind='note', title='بند ارسال')
+        WorkInstruction.objects.create(product=cls.product, station='shipping', kind='note', title='دستورالعمل ارسال')
 
     def test_product_docx_downloads_and_contains_instructions(self):
         self.client.force_login(self.staff)
@@ -54,7 +54,7 @@ class DocxExportTests(TestCase):
     def test_shipping_station_instructions_are_shown(self):
         self.client.force_login(self.staff)
         body = self.client.get(reverse('instructions:product_doc', args=[self.product.id])).content.decode()
-        self.assertIn('بند ارسال', body)
+        self.assertIn('دستورالعمل ارسال', body)
 
     def test_html_doc_has_kind_chips(self):
         self.client.force_login(self.staff)

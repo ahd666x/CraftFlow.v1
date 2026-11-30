@@ -553,7 +553,7 @@ class PersistentChecklistTests(TestCase):
 
 
 class KnowledgeBrowserTests(TestCase):
-    """فاز ۳ — مرورگر دانش تولید: دسترسی، آمار، فیلترها."""
+    """فاز ۳ — مرورگر دانش تولید: دسترسی و جست‌وجو."""
 
     @classmethod
     def setUpTestData(cls):
@@ -566,7 +566,7 @@ class KnowledgeBrowserTests(TestCase):
             product=cls.product, station='pvc', kind=WorkInstruction.KIND_WARNING, title='هشدار نوار',
         )
         cls.ins_off = WorkInstruction.objects.create(
-            product=cls.product, station='pvc', title='بند خاموش', active=False,
+            product=cls.product, station='pvc', title='دستورالعمل خاموش', active=False,
         )
 
     def test_anonymous_redirected(self):
@@ -584,22 +584,25 @@ class KnowledgeBrowserTests(TestCase):
         resp = self.client.get(reverse('instructions:browser'))
         self.assertEqual(resp.status_code, 200)
         body = resp.content.decode()
-        self.assertIn('بندها', body)
+        self.assertIn('دستورالعمل‌ها', body)
         self.assertIn('میز فیدان', body)
         self.assertIn('مرحله CNC', body)
-        self.assertIn('بند خاموش', body)
+        self.assertIn('دستورالعمل خاموش', body)
 
-    def test_filters_by_station_kind_status_and_q(self):
+    def test_search_by_title_and_by_product_name(self):
         self.client.force_login(self.staff)
-        resp = self.client.get(reverse('instructions:browser'), {'station': 'pvc', 'status': 'active'})
-        titles = {ins.title for ins in resp.context['rows']}
-        self.assertEqual(titles, {'هشدار نوار'})
-        resp = self.client.get(reverse('instructions:browser'), {'kind': 'step'})
-        titles = {ins.title for ins in resp.context['rows']}
-        self.assertEqual(titles, {'مرحله CNC'})
         resp = self.client.get(reverse('instructions:browser'), {'q': 'هشدار'})
-        titles = {ins.title for ins in resp.context['rows']}
-        self.assertEqual(titles, {'هشدار نوار'})
+        self.assertEqual({ins.title for ins in resp.context['rows']}, {'هشدار نوار'})
+        resp = self.client.get(reverse('instructions:browser'), {'q': 'فیدان'})
+        self.assertEqual({ins.title for ins in resp.context['rows']},
+                         {'مرحله CNC', 'هشدار نوار', 'دستورالعمل خاموش'})
+
+    def test_page_has_only_search_no_stats_or_filters(self):
+        self.client.force_login(self.staff)
+        body = self.client.get(reverse('instructions:browser')).content.decode()
+        for gone in ('name="station"', 'name="kind"', 'name="status"', 'name="product"', 'class="stats"'):
+            self.assertNotIn(gone, body)
+        self.assertIn('name="q"', body)
 
 
 class ProductEditorTests(TestCase):
@@ -637,12 +640,12 @@ class ProductEditorTests(TestCase):
     def test_save_creates_with_station_sequence(self):
         resp = self._save({
             'product': self.product.id, 'station': 'cnc', 'kind': 'note',
-            'title': 'بند تازه', 'body': 'خط اول', 'active': '1',
+            'title': 'دستورالعمل تازه', 'body': 'خط اول', 'active': '1',
         })
         payload = resp.json()
         self.assertTrue(payload['success'])
         self.assertTrue(payload['is_new'])
-        ins = WorkInstruction.objects.get(title='بند تازه')
+        ins = WorkInstruction.objects.get(title='دستورالعمل تازه')
         self.assertEqual(ins.sequence, 30)  # بعد از ۱۰ و ۲۰
         self.assertEqual(ins.created_by.username, 'staffer4')
         self.assertIsNone(ins.part_id)

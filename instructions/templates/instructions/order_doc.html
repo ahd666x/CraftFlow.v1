@@ -11,7 +11,7 @@
       <span>نماینده: <b>{% if order.user %}{{ order.user.get_full_name|default:order.user.username }}{% else %}—{% endif %}</b></span>
       <span>تاریخ: <b>{{ order.created_at }}</b></span>
       <span>تحویل: <b>{{ order.due_date|default:'—' }}</b></span>
-      <span>{{ blocks|length }} آیتم، {{ total }} بند</span>
+      <span>{{ blocks|length }} آیتم، {{ total }} دستورالعمل</span>
     </div>
   </div>
 </header>

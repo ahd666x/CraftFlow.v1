@@ -34,7 +34,7 @@ class WorkInstructionImageInline(admin.TabularInline):
     fields = ('sort_order', 'image', 'caption')
     autocomplete_fields = ()
     verbose_name = 'تصویر'
-    verbose_name_plural = 'تصاویر بند'
+    verbose_name_plural = 'تصاویر دستورالعمل'
 
 
 @admin.register(WorkInstruction)
@@ -105,8 +105,8 @@ class WorkInstructionInline(admin.TabularInline):
               'sequence', 'active', 'doc_link')
     readonly_fields = ('doc_link',)
     autocomplete_fields = ('condition_material', 'condition_color')
-    verbose_name = 'بند'
-    verbose_name_plural = 'بندهای این محصول'
+    verbose_name = 'دستورالعمل'
+    verbose_name_plural = 'دستورالعمل‌های این محصول'
 
     def doc_link(self, obj):
         if not obj.pk:
@@ -170,7 +170,7 @@ class CncMachineSetupAdmin(admin.ModelAdmin):
         }),
         ('راهنمای اپراتور', {
             'fields': ('offset_procedure', 'notes'),
-            'description': 'هر خط یک بند نمایش داده می‌شود؛ این متن‌ها در صفحه اسکن CNC، صفحه /cnc/ و سند محصول می‌آیند.',
+            'description': 'هر خط یک دستورالعمل نمایش داده می‌شود؛ این متن‌ها در صفحه اسکن CNC، صفحه /cnc/ و سند محصول می‌آیند.',
         }),
         ('وضعیت', {
             'fields': ('active',),

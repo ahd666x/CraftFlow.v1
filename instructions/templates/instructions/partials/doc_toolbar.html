@@ -1,7 +1,7 @@
 {# ورودی‌ها: kind_filters، docx_url، edit_url (اختیاری) #}
 <div class="toolbar no-print">
   {% if kind_filters %}
-    <div class="chips" role="group" aria-label="نمایش یا مخفی‌کردن انواع بند">
+    <div class="chips" role="group" aria-label="نمایش یا مخفی‌کردن انواع دستورالعمل">
       {% for f in kind_filters %}
         <button type="button" class="chip" data-kind-chip="{{ f.code }}" aria-pressed="true" title="نمایش / مخفی‌کردن {{ f.label }}">
           {{ f.label }} <span class="n">{{ f.count }}</span>

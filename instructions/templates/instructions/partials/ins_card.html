@@ -1,4 +1,4 @@
-{% comment %}کارت یک بند — ورودی: ins (WorkInstruction). مراحل/نکته‌ها/… با دکمه‌ی سربرگ جمع و باز می‌شوند.{% endcomment %}
+{% comment %}کارت یک دستورالعمل — ورودی: ins (WorkInstruction). مراحل/نکته‌ها/… با دکمه‌ی سربرگ جمع و باز می‌شوند.{% endcomment %}
 {% with lines=ins.body_lines %}
 <article class="ins" data-kind="{{ ins.kind }}"{% if lines or ins.images.all %} data-collapsible{% endif %}>
   <div class="ins-head"{% if lines or ins.images.all %} role="button" tabindex="0" aria-expanded="true"{% endif %}>

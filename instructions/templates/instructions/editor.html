@@ -29,10 +29,10 @@
 {% endblock %}
 {% block body %}
 <div class="toolbar">
-  <button type="button" class="btn primary" onclick="openEdit(null)">بند جدید</button>
+  <button type="button" class="btn primary" onclick="openEdit(null)">دستورالعمل جدید</button>
   <span class="grow"></span>
   <a class="btn" href="{% url 'instructions:product_doc' product.pk %}">سند</a>
-  <a class="btn" href="{% url 'instructions:browser' %}">بندها</a>
+  <a class="btn" href="{% url 'instructions:browser' %}">دستورالعمل‌ها</a>
 </div>
 
 <header class="doc-head">
@@ -75,7 +75,7 @@
 {% endfor %}
 
 <dialog id="edit-dlg"><form class="dlg" method="dialog" onsubmit="return false;">
-  <h3 id="edit-title">بند جدید</h3>
+  <h3 id="edit-title">دستورالعمل جدید</h3>
   <input type="hidden" id="f_id">
   <div class="row2">
     <div><label for="f_station">ایستگاه</label>
@@ -147,7 +147,7 @@ function openEdit(id, station) {
   const d = id ? CARD_DATA[id] : null;
   $('edit-err').textContent = '';
   $('f_id').value = id || '';
-  $('edit-title').textContent = d ? 'ویرایش: ' + d.title : 'بند جدید';
+  $('edit-title').textContent = d ? 'ویرایش: ' + d.title : 'دستورالعمل جدید';
   $('f_station').value = d ? d.station : (station || 'general');
   $('f_kind').value = d ? d.kind : 'note';
   $('f_title').value = d ? d.title : '';
@@ -215,7 +215,7 @@ function deleteImage(iid) {
   });
 }
 
-/* ترتیب: فقط داخل همان ایستگاه (کشیدن به ایستگاه دیگر ایستگاه بند را عوض نمی‌کرد) */
+/* ترتیب: فقط داخل همان ایستگاه (کشیدن به ایستگاه دیگر ایستگاه دستورالعمل را عوض نمی‌کرد) */
 let dragCard = null;
 document.addEventListener('dragstart', e => {
   const card = e.target.closest && e.target.closest('.ins[draggable]');
