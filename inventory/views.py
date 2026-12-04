@@ -932,15 +932,24 @@ def stock_count_detail(request, count_id):
     
     if request.method == 'POST' and stock_count.can_edit():
         # Update counted quantities
+        invalid_lines = []
         for line in lines:
             key = f'counted_{line.pk}'
             if key in request.POST:
+                # جداکنندهٔ اعشار فارسی («٫») و ویرگول هم پذیرفته می‌شود
+                raw = (request.POST[key] or '0').strip().replace('٫', '.').replace(',', '.')
                 try:
-                    line.counted_quantity = Decimal(request.POST[key] or '0')
+                    line.counted_quantity = Decimal(raw)
                     line.save(update_fields=['counted_quantity'])
                 except (ValueError, InvalidOperation):
-                    pass
-        messages.success(request, 'مقادیر شمرده شده ذخیره شد.')
+                    invalid_lines.append(str(line.raw_material))
+        if invalid_lines:
+            # قبلاً مقدار نامعتبر بی‌صدا رد می‌شد ولی پیام «ذخیره شد» می‌آمد
+            messages.warning(
+                request,
+                'مقدار این ردیف‌ها نامعتبر بود و ذخیره نشد: ' + '، '.join(invalid_lines),
+            )
+        messages.success(request, 'مقادیر معتبر شمرده‌شده ذخیره شد.')
         return redirect('inventory:stock_count_detail', count_id=stock_count.pk)
     
     context = {

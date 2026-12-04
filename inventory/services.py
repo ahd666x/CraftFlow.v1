@@ -1556,11 +1556,13 @@ def reverse_purchase(*, movement_id, reversed_by, note=''):
     if original.reversals.exists():
         raise HandoverError('این دریافت قبلاً ابطال شده است.')
 
-    # Check stock sufficiency
-    if original.raw_material.current_stock < original.quantity:
+    # ردیف ماده اولیه قفل می‌شود (مثل execute_daily_delivery) تا بین چک موجودی و
+    # ثبت حرکت معکوس، تحویل هم‌زمان موجودی را منفی نکند.
+    raw_material = RawMaterial.objects.select_for_update().get(pk=original.raw_material_id)
+    if raw_material.current_stock < original.quantity:
         raise HandoverError(
             f'موجودی انبار برای ابطال این دریافت کافی نیست. '
-            f'موجودی فعلی: {original.raw_material.current_stock}, '
+            f'موجودی فعلی: {raw_material.current_stock}, '
             f'مقدار دریافت: {original.quantity}'
         )
 

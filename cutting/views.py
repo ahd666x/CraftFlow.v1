@@ -993,10 +993,14 @@ def _inventory_queryset(request, kind=None):
                 qs = qs.filter(Q(material__name__icontains=query) | Q(width=dim) | Q(height=dim) | Q(note__icontains=query))
             except InvalidOperation:
                 qs = qs.filter(Q(material__name__icontains=query) | Q(note__icontains=query))
-    if request.GET.get('material'):
-        qs = qs.filter(material_id=request.GET['material'])
-    if request.GET.get('thickness'):
-        qs = qs.filter(material__thickness=request.GET['thickness'])
+    if request.GET.get('material', '').isdigit():
+        qs = qs.filter(material_id=int(request.GET['material']))
+    thickness = (request.GET.get('thickness') or '').strip()
+    if thickness:
+        try:
+            qs = qs.filter(material__thickness=Decimal(thickness))
+        except InvalidOperation:
+            pass
     sort_map = {
         'material': ('material__name', 'width', 'height', 'pk'),
         'width': ('width', 'height', 'pk'), '-width': ('-width', 'height', 'pk'),
@@ -1317,8 +1321,8 @@ def cutting_policy(request):
 @inventory_operator
 def stock_history(request):
     events = SheetStockEvent.objects.select_related('material', 'stock', 'plan', 'created_by').order_by('-created_at', '-pk')
-    if request.GET.get('material'):
-        events = events.filter(material_id=request.GET['material'])
+    if request.GET.get('material', '').isdigit():
+        events = events.filter(material_id=int(request.GET['material']))
     event_type = request.GET.get('event_type', '')
     if event_type in dict(SheetStockEvent.TYPES):
         events = events.filter(event_type=event_type)
