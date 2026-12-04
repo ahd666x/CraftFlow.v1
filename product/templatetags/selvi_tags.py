@@ -1,6 +1,6 @@
 # product/templatetags/selvi_tags.py
 from django import template
-from django.utils.safestring import mark_safe
+from django.utils.html import format_html
 
 register = template.Library()
 
@@ -40,9 +40,7 @@ def status_badge(status, label=None):
     """Render a standardized status badge span. Pass label=None to use Persian default."""
     css_class = _STATUS_CSS.get(status, 'badge-status bg-secondary')
     display = label if label else _STATUS_LABELS.get(status, status)
-    return mark_safe(
-        f'<span class="{css_class}">{display}</span>'
-    )
+    return format_html('<span class="{}">{}</span>', css_class, display)
 
 
 @register.filter(name='status_color_class')

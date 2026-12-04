@@ -9,6 +9,7 @@
 from django.shortcuts import get_object_or_404, redirect, render
 from django.contrib.auth.decorators import login_required
 from django.conf import settings
+from django.db import transaction
 from django.utils import timezone
 from django.contrib import messages
 
@@ -33,6 +34,15 @@ def _finish_payment(request, payment, result):
         card_pan=result.get('card_pan', ''),
     )
 
+    if order.status == 'cancelled':
+        # پول دریافت شده و ثبت شد، اما سفارش لغوشده نباید دوباره زنده شود یا تولید بخورد.
+        if request is not None:
+            messages.warning(
+                request,
+                'این سفارش قبلاً لغو شده بود؛ پرداخت شما ثبت شد. لطفاً با پشتیبانی تماس بگیرید.',
+            )
+        return redirect('storefront:order_detail', order_id=order.id)
+
     order.status = 'paid'
     order.paid_at = payment.paid_at
     order.save(update_fields=['status', 'paid_at'])
@@ -51,6 +61,9 @@ def _finish_payment(request, payment, result):
 @login_required
 def payment_create(request, order_id):
     order = get_object_or_404(Order, id=order_id, user=request.user)
+    if order.status == 'cancelled':
+        messages.error(request, 'این سفارش لغو شده است و قابل پرداخت نیست.')
+        return redirect('storefront:order_detail', order_id=order.id)
     if order.status in ('paid', 'shipped', 'delivered'):
         messages.error(request, 'این سفارش قبلاً پرداخت شده است.')
         return redirect('storefront:order_detail', order_id=order.id)
@@ -64,6 +77,14 @@ def payment_create(request, order_id):
     )
     if not created and payment.status == 'success':
         return redirect('storefront:order_detail', order_id=order.id)
+    if not created and payment.amount != order.final_amount:
+        # مبلغ سفارش بعد از ساخت Payment عوض شده؛ بدون هم‌گام‌سازی، کاربر مبلغ قدیمی را
+        # در درگاه می‌پردازد و verify بعد از پرداخت به‌خاطر ناهم‌خوانی مبلغ رد می‌شود.
+        # کد authority قبلی هم به مبلغ قدیمی وصل است و باطل می‌شود.
+        payment.amount = order.final_amount
+        payment.authority = ''
+        payment.status = 'pending'
+        payment.save(update_fields=['amount', 'authority', 'status'])
 
     if request.method == 'POST':
         gateway_name = request.POST.get('gateway', payment.gateway)
@@ -141,7 +162,13 @@ def payment_verify(request):
     gateway = PaymentGatewayFactory.get(payment.gateway)
     result = gateway.verify(request, payment)
     if result.get('success'):
-        return _finish_payment(request, payment, result)
+        # دو callback هم‌زمان (رفرش/تلاش مجدد درگاه) هر دو verify موفق می‌گیرند؛
+        # فقط اولی اجازهٔ تکمیل دارد و دومی پس از قفل، success را می‌بیند.
+        with transaction.atomic():
+            locked = Payment.objects.select_for_update().select_related('order').get(pk=payment.pk)
+            if locked.status == 'success':
+                return redirect('storefront:order_detail', order_id=locked.order_id)
+            return _finish_payment(request, locked, result)
 
     payment.status = 'failed'
     payment.save()

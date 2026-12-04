@@ -313,7 +313,10 @@ def painting_workers_api(request):
         search = request.GET.get('search', '')
         status_filter = request.GET.get('status', '')
         skill_filter = request.GET.get('skill', '')
-        page = int(request.GET.get('page', 1))
+        try:
+            page = max(int(request.GET.get('page', 1)), 1)
+        except (TypeError, ValueError):
+            page = 1
         per_page = 20
 
         workers = WorkerProfile.objects.filter(stage='paint') \
@@ -802,12 +805,12 @@ def archive_upload(request):
         uploaded_file = request.FILES.get('archive_file')
         if not uploaded_file:
             messages.error(request, 'فایلی انتخاب نشده است.')
-            return redirect('archive_upload')
+            return redirect(f"{reverse('archive_upload')}?type={archive_type}")
 
         ext = os.path.splitext(uploaded_file.name)[1].lower()
         if ext != expected_ext.lower():
             messages.error(request, f'فایل باید با پسوند {expected_ext} باشد.')
-            return redirect('archive_upload')
+            return redirect(f"{reverse('archive_upload')}?type={archive_type}")
 
         filename = os.path.basename(uploaded_file.name)
         filename = re.sub(r'[\\/*?:"<>|]', '', filename)
@@ -1743,7 +1746,7 @@ def export_multiple_autocut(request):
     if request.method != 'POST':
         return HttpResponse(status=405)
 
-    order_ids = request.POST.getlist('order_ids')
+    order_ids = [i for i in request.POST.getlist('order_ids') if str(i).isdigit()]
     if not order_ids:
         messages.error(request, "هیچ سفارشی انتخاب نشده است.")
         return redirect('order_list')
@@ -2136,8 +2139,11 @@ def download_cnc_file(request, barcode):
     """
     clean_barcode = re.sub(r'\.cnc$', '', barcode, flags=re.IGNORECASE)
 
-    # یافتن قطعه‌ای که f3 آن با این بارکد شروع شود
-    part = Part.objects.filter(f3__startswith=clean_barcode).first()
+    # بارکد دقیق، یا با پسوندی که بعد از نقطه می‌آید (.itemN / .1set).
+    # startswith ساده «AB12» را با قطعهٔ «AB123» اشتباه می‌گرفت.
+    part = Part.objects.filter(
+        Q(f3=clean_barcode) | Q(f3__startswith=clean_barcode + '.')
+    ).order_by('pk').first()
     if not part:
         raise Http404(f"قطعه‌ای با بارکد '{barcode}' یافت نشد.")
 
@@ -2150,10 +2156,14 @@ def download_cnc_file(request, barcode):
     file_path = cnc_file.path
     filename = os.path.basename(file_path)
 
-    with open(file_path, 'rb') as f:
-        response = HttpResponse(f.read(), content_type='application/octet-stream')
-        response['Content-Disposition'] = f'attachment; filename="{filename}"'
-        return response
+    try:
+        with open(file_path, 'rb') as f:
+            data = f.read()
+    except OSError:
+        raise Http404(f"فایل CNC «{file_barcode}» روی سرور پیدا نشد؛ آن را دوباره در آرشیو آپلود کنید.")
+    response = HttpResponse(data, content_type='application/octet-stream')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
 
 @login_required
 @internal_required
@@ -2236,7 +2246,9 @@ def download_dr_file(request, barcode):
     """
     clean_barcode = re.sub(r'\.(scx)$', '', barcode, flags=re.IGNORECASE)
 
-    part = Part.objects.filter(f3__startswith=clean_barcode).first()
+    part = Part.objects.filter(
+        Q(f3=clean_barcode) | Q(f3__startswith=clean_barcode + '.')
+    ).order_by('pk').first()
     if not part:
         raise Http404(f"قطعه‌ای با بارکد '{barcode}' یافت نشد.")
 
@@ -4510,7 +4522,10 @@ def delivery_confirm(request, item_id):
             }
             return render(request, 'delivery/delivery_confirm.html', context)
 
-        delivery_person = get_object_or_404(User, pk=delivery_person_id)
+        delivery_person = get_object_or_404(
+            User.objects.filter(is_staff=True),
+            pk=int(delivery_person_id) if str(delivery_person_id).isdigit() else 0,
+        )
 
         units = item.packaging_units.filter(is_packed=True, is_shipped=False)
         with transaction.atomic():
@@ -5871,7 +5886,6 @@ def painting_workers_view(request):
         'skill_filter': skill_filter,
         'form': WorkerProfileForm(),
         'skill_choices': PaintingStage.SKILL_CHOICES,
-        'all_products': Product.objects.all().order_by('name'),
         'all_products': all_products,
         'all_items': OrderItem.objects.select_related('product', 'order').filter(
             order__status__in=['planned', 'producing']

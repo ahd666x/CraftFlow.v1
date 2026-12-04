@@ -239,6 +239,27 @@ class Order(models.Model):
 
 
 
+    def sync_shipping_status(self):
+        """وضعیت سفارش را با ارسال واحدهای بسته‌بندی هماهنگ می‌کند.
+
+        وقتی همهٔ واحدهای سفارش ارسال شدند → shipped؛ اگر بعداً ارسالی برگشت خورد
+        (undo) و هنوز delivered نشده → به paid/completed برمی‌گردد. «delivered» و
+        «cancelled» هرگز خودکار تغییر نمی‌کنند (تحویل به مشتری را ادمین تأیید می‌کند).
+        """
+        if self.status in ('delivered', 'cancelled'):
+            return
+        units = PackagingUnit.objects.filter(order_item__order=self)
+        total = units.count()
+        if not total:
+            return
+        all_shipped = units.filter(is_shipped=False).count() == 0
+        if all_shipped and self.status != 'shipped':
+            self.status = 'shipped'
+            self.save(update_fields=['status'])
+        elif not all_shipped and self.status == 'shipped':
+            self.status = 'paid' if self.paid_at else 'completed'
+            self.save(update_fields=['status'])
+
     def generate_tasks(self):
         if self.tasks.exclude(station_name='paint').exists():
             return {'success': False, 'error': 'تسک‌ها قبلاً ایجاد شده‌اند.'}
@@ -255,6 +276,12 @@ class Order(models.Model):
         cnc_warnings = []
         has_bom = False
         with transaction.atomic():
+            # قفل سفارش + چک دوباره‌ی وجود تسک داخل تراکنش: دو فراخوانی هم‌زمان
+            # (دوبار کلیک ادمین یا callback دوبل پرداخت) نباید تسک تکراری بسازند.
+            list(Order.objects.select_for_update().filter(pk=self.pk).values_list('pk', flat=True))
+            if self.tasks.exclude(station_name='paint').exists():
+                return {'success': False, 'error': 'تسک‌ها قبلاً ایجاد شده‌اند.'}
+
             # Phase 1: regular station tasks per BOM part (global sequential step_order)
             current_step = 0
 
@@ -308,9 +335,17 @@ class Order(models.Model):
                     # reference height_diff without raising AttributeError.
                     length, width = part.length, part.width
                     if bom_entry.size_affected and bom_entry.size_adjustment_rule and size_diff:
+                        rule_errors = []
                         length, width, _ = apply_size_adjustment(
-                            part.length, part.width, 0, size_diff, bom_entry.size_adjustment_rule
+                            part.length, part.width, 0, size_diff, bom_entry.size_adjustment_rule,
+                            errors=rule_errors,
                         )
+                        for rule_error in rule_errors:
+                            # شکست بی‌صدای قانون یعنی قطعه با اندازهٔ پیش‌فرض (نه سفارش مشتری) برش می‌خورد
+                            cnc_warnings.append(
+                                f"{part.name} (آیتم {item.pk}): قانون اندازه اجرا نشد؛ قطعه با اندازهٔ "
+                                f"پیش‌فرض تولید می‌شود — {rule_error}"
+                            )
 
                     # Quantize to the DB precision so float lookups match stored values
                     length = Decimal(str(length)).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)
@@ -421,8 +456,10 @@ class Order(models.Model):
 
             if tasks_to_create:
                 ProductionTask.objects.bulk_create(tasks_to_create)
-                self.status = 'planned'
-                self.save()
+                # وضعیت‌های مالی/ارسال (paid, shipped, ...) نباید با «planned» بازنویسی شوند
+                if self.status not in Order.LOCKED_STATUSES:
+                    self.status = 'planned'
+                    self.save(update_fields=['status'])
                 return {'success': True, 'cnc_warnings': cnc_warnings}
             elif not has_bom:
                 return {'success': False, 'error': 'محصولات این سفارش فرمول ساخت (BOM) ندارند. ابتدا در ویرایش محصول قطعات را اضافه کنید.'}
@@ -730,6 +767,20 @@ class OrderItem(models.Model):
             return 0
         return int(round(final_price))
     
+    def _price_inputs_changed(self):
+        """قیمت فقط برای آیتم جدید یا وقتی محصول/ابعاد عوض شده دوباره محاسبه می‌شود.
+
+        پیش‌تر هر save() (مثلاً از ادمین) قیمت را با قیمت پایهٔ *فعلی* محصول دوباره
+        حساب می‌کرد و قیمت سفارش‌های قدیمی/پرداخت‌شده بی‌صدا تغییر می‌کرد.
+        """
+        if self.pk is None:
+            return True
+        old = (OrderItem.objects.filter(pk=self.pk)
+               .values_list('product_id', 'length', 'width', 'height', 'size').first())
+        if old is None:
+            return True
+        return old != (self.product_id, self.length, self.width, self.height, self.size)
+
     def save(self, *args, **kwargs):
         """ذخیره آیتم با محاسبه خودکار قیمت (مگر اینکه صراحتاً غیرفعال شده باشد)"""
         # رشته‌ی نمایشی «size» همیشه از ابعاد ساختاریافته همگام می‌شود تا در
@@ -739,7 +790,7 @@ class OrderItem(models.Model):
         if dims:
             self.size = 'x'.join(dims)
 
-        if self.product and not getattr(self, '_skip_price_calc', False):
+        if self.product and not getattr(self, '_skip_price_calc', False) and self._price_inputs_changed():
             try:
                 self.unit_price = self.calculate_price()
             except Exception as e:
@@ -1374,6 +1425,12 @@ class PackagingUnit(models.Model):
 
     def __str__(self):
         return f"بسته {self.unit_number} از {self.order_item}"
+
+    def save(self, *args, **kwargs):
+        is_new = self.pk is None
+        super().save(*args, **kwargs)
+        if not is_new:
+            self.order_item.order.sync_shipping_status()
 
     def get_absolute_url(self):
         return reverse('scan_packaging_unit', args=[self.id])

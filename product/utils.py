@@ -691,7 +691,7 @@ _RULE_TARGET_RE = re.compile(r'^\s*(length|width|height)\s*:\s*(.+)$')
 _STANDALONE_AXIS_RE = re.compile(r'\b(length|width|height)(?![a-zA-Z_])')
 
 
-def apply_size_adjustment(original_length, original_width, original_height, diff_dict, rule):
+def apply_size_adjustment(original_length, original_width, original_height, diff_dict, rule, errors=None):
     """Apply a size-adjustment rule to a part's dimensions.
 
     The rule is a simple arithmetic expression evaluated with `simpleeval`
@@ -742,6 +742,8 @@ def apply_size_adjustment(original_length, original_width, original_height, diff
             dims[target] = float(_safe_eval(expr, names))
         except Exception as e:
             logger.error(f"خطا در قانون اندازه '{chunk}': {e}")
+            if errors is not None:
+                errors.append(f"«{chunk}»: {e}")
     return dims['length'], dims['width'], dims['height']
 
 

@@ -99,11 +99,24 @@ def _base_record_for_part(base, created_by=None):
         barcode_key=key,
         kind=CncFile.KIND_BASE,
     ).order_by('-created_at', '-id').first()
-    if record:
+    if record and os.path.isfile(record.path):
         return record
     path = os.path.join(source_dir, cnc_filename(key, extension))
+    if record and not os.path.isfile(path):
+        # نام فایل ثبت‌شده ممکن است با نام استاندارد فرق کند (مثلاً حروف بزرگ/کوچک)
+        path = os.path.join(source_dir, os.path.basename(record.path))
     if not os.path.isfile(path):
         raise CncResolutionError(f"فایل پایه CNC برای «{key}» در آرشیو پیدا نشد")
+    if record:
+        # مسیر ثبت‌شده دیگر وجود ندارد (مثلاً بعد از جابه‌جایی پوشهٔ آرشیو) ولی فایل در
+        # آرشیو جاری هست: اگر محتوا همان است فقط مسیر را اصلاح کن (پارامترها حفظ شود)،
+        # وگرنه نسخهٔ جدید فهرست می‌شود.
+        with open(path, "rb") as stream:
+            same = _sha256(stream.read(core.MAX_BYTES + 1)) == record.sha256
+        if same:
+            record.path = os.path.abspath(path)
+            record.save(update_fields=["path"])
+            return record
     return register_base_file(path, key, created_by)
 
 
