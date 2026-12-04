@@ -428,6 +428,19 @@ def _create_order(request, cart, items):
 
     name = (request.POST.get('name') or '').strip() or request.user.get_full_name() or request.user.username
 
+    # اعتبار کد تخفیف *قبل از ساخت سفارش* قفل و بررسی می‌شود. اگر این بررسی بعد از
+    # ساخت سفارش بود، بازگرداندن پاسخ خطا از داخل transaction.atomic تراکنش را commit
+    # می‌کرد و یک سفارش پیش‌نویس یتیم (و با هر تلاش مجدد یک سفارش تکراری) می‌ماند.
+    locked_discount = None
+    if cart.discount:
+        from discounts.models import Discount
+        locked_discount = Discount.objects.select_for_update().get(pk=cart.discount.pk)
+        if not locked_discount.is_valid:
+            cart.discount = None
+            cart.save(update_fields=['discount'])
+            cart._clear_cached_properties()
+            return _invalid('کد تخفیف نامعتبر یا منقضی شده است.')
+
     address = None
     address_id = request.POST.get('address_id')
     if address_id:
@@ -500,24 +513,11 @@ def _create_order(request, cart, items):
     order.final_amount = cart.final_price
     order.save(update_fields=['total_amount', 'discount', 'discount_amount', 'final_amount'])
 
-    # Increment discount used_count if discount was applied
-    if cart.discount:
-        from discounts.models import Discount
+    # شمارندهٔ استفاده فقط بعد از ساخت موفق سفارش (روی ردیف قفل‌شده‌ی بالا) زیاد می‌شود
+    if locked_discount is not None:
         from django.db.models import F
-        with transaction.atomic():
-            discount = Discount.objects.select_for_update().get(pk=cart.discount.pk)
-            if not discount.is_valid:
-                messages.error(request, 'کد تخفیف نامعتبر یا منقضی شده است.')
-                cart.discount = None
-                cart.save(update_fields=['discount'])
-                cart._clear_cached_properties()
-                return render(
-                    request, 'storefront/checkout.html',
-                    _checkout_context(request, cart, items, form_data=request.POST),
-                    status=400,
-                )
-            discount.used_count = F('used_count') + 1
-            discount.save(update_fields=['used_count'])
+        locked_discount.used_count = F('used_count') + 1
+        locked_discount.save(update_fields=['used_count'])
 
     cart.items.all().delete()
     # Clear cart discount after order is placed
