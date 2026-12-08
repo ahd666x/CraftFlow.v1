@@ -1,24 +1,30 @@
-"""تست پیامک ارسال سفارش به نماینده در دو مسیر ارسال: اسکن واحد و تأیید تحویل.
+"""تست پیامک محمولهٔ ماشین: یک پیامک برای بار کامل یک ماشین با اقلامش.
 
-متن پیامک باید همان جزئیات برگهٔ ترخیص کالا را داشته باشد:
-شماره سفارش، عنوان کالا، تعداد، رنگ، نام مشتری، پلاک و تاریخ.
+منطق تشخیص پایان بارگیری: وقفهٔ زمانی از آخرین اسکن هر (نماینده، پلاک، روز).
+اسکن فقط ثبت می‌کند؛ flush (کامند/cron/اسکن بعدی) گروه‌های وقفه‌گذشته را با
+یک پیامک جمعی می‌فرستد.
 """
-from unittest import mock
+from datetime import timedelta
+from io import StringIO
 
 from django.contrib.auth.models import Group, User
+from django.core.management import call_command
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import UserProfile
 from product.models import (
-    Customer, Order, OrderItem, PackagingUnit, Product, ProductCategory, WorkerProfile,
+    Customer, Order, OrderItem, Product, ProductCategory, WorkerProfile,
 )
-from product.sms_notifications import build_shipment_message
+from product.sms_notifications import build_shipment_message, send_pending_shipment_sms
 from sms.models import SmsLog
 
 
-@override_settings(SMS_BACKEND='test')
+@override_settings(SMS_BACKEND='test', SMS_FLUSH_IDLE_MINUTES=60)
 class ShipmentSmsTestsBase(TestCase):
+    """کلاس پایه — وقفهٔ ۶۰ دقیقه‌ای تا flush داخل اسکن چیزی نفرستد."""
+
     @classmethod
     def setUpTestData(cls):
         cls.group1 = Group.objects.get_or_create(name='1')[0]
@@ -35,137 +41,228 @@ class ShipmentSmsTestsBase(TestCase):
             category=cls.category, name='میز فیدان', base_price=1000)
 
     @classmethod
-    def make_order_item(cls, number='SMS-1', quantity=1):
+    def make_order_item(cls, number='SMS-1', quantity=1, rep=None):
         order = Order.objects.create(
-            user=cls.rep, customer=cls.customer_obj, number=number)
+            user=rep or cls.rep, customer=cls.customer_obj, number=number)
         item = OrderItem.objects.create(order=order, product=cls.product, quantity=quantity)
         return order, item
 
-    @staticmethod
-    def pack(units):
-        for unit in units:
-            unit.is_packed = True
-            unit.save()
-
-
-class ScanShippingSmsTests(ShipmentSmsTestsBase):
-    def setUp(self):
-        self.client.login(username='worker', password='testpass')
-
-    def test_scan_shipping_sends_sms_with_delivery_note_details(self):
-        order, item = self.make_order_item(quantity=2)
-        units = list(item.packaging_units.all())
-        self.pack(units)
-        unit = units[0]
-
+    def scan_ship(self, unit, plate):
+        """بسته‌بندی + اسکن ارسال یک واحد با پلاک داده‌شده."""
+        unit.is_packed = True
+        unit.save()
         response = self.client.post(
-            reverse('scan_packaging_unit', args=[unit.id]), {'plate': '12ب345-11'})
+            reverse('scan_packaging_unit', args=[unit.id]), {'plate': plate})
         self.assertEqual(response.status_code, 302)
         unit.refresh_from_db()
         self.assertTrue(unit.is_shipped)
+        return unit
 
-        self.assertEqual(SmsLog.objects.count(), 1)
-        log = SmsLog.objects.get()
-        self.assertEqual(log.status, 'sent')
-        self.assertEqual(log.receptor, '09121112233')
-        self.assertEqual(log.ref, f'ship-unit-{unit.id}')
-        # جزئیات برگهٔ ترخیص در متن پیامک
-        self.assertIn('صنایع چوبی سلوی', log.message)
-        self.assertIn('سفارش SMS-1', log.message)
-        self.assertIn('میز فیدان', log.message)
-        self.assertIn('مشتری آزمون', log.message)
-        self.assertIn('پلاک: 12ب345-11', log.message)
-        self.assertIn('تعداد: 1', log.message)
 
-    def test_already_shipped_unit_does_not_send(self):
+class ScanDoesNotSendImmediatelyTests(ShipmentSmsTestsBase):
+    def setUp(self):
+        self.client.login(username='worker', password='testpass')
+
+    def test_scan_ships_without_sms(self):
+        order, item = self.make_order_item(quantity=2)
+        unit = item.packaging_units.first()
+        self.scan_ship(unit, '12ب345-11')
+        self.assertEqual(SmsLog.objects.count(), 0)
+        self.assertIsNone(unit.sms_sent_at)
+
+    def test_already_shipped_unit_does_not_change_anything(self):
         order, item = self.make_order_item()
         unit = item.packaging_units.first()
         unit.is_packed = True
         unit.is_shipped = True
         unit.save()
-
         self.client.post(reverse('scan_packaging_unit', args=[unit.id]), {'plate': '12ب345-11'})
         self.assertEqual(SmsLog.objects.count(), 0)
 
-    def test_representative_without_phone_records_skipped(self):
-        order, item = self.make_order_item(number='SMS-2')
-        UserProfile.objects.filter(user=self.rep).delete()
-        unit = item.packaging_units.first()
-        self.pack([unit])
 
-        self.client.post(reverse('scan_packaging_unit', args=[unit.id]), {'plate': '12ب345-11'})
-        unit.refresh_from_db()
-        self.assertTrue(unit.is_shipped)  # ارسال ثبت شده
+class TruckLoadFlushTests(ShipmentSmsTestsBase):
+    """یک پیامک برای بار کامل یک ماشین (همان پلاک) با همهٔ اقلام."""
+
+    def setUp(self):
+        self.client.login(username='worker', password='testpass')
+
+    def test_one_sms_for_whole_truck_load(self):
+        order, item1 = self.make_order_item(number='SMS-1', quantity=2)
+        _, item2 = self.make_order_item(number='SMS-2', quantity=1)
+        item2.notes = 'مدل کشوئی'
+        item2.save()
+        for unit in list(item1.packaging_units.all()) + list(item2.packaging_units.all()):
+            self.scan_ship(unit, '12ب345-11')
+
+        # هیچ پیامکی تا پایان وقفه نمی‌رود
+        self.assertEqual(SmsLog.objects.count(), 0)
+
+        logs = send_pending_shipment_sms(idle_minutes=0)
+        self.assertEqual(len(logs), 1)
+        log = logs[0]
+        self.assertEqual(log.status, 'sent')
+        self.assertEqual(log.receptor, '09121112233')
+        self.assertEqual(log.ref, 'ship-plate-12ب345-11')
+        # بار کامل ماشین: هر دو سفارش با تعداد درست، مثل جدول برگهٔ ترخیص
+        self.assertIn('پلاک: 12ب345-11', log.message)
+        self.assertIn('سفارش SMS-1 — میز میز فیدان | تعداد: 2', log.message)
+        self.assertIn('سفارش SMS-2 — میز میز فیدان | تعداد: 1', log.message)
+        self.assertIn('توضیحات: مدل کشوئی', log.message)
+
+        # همهٔ واحدهای محموله علامت خورده‌اند و flush دوم تکرار نمی‌کند
+        units = list(item1.packaging_units.all()) + list(item2.packaging_units.all())
+        for unit in units:
+            unit.refresh_from_db()
+            self.assertIsNotNone(unit.sms_sent_at)
+        self.assertEqual(send_pending_shipment_sms(idle_minutes=0), [])
         self.assertEqual(SmsLog.objects.count(), 1)
-        log = SmsLog.objects.get()
-        self.assertEqual(log.status, 'skipped')
-        self.assertIn('شماره', log.error)
-        # بازگرداندن پروفایل برای تست‌های دیگر
-        UserProfile.objects.create(user=self.rep, phone='09121112233')
 
-    def test_order_without_representative_sends_nothing(self):
-        order, item = self.make_order_item(number='SMS-3')
-        Order.objects.filter(pk=order.pk).update(user=None)
-        unit = item.packaging_units.first()
-        self.pack([unit])
-
-        self.client.post(reverse('scan_packaging_unit', args=[unit.id]), {'plate': '12ب345-11'})
-        self.assertEqual(SmsLog.objects.count(), 0)
-
-    def test_sms_failure_does_not_break_shipping(self):
-        order, item = self.make_order_item(number='SMS-4')
-        unit = item.packaging_units.first()
-        self.pack([unit])
-
-        with mock.patch('product.sms_notifications.send_shipment_sms',
-                        side_effect=RuntimeError('boom')):
-            response = self.client.post(
-                reverse('scan_packaging_unit', args=[unit.id]), {'plate': '12ب345-11'})
-        self.assertEqual(response.status_code, 302)
+    def test_fresh_group_waits_for_idle(self):
+        order, item = self.make_order_item()
+        unit = self.scan_ship(item.packaging_units.first(), '12ب345-11')
+        # با وقفهٔ ۳۰ دقیقه‌ای، گروهِ تازه ارسال نمی‌شود
+        self.assertEqual(send_pending_shipment_sms(idle_minutes=30), [])
         unit.refresh_from_db()
-        self.assertTrue(unit.is_shipped)
+        self.assertIsNone(unit.sms_sent_at)
+        # با وقفهٔ صفر همان گروه ارسال می‌شود
+        logs = send_pending_shipment_sms(idle_minutes=0)
+        self.assertEqual(len(logs), 1)
 
+    def test_backdated_load_flushes_with_default_idle(self):
+        order, item = self.make_order_item()
+        unit = self.scan_ship(item.packaging_units.first(), '12ب345-11')
+        # بارگیری ۴۰ دقیقه پیش تمام شده (فراتر از وقفهٔ پیش‌فرض ۱۰ دقیقه)
+        PackagingUnit = type(unit)
+        PackagingUnit.objects.filter(pk=unit.pk).update(
+            shipped_at=timezone.now() - timedelta(minutes=40))
+        logs = send_pending_shipment_sms()  # idle پیش‌فرض از تنظیمات override شده: ۶۰ → نمی‌فرستد
+        self.assertEqual(logs, [])
+        logs = send_pending_shipment_sms(idle_minutes=10)
+        self.assertEqual(len(logs), 1)
+        self.assertIn('تاریخ:', logs[0].message)
 
-class DeliveryConfirmSmsTests(ShipmentSmsTestsBase):
-    def test_delivery_confirm_sends_one_sms_with_all_units(self):
+    def test_each_truck_gets_own_sms(self):
         order, item = self.make_order_item(quantity=3)
         units = list(item.packaging_units.all())
-        self.pack(units)
+        self.scan_ship(units[0], '11آ111-11')
+        self.scan_ship(units[1], '11آ111-11')
+        self.assertEqual(len(send_pending_shipment_sms(idle_minutes=0)), 1)
+        self.scan_ship(units[2], '22ب222-22')  # ماشین بعدی
+        logs = send_pending_shipment_sms(idle_minutes=0)
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0].ref, 'ship-plate-22ب222-22')
+        self.assertEqual(SmsLog.objects.count(), 2)
+
+    def test_multi_rep_same_plate_one_sms_each(self):
+        rep2 = User.objects.create_user('rep2', password='testpass')
+        UserProfile.objects.create(user=rep2, phone='09354445566')
+        _, item1 = self.make_order_item(number='SMS-R1', quantity=1)
+        _, item2 = self.make_order_item(number='SMS-R2', quantity=1, rep=rep2)
+        self.scan_ship(item1.packaging_units.first(), '33ج333-33')
+        self.scan_ship(item2.packaging_units.first(), '33ج333-33')
+
+        logs = send_pending_shipment_sms(idle_minutes=0)
+        self.assertEqual(len(logs), 2)
+        receptors = {log.receptor for log in logs}
+        self.assertEqual(receptors, {'09121112233', '09354445566'})
+        for log in logs:
+            self.assertIn('پلاک: 33ج333-33', log.message)
+        # هر پیامک فقط اقلام نمایندهٔ خودش
+        by_rec = {log.receptor: log.message for log in logs}
+        self.assertIn('SMS-R1', by_rec['09121112233'])
+        self.assertNotIn('SMS-R2', by_rec['09121112233'])
+        self.assertIn('SMS-R2', by_rec['09354445566'])
+        self.assertNotIn('SMS-R1', by_rec['09354445566'])
+
+    def test_order_without_representative_marked_silently(self):
+        order, item = self.make_order_item(number='SMS-NR')
+        Order.objects.filter(pk=order.pk).update(user=None)
+        unit = self.scan_ship(item.packaging_units.first(), '12ب345-11')
+        self.assertEqual(send_pending_shipment_sms(idle_minutes=0), [])
+        self.assertEqual(SmsLog.objects.count(), 0)
+        unit.refresh_from_db()
+        self.assertIsNotNone(unit.sms_sent_at)
+
+    def test_missing_phone_skipped_and_marked_once(self):
+        order, item = self.make_order_item(number='SMS-NP')
+        UserProfile.objects.filter(user=self.rep).delete()
+        unit = self.scan_ship(item.packaging_units.first(), '12ب345-11')
+
+        logs = send_pending_shipment_sms(idle_minutes=0)
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(logs[0].status, 'skipped')
+        self.assertIn('شماره', logs[0].error)
+        unit.refresh_from_db()
+        self.assertIsNotNone(unit.sms_sent_at)  # فقط یک بار تلاش می‌شود
+        self.assertEqual(send_pending_shipment_sms(idle_minutes=0), [])
+        self.assertEqual(SmsLog.objects.count(), 1)
+        UserProfile.objects.create(user=self.rep, phone='09121112233')
+
+    def test_failed_send_retried_next_flush(self):
+        order, item = self.make_order_item(number='SMS-F')
+        unit = self.scan_ship(item.packaging_units.first(), '12ب345-11')
+        with override_settings(SMS_BACKEND='kavenegar', KAVENEGAR_API_KEY=''):
+            logs = send_pending_shipment_sms(idle_minutes=0)
+        self.assertEqual(logs[0].status, 'failed')
+        unit.refresh_from_db()
+        self.assertIsNone(unit.sms_sent_at)  # علامت نمی‌خورد تا دوباره تلاش شود
+
+        logs = send_pending_shipment_sms(idle_minutes=0)  # بک‌اند test
+        self.assertEqual(logs[0].status, 'sent')
+        unit.refresh_from_db()
+        self.assertIsNotNone(unit.sms_sent_at)
+        self.assertEqual(SmsLog.objects.count(), 2)
+
+    def test_flush_command_sends_pending(self):
+        order, item = self.make_order_item(quantity=2)
+        units = list(item.packaging_units.all())
+        for unit in units:
+            self.scan_ship(unit, '44د444-44')
+        out = StringIO()
+        call_command('flush_shipment_sms', idle_minutes=0, stdout=out)
+        self.assertIn('1 shipment SMS processed', out.getvalue())
+        self.assertEqual(SmsLog.objects.count(), 1)
+        log = SmsLog.objects.get()
+        self.assertIn('تعداد: 2', log.message)
+        self.assertIn('پلاک: 44د444-44', log.message)
+
+
+class DeliveryConfirmFlushTests(ShipmentSmsTestsBase):
+    def test_delivery_confirm_units_go_out_with_one_flush_sms(self):
+        order, item = self.make_order_item(quantity=3)
+        units = list(item.packaging_units.all())
+        for unit in units:
+            unit.is_packed = True
+            unit.save()
 
         self.client.login(username='boss', password='testpass')
         response = self.client.post(reverse('delivery_confirm', args=[item.id]), {
             'delivery_person': self.staff.id,
             'plate': '33ب111-22',
-            'notes': 'تحویل راننده',
         })
         self.assertEqual(response.status_code, 302)
+        self.assertEqual(SmsLog.objects.count(), 0)  # ارسال فوری ندارد
 
+        logs = send_pending_shipment_sms(idle_minutes=0)
+        self.assertEqual(len(logs), 1)
+        self.assertIn('پلاک: 33ب111-22', logs[0].message)
+        self.assertIn('تعداد: 3', logs[0].message)
         for unit in units:
             unit.refresh_from_db()
-            self.assertTrue(unit.is_shipped)
-
-        # یک پیامک برای هر سه واحدِ یک نماینده
-        self.assertEqual(SmsLog.objects.count(), 1)
-        log = SmsLog.objects.get()
-        self.assertEqual(log.status, 'sent')
-        self.assertEqual(log.ref, f'delivery-item-{item.id}')
-        self.assertIn('پلاک: 33ب111-22', log.message)
-        self.assertIn('سفارش SMS-1', log.message)
-        self.assertIn('تعداد: 3', log.message)
-        self.assertIn('میز فیدان', log.message)
+            self.assertIsNotNone(unit.sms_sent_at)
 
     def test_success_message_shows_real_count(self):
         order, item = self.make_order_item(quantity=2)
         units = list(item.packaging_units.all())
-        self.pack(units)
-
+        for unit in units:
+            unit.is_packed = True
+            unit.save()
         self.client.login(username='boss', password='testpass')
         response = self.client.post(reverse('delivery_confirm', args=[item.id]), {
             'delivery_person': self.staff.id,
             'plate': '33ب111-22',
         })
         self.assertEqual(response.status_code, 302)
-        # پیام موفقیت باید تعداد واقعی واحدها را نشان دهد نه صفر
         from django.contrib.messages import get_messages
         texts = [str(m) for m in get_messages(response.wsgi_request)]
         self.assertTrue(any('تحویل 2 واحد' in t for t in texts), texts)
@@ -196,6 +293,8 @@ class BuildMessageTests(ShipmentSmsTestsBase):
             product = Product.objects.create(
                 category=self.category, name=f'محصول {i}', base_price=1000)
             OrderItem.objects.create(order=order, product=product, quantity=1)
+
+        from product.models import PackagingUnit
         units = list(PackagingUnit.objects.filter(order_item__order=order))
         for unit in units:
             unit.shipped_at = None

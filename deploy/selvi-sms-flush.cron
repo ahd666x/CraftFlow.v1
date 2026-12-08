@@ -1,0 +1,4 @@
+# ارسال پیامک محموله — کپی به /etc/cron.d/selvi-sms-flush
+# هر ۵ دقیقه گروه‌های بارگیری‌تم‌شده را پیامک می‌کند؛ فایل لاگ برای پیگیری.
+# منطق وقفه: SMS_FLUSH_IDLE_MINUTES در .env (پیش‌فرض ۱۰ دقیقه)
+*/5 * * * * root cd /srv/selvi/app && SELVI_DATA_DIR=/srv/selvi/shared /srv/selvi/venv/bin/python manage.py flush_shipment_sms >> /srv/selvi/shared/logs/sms-flush.log 2>&1

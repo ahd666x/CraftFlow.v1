@@ -1,18 +1,30 @@
-"""پیامک ارسال سفارش به نماینده — با جزئیات برگهٔ ترخیص کالا.
+"""پیامک محمولهٔ ماشین برای نماینده — با جزئیات برگهٔ ترخیص کالا.
 
-متن پیامک همان ستون‌های «برگه ترخیص کالا» (reports/delivery_note.html) را
-دارد: شماره سفارش، عنوان کالا، تعداد، رنگ، نام مشتری و توضیحات + پلاک و
-تاریخ شمسی. واحدها بر اساس نمایندهٔ سفارش (order.user) گروه می‌شوند و به
-هر نماینده یک پیامک می‌رود.
+یک ماشین با «پلاک» شناخته می‌شود: واحدی که در ایستگاه ارسال با پلاک X اسکن
+می‌شود روی ماشین X بار می‌رود. بارگیری یک ماشین «تمام شده» وقتی فرض می‌شود
+که از آخرین اسکنِ آن (نماینده + پلاک + روز) وقفهٔ زمانی مشخصی بگذرد
+(SMS_FLUSH_IDLE_MINUTES، پیش‌فرض ۱۰ دقیقه) — یعنی کارگر ماشین دیگری را شروع
+کرده یا بار را بسته است. سرویس flush (کامند flush_shipment_sms، هر ۵ دقیقه
+با cron) در این حالت برای هر نمایندهٔ آن محموله یک پیامک جمعی می‌فرستد که
+متنش همان ستون‌های «برگه ترخیص کالا» است: پلاک، تاریخ شمسی، شماره سفارش،
+عنوان کالا، تعداد، رنگ، نام مشتری و توضیحات.
+
+نشانهٔ «در پیامک محموله رفته» بودن هر واحد فیلد PackagingUnit.sms_sent_at است.
+ردیف‌هایی که ارسالشان ناموفق بوده علامت نمی‌خورند و در flush بعدی دوباره
+تلاش می‌شوند.
 """
+from datetime import timedelta
+
 import jdatetime
+from django.conf import settings
 from django.utils import timezone
 
+from product.models import PackagingUnit
 from sms.services import send_sms
 
 # بیشینهٔ ردیف‌های سند در یک پیامک و طول کل متن
-MAX_ROWS = 8
-MAX_CHARS = 1200
+MAX_ROWS = 20
+MAX_CHARS = 2500
 
 
 def representative_phone(rep):
@@ -80,21 +92,77 @@ def build_shipment_message(units, plate=''):
     return message
 
 
-def send_shipment_sms(units, plate='', ref=''):
-    """به نمایندهٔ هر سفارشِ تازه‌ارسال‌شده یک پیامک می‌دهد؛ خروجی: ردیف‌های SmsLog.
+def _unit_plate(unit):
+    """پلاک ماشین این واحد از لاگ محموله؛ بدون لاگ = خالی."""
+    log = unit.shipment_logs.first()
+    return (log.plate_number or '').strip() if log else ''
 
-    فقط سفارش‌هایی که نماینده دارند پیامک می‌گیرند؛ بدون شماره هم در SmsLog
-    با وضعیت skipped ثبت می‌شود تا در ادمین قابل پیگیری باشد.
+
+def pending_shipment_groups():
+    """واحدهای ارسال‌شدهٔ بدون پیامک را بر اساس (نماینده، پلاک، روز شمسی) گروه می‌کند.
+
+    خروجی: (groups, no_rep_units) — groups دیکشنری از
+    (نماینده، پلاک، روز شمسی) به فهرست واحدها؛ no_rep_units واحدهای سفارش
+    بدون نماینده که هرگز پیامک نمی‌گیرند.
     """
+    units = list(
+        PackagingUnit.objects
+        .filter(is_shipped=True, sms_sent_at__isnull=True)
+        .select_related(
+            'order_item__order__user',
+            'order_item__order__customer',
+            'order_item__product__category',
+        )
+        .prefetch_related('shipment_logs')
+        .order_by('shipped_at', 'id')
+    )
     groups = {}
+    no_rep_units = []
     for unit in units:
-        rep = getattr(unit.order_item.order, 'user', None)
+        rep = unit.order_item.order.user
         if rep is None:
+            no_rep_units.append(unit)
             continue
-        groups.setdefault(rep, []).append(unit)
+        shipped_local = timezone.localtime(unit.shipped_at) if unit.shipped_at else timezone.localtime()
+        day = jdatetime.date.fromgregorian(date=shipped_local.date())
+        key = (rep, _unit_plate(unit), day)
+        groups.setdefault(key, []).append(unit)
+    return groups, no_rep_units
 
+
+def send_pending_shipment_sms(idle_minutes=None):
+    """ارسال پیامک محمولهٔ گروه‌هایی که وقفهٔ بارگیری‌شان گذشته است.
+
+    خروجی: ردیف‌های SmsLog. واحدهای هر گروه فقط پس از ارسال موفق یا
+    ارسال‌نشدهٔ قطعی (مثلاً بدون شماره) علامت می‌خورند؛ ناموفق‌ها برای
+    تلاش دوباره بی‌علامت می‌مانند.
+    """
+    if idle_minutes is None:
+        idle_minutes = getattr(settings, 'SMS_FLUSH_IDLE_MINUTES', 10)
+    backend = getattr(settings, 'SMS_BACKEND', 'disabled')
+    if backend in ('', 'disabled'):
+        return []  # پیامک فعال نیست؛ هیچ‌چیز علامت نمی‌خورد تا بعداً ارسال شود
+
+    now = timezone.now()
+    cutoff = now - timedelta(minutes=idle_minutes)
     logs = []
-    for rep, rep_units in groups.items():
-        message = build_shipment_message(rep_units, plate=plate)
-        logs.append(send_sms(representative_phone(rep), message, ref=ref))
+    to_mark = []
+
+    groups, no_rep_units = pending_shipment_groups()
+    to_mark.extend(no_rep_units)  # بدون نماینده: بی‌صدا علامت بخور تا هر flush تکرار نشوند
+
+    for (rep, plate, _day), group_units in groups.items():
+        last_shipped = max((u.shipped_at or now) for u in group_units)
+        if last_shipped > cutoff:
+            continue  # هنوز در حال بارگیری است
+        message = build_shipment_message(group_units, plate=plate)
+        log = send_sms(representative_phone(rep), message,
+                       ref='ship-plate-{}'.format(plate.strip() or '-'))
+        if log.status in ('sent', 'skipped'):
+            to_mark.extend(group_units)
+        logs.append(log)
+
+    if to_mark:
+        PackagingUnit.objects.filter(
+            pk__in=[u.id for u in to_mark]).update(sms_sent_at=now)
     return logs

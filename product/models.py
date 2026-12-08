@@ -1417,6 +1417,9 @@ class PackagingUnit(models.Model):
     is_shipped = models.BooleanField(default=False, verbose_name="ارسال شده")
     shipped_at = models.DateTimeField(null=True, blank=True, verbose_name="زمان ارسال")
     shipped_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='shipped_units', verbose_name="ارسال‌کننده")
+    # پیامک محموله پس از پایان بارگیری (وقفهٔ زمانی) با flush گروهی فرستاده می‌شود؛
+    # این فیلد یعنی این واحد در یک پیامک محموله رفته است.
+    sms_sent_at = models.DateTimeField(null=True, blank=True, verbose_name="زمان پیامک محموله")
 
     class Meta:
         unique_together = ('order_item', 'unit_number')

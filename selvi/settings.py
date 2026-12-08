@@ -296,6 +296,8 @@ ZARINPAL_SANDBOX = config('ZARINPAL_SANDBOX', default=True, cast=bool)
 SMS_BACKEND = config('SMS_BACKEND', default='disabled')
 KAVENEGAR_API_KEY = config('KAVENEGAR_API_KEY', default='')
 KAVENEGAR_SENDER = config('KAVENEGAR_SENDER', default='')
+# تشخیص پایان بارگیری هر ماشین: وقفه از آخرین اسکنِ (نماینده، پلاک، روز)
+SMS_FLUSH_IDLE_MINUTES = config('SMS_FLUSH_IDLE_MINUTES', default=10, cast=int)
 
 # ===================================================================
 #   لایهٔ هوش مصنوعی (CraftFlow AI Copilot) — فقط-خواندنی

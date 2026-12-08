@@ -3877,12 +3877,14 @@ def scan_packaging_unit(request, pk):
                     )
                 messages.success(request, f'🚚 واحد {unit.unit_number} ارسال شد.')
 
-                # پیامک ارسال به نماینده — جزئیات مثل برگهٔ ترخیص کالا
+                # پیامک محموله پس از پایان بارگیری (وقفهٔ زمانی) از سرویس flush
+                # می‌رود؛ اینجا فقط گروه‌های قدیمیِ وقفه‌گذشته فرصت ارسال می‌گیرند
+                # (بدون cron هم گروه‌های جامانده در همین اسکن ارسال می‌شوند).
                 try:
-                    from .sms_notifications import send_shipment_sms
-                    send_shipment_sms([unit], plate=plate, ref=f'ship-unit-{unit.id}')
+                    from .sms_notifications import send_pending_shipment_sms
+                    send_pending_shipment_sms()
                 except Exception:
-                    logger.warning('پیامک ارسال سفارش شکست خورد (واحد %s)', unit.id, exc_info=True)
+                    logger.warning('flush پیامک محموله شکست خورد', exc_info=True)
             else:
                 messages.warning(request, 'این واحد قبلاً ارسال شده است.')
 
@@ -4562,12 +4564,13 @@ def delivery_confirm(request, item_id):
             except Exception:
                 pass
 
-        # پیامک ارسال به نماینده — جزئیات مثل برگهٔ ترخیص کالا
+        # پیامک محموله پس از پایان بارگیری (وقفهٔ زمانی) از سرویس flush می‌رود؛
+        # اینجا فقط گروه‌های قدیمیِ وقفه‌گذشته فرصت ارسال می‌گیرند.
         try:
-            from .sms_notifications import send_shipment_sms
-            send_shipment_sms(shipped_units, plate=plate, ref=f'delivery-item-{item.id}')
+            from .sms_notifications import send_pending_shipment_sms
+            send_pending_shipment_sms()
         except Exception:
-            logger.warning('پیامک ارسال سفارش شکست خورد (آیتم %s)', item.id, exc_info=True)
+            logger.warning('flush پیامک محموله شکست خورد (آیتم %s)', item.id, exc_info=True)
 
         messages.success(request, f'✅ تحویل {len(shipped_units)} واحد از آیتم {item.id} ثبت شد.')
         selected_representative = request.POST.get('representative', '')
