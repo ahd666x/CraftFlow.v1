@@ -55,12 +55,50 @@
         .quick-plates a:hover { background: #0d6efd; color: #fff; }
         .quick-plates span.chip.active { background: #0d6efd; color: #fff; }
         .quick-plates .count { font-size: 11px; opacity: .75; margin-right: 4px; }
+        .messages .msg { padding: 6px 10px; border-radius: 4px; margin: 0 0 6px; font-size: 12px; }
+        .messages .msg.success { background: #e6f6e6; border: 1px solid #7cc47c; color: #116611; }
+        .messages .msg.info { background: #e8f1fd; border: 1px solid #8ab4e8; color: #1a4a8a; }
+        .messages .msg.warning { background: #fff6e0; border: 1px solid #e0b84e; color: #7a5b00; }
+        .messages .msg.error { background: #fdeaea; border: 1px solid #e08a8a; color: #8a1a1a; }
+        .finish-load {
+            background: #f2fbf2;
+            border: 1px solid #8fce8f;
+            padding: 10px 14px;
+            border-radius: 5px;
+            margin-top: 15px;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+        }
+        .finish-load .finish-text { flex: 1 1 320px; }
+        .finish-load .finish-text strong { display: block; margin-bottom: 3px; }
+        .finish-load .finish-text span { font-size: 12px; color: #444; }
+        .finish-load button {
+            background: #198754;
+            color: #fff;
+            border: none;
+            padding: 8px 16px;
+            border-radius: 5px;
+            font-size: 13px;
+            font-weight: bold;
+            cursor: pointer;
+        }
+        .finish-load button:hover { background: #146c43; }
         @media print {
             .no-print { display: none; }
         }
     </style>
 </head>
 <body>
+    {% if messages %}
+    <div class="messages no-print">
+        {% for message in messages %}
+            <p class="msg {{ message.tags }}">{{ message }}</p>
+        {% endfor %}
+    </div>
+    {% endif %}
+
     <h3>📦 گزارش ارسال‌شده‌ها</h3>
     <a href="{% url 'report_ready_to_ship' %}" class="btn btn-sm btn-outline-primary no-print">📋 آماده بارگیری</a>
 
@@ -142,6 +180,28 @@
     </table>
     {% else %}
     <p style="text-align:center;">موردی یافت نشد.</p>
+    {% endif %}
+
+    {% if can_finish_load and selected_plate %}
+    <div class="finish-load no-print">
+        <form method="post" action="{% url 'shipment_load_finish' %}"
+              onsubmit="return confirm('🏁 پایان بارگیری پلاک {{ selected_plate }} — پیامک بار با اقلام همین حالا برای نماینده ارسال شود؟');">
+            {% csrf_token %}
+            <input type="hidden" name="plate" value="{{ selected_plate }}">
+            <input type="hidden" name="next" value="{{ finish_next }}">
+            <div class="finish-text">
+                <strong>🏁 پایان بارگیری پلاک {{ selected_plate }}</strong>
+                <span>
+                    {% if pending_finish_count %}
+                        {{ pending_finish_count }} واحد اسکن‌شدهٔ بدون پیامک در انتظار است؛ با زدن دکمه، پیامک بار با همهٔ اقلام (مثل برگهٔ ترخیص) همین حالا برای نماینده ارسال می‌شود.
+                    {% else %}
+                        محمولهٔ بازی برای این پلاک نیست؛ در صورت نیاز دکمه را بزنید تا محمولهٔ باز دوباره بررسی شود.
+                    {% endif %}
+                </span>
+            </div>
+            <button type="submit">🏁 پایان بارگیری و ارسال پیامک</button>
+        </form>
+    </div>
     {% endif %}
 
     <!-- jQuery + fdatepicker -->

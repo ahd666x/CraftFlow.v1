@@ -453,3 +453,52 @@ class FinishLoadViewTests(ShipmentSmsTestsBase):
         from django.contrib.messages import get_messages
         texts = [str(m) for m in get_messages(response.wsgi_request)]
         self.assertTrue(any('محمولهٔ بازی' in t for t in texts), texts)
+
+
+class ShippedReportFinishButtonTests(ShipmentSmsTestsBase):
+    """دکمهٔ «پایان بارگیری» پایین گزارش ارسال‌شده‌ها وقتی پلاک فیلتر شده."""
+
+    def setUp(self):
+        self.client.login(username='worker', password='testpass')
+        self.url = reverse('report_shipped')
+
+    def _today_jalali(self):
+        import jdatetime
+        local_today = timezone.localtime().date()
+        return jdatetime.date.fromgregorian(date=local_today).strftime('%Y-%m-%d')
+
+    def test_finish_box_shown_for_plate_filter(self):
+        order, item = self.make_order_item(quantity=2)
+        units = list(item.packaging_units.all())
+        self.scan_ship(units[0], '55ژ555-55')
+        response = self.client.get(
+            self.url, {'date': self._today_jalali(), 'plate': '55ژ555-55'})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'پایان بارگیری پلاک 55ژ555-55')
+        self.assertContains(response, '/scan/shipment/finish/')
+        self.assertContains(response, 'name="next"')
+        # برگشت به همین گزارش فیلترشده بعد از پایان بارگیری
+        self.assertContains(response, 'reports/shipped/')
+        # شمارندهٔ واحد بدون پیامک
+        self.assertContains(response, '1 واحد اسکن‌شده')
+
+    def test_finish_box_hidden_without_plate_filter(self):
+        order, item = self.make_order_item()
+        self.scan_ship(item.packaging_units.first(), '55ژ555-55')
+        response = self.client.get(self.url, {'date': self._today_jalali()})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, '/scan/shipment/finish/')
+
+    def test_finish_from_report_sends_sms_and_returns_to_report(self):
+        order, item = self.make_order_item(quantity=2)
+        units = list(item.packaging_units.all())
+        self.scan_ship(units[0], '55ژ555-55')
+        next_url = f'{reverse("report_shipped")}?date={self._today_jalali()}&plate=55ژ555-55'
+        response = self.client.post(
+            reverse('shipment_load_finish'),
+            {'plate': '55ژ555-55', 'next': next_url})
+        self.assertEqual(response.status_code, 302)
+        self.assertRedirects(response, next_url, fetch_redirect_response=False)
+        self.assertEqual(SmsLog.objects.count(), 1)
+        units[0].refresh_from_db()
+        self.assertIsNotNone(units[0].sms_sent_at)

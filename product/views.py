@@ -86,7 +86,7 @@ logger = logging.getLogger(__name__)
 
 from .decorators import (admin_required, internal_required,
                           internal_read_admin_write, group_required,
-                          representative_panel_required)
+                          representative_panel_required, in_any_group)
 from .sms_notifications import pending_units_count, send_pending_shipment_sms
 def _safe_next(request, default='dashboard'):
     nxt = request.GET.get('next') or request.POST.get('next') or ''
@@ -4457,6 +4457,12 @@ def report_shipped(request):
     )
     plate_numbers = [row['plate_number'] for row in plates]
 
+    # ---------- دکمهٔ «پایان بارگیری» برای پلاک فیلترشده ----------
+    # دسترسی مثل shipment_load_finish (گروه ۱/انبار)؛ صفحهٔ گزارش فقط با
+    # internal_required باز می‌شود، پس این فلگ حالت دفاعی است.
+    can_finish_load = in_any_group(request.user, ('1', 'انبار'))
+    pending_finish_count = pending_units_count(plate) if (can_finish_load and plate) else 0
+
     context = {
         'units': units,
         'representatives': representatives,
@@ -4468,6 +4474,9 @@ def report_shipped(request):
         'plates': plate_numbers,
         'plate_groups': plates,
         'selected_plate': plate or '',
+        'can_finish_load': can_finish_load,
+        'pending_finish_count': pending_finish_count,
+        'finish_next': request.get_full_path(),
     }
     return render(request, 'reports/shipped.html', context)
 
