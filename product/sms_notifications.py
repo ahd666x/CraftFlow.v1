@@ -1,13 +1,22 @@
 """پیامک محمولهٔ ماشین برای نماینده — با جزئیات برگهٔ ترخیص کالا.
 
 یک ماشین با «پلاک» شناخته می‌شود: واحدی که در ایستگاه ارسال با پلاک X اسکن
-می‌شود روی ماشین X بار می‌رود. بارگیری یک ماشین «تمام شده» وقتی فرض می‌شود
-که از آخرین اسکنِ آن (نماینده + پلاک + روز) وقفهٔ زمانی مشخصی بگذرد
-(SMS_FLUSH_IDLE_MINUTES، پیش‌فرض ۱۰ دقیقه) — یعنی کارگر ماشین دیگری را شروع
-کرده یا بار را بسته است. سرویس flush (کامند flush_shipment_sms، هر ۵ دقیقه
-با cron) در این حالت برای هر نمایندهٔ آن محموله یک پیامک جمعی می‌فرستد که
-متنش همان ستون‌های «برگه ترخیص کالا» است: پلاک، تاریخ شمسی، شماره سفارش،
-عنوان کالا، تعداد، رنگ، نام مشتری و توضیحات.
+می‌شود روی ماشین X بار می‌رود. بارگیری یک ماشین به دو راه «تمام شده» فرض
+می‌شود و پیامکش می‌رود:
+
+۱) پایان دستی: دکمهٔ «پایان بارگیری» در صفحهٔ اسکن ارسال (shipment_load_finish)
+   که همان لحظه محمولهٔ پلاک را flush می‌کند — بدون انتظار.
+
+۲) وقفهٔ زمانی: از آخرین اسکنِ آن (نماینده + پلاک + روز) وقفه‌ای بگذرد که
+   کارگر ماشین دیگری را شروع کرده یا بار را رها کرده است. طول وقفه اولویتی
+   دارد: مقدار صریح تابع > «وقفهٔ پایان بارگیری» در ادمین (تنظیمات پیامک)
+   > SMS_FLUSH_IDLE_MINUTES در .env (پیش‌فرض ۱۰ دقیقه). سرویس flush
+   (کامند flush_shipment_sms، هر ۵ دقیقه با cron) و هر اسکن تازه گروه‌های
+   وقفه‌گذشته را پیدا و ارسال می‌کنند.
+
+در هر دو حالت برای هر نمایندهٔ آن محموله یک پیامک جمعی می‌فرستد که متنش همان
+ستون‌های «برگه ترخیص کالا» است: پلاک، تاریخ شمسی، شماره سفارش، عنوان کالا،
+تعداد، رنگ، نام مشتری و توضیحات.
 
 نشانهٔ «در پیامک محموله رفته» بودن هر واحد فیلد PackagingUnit.sms_sent_at است.
 ردیف‌هایی که ارسالشان ناموفق بوده علامت نمی‌خورند و در flush بعدی دوباره
@@ -20,6 +29,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from product.models import PackagingUnit
+from sms.models import SmsSettings
 from sms.services import send_sms
 
 # بیشینهٔ ردیف‌های سند در یک پیامک و طول کل متن
@@ -130,15 +140,34 @@ def pending_shipment_groups():
     return groups, no_rep_units
 
 
-def send_pending_shipment_sms(idle_minutes=None):
+def resolve_flush_idle_minutes():
+    """وقفهٔ پایان بارگیری: تنظیم ادمین > متغیر محیطی > پیش‌فرض ۱۰ دقیقه."""
+    admin_value = SmsSettings.get_settings().flush_idle_minutes
+    if admin_value:
+        return admin_value
+    return getattr(settings, 'SMS_FLUSH_IDLE_MINUTES', 10)
+
+
+def pending_units_count(plate=''):
+    """تعداد واحدهای ارسال‌شدهٔ بدون پیامک؛ با پلاک فقط محمولهٔ همان پلاک."""
+    pending = PackagingUnit.objects.filter(is_shipped=True, sms_sent_at__isnull=True)
+    plate = (plate or '').strip()
+    if plate:
+        pending = pending.filter(shipment_logs__plate_number=plate).distinct()
+    return pending.count()
+
+
+def send_pending_shipment_sms(idle_minutes=None, plate=None):
     """ارسال پیامک محمولهٔ گروه‌هایی که وقفهٔ بارگیری‌شان گذشته است.
 
-    خروجی: ردیف‌های SmsLog. واحدهای هر گروه فقط پس از ارسال موفق یا
-    ارسال‌نشدهٔ قطعی (مثلاً بدون شماره) علامت می‌خورند؛ ناموفق‌ها برای
-    تلاش دوباره بی‌علامت می‌مانند.
+    plate فقط محمولهٔ همان پلاک را flush می‌کند (دکمهٔ پایان بارگیری)؛
+    None/خالی یعنی همهٔ گروه‌های وقفه‌گذشته. خروجی: ردیف‌های SmsLog.
+    واحدهای هر گروه فقط پس از ارسال موفق یا ارسال‌نشدهٔ قطعی (مثلاً بدون
+    شماره) علامت می‌خورند؛ ناموفق‌ها برای تلاش دوباره بی‌علامت می‌مانند.
     """
     if idle_minutes is None:
-        idle_minutes = getattr(settings, 'SMS_FLUSH_IDLE_MINUTES', 10)
+        idle_minutes = resolve_flush_idle_minutes()
+    plate_scope = (plate or '').strip()
     backend = getattr(settings, 'SMS_BACKEND', 'disabled')
     if backend in ('', 'disabled'):
         return []  # پیامک فعال نیست؛ هیچ‌چیز علامت نمی‌خورد تا بعداً ارسال شود
@@ -152,6 +181,8 @@ def send_pending_shipment_sms(idle_minutes=None):
     to_mark.extend(no_rep_units)  # بدون نماینده: بی‌صدا علامت بخور تا هر flush تکرار نشوند
 
     for (rep, plate, _day), group_units in groups.items():
+        if plate_scope and plate.strip() != plate_scope:
+            continue  # فقط محمولهٔ پلاک خواسته‌شده (دکمهٔ پایان بارگیری)
         last_shipped = max((u.shipped_at or now) for u in group_units)
         if last_shipped > cutoff:
             continue  # هنوز در حال بارگیری است

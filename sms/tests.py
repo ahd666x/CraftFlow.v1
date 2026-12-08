@@ -107,3 +107,33 @@ class KavenegarBackendTests(TestCase):
             send_sms('09121234567', 'سلام')
         _, kwargs = post.call_args
         self.assertEqual(kwargs['params']['sender'], '10008663')
+
+
+class SmsSettingsTests(TestCase):
+    """تنظیمات پیامک: Singleton ادمین و اولویت آن بر متغیر محیطی."""
+
+    def test_get_settings_creates_singleton_once(self):
+        from .models import SmsSettings
+        first = SmsSettings.get_settings()
+        second = SmsSettings.get_settings()
+        self.assertEqual(first.pk, second.pk)
+        self.assertEqual(SmsSettings.objects.count(), 1)
+        # خالی یعنی «از .env خوانده شود»
+        self.assertIsNone(first.flush_idle_minutes)
+
+    def test_admin_value_wins_over_env(self):
+        from product.sms_notifications import resolve_flush_idle_minutes
+        from .models import SmsSettings
+        obj = SmsSettings.get_settings()
+        obj.flush_idle_minutes = 45
+        obj.save()
+        with override_settings(SMS_FLUSH_IDLE_MINUTES=10):
+            self.assertEqual(resolve_flush_idle_minutes(), 45)
+
+    def test_env_used_when_admin_blank(self):
+        from product.sms_notifications import resolve_flush_idle_minutes
+        from .models import SmsSettings
+        self.assertIsNone(SmsSettings.get_settings().flush_idle_minutes)
+        with override_settings(SMS_FLUSH_IDLE_MINUTES=30):
+            self.assertEqual(resolve_flush_idle_minutes(), 30)
+        self.assertEqual(resolve_flush_idle_minutes(), 10)  # پیش‌فرض

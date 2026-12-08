@@ -87,6 +87,7 @@ logger = logging.getLogger(__name__)
 from .decorators import (admin_required, internal_required,
                           internal_read_admin_write, group_required,
                           representative_panel_required)
+from .sms_notifications import pending_units_count, send_pending_shipment_sms
 def _safe_next(request, default='dashboard'):
     nxt = request.GET.get('next') or request.POST.get('next') or ''
     if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
@@ -3628,6 +3629,11 @@ def scan_packaging_unit(request, pk):
     from .utils import _parse_default_colors as _parse_default_colors_for_view
     unit = get_object_or_404(PackagingUnit, pk=pk)
     worker_stage = request.user.workerprofile.stage if hasattr(request.user, 'workerprofile') else None
+    is_shipping_worker = (
+        worker_stage == 'shipping'
+        or request.user.is_superuser
+        or request.user.groups.filter(name='انبار').exists()
+    )
     item = unit.order_item
     next_url = _safe_next(request)
 
@@ -3848,6 +3854,9 @@ def scan_packaging_unit(request, pk):
                     'can_ship': True,
                     'next_url': next_url,
                     'saved_plate': request.session.get('current_plate', ''),
+                    'is_shipping_worker': is_shipping_worker,
+                    'pending_load_count': (pending_units_count(request.session.get('current_plate', ''))
+                                           if is_shipping_worker else 0),
                 }
                 return render(request, 'scan_packaging_unit.html', context)
 
@@ -3896,14 +3905,65 @@ def scan_packaging_unit(request, pk):
     # ==================================================================
     # GET: نمایش صفحه تأیید
     # ==================================================================
+    saved_plate = request.session.get('current_plate', '')
     context = {
         'unit': unit,
         'can_pack': worker_stage == 'packaging' and not unit.is_packed,
         'can_ship': worker_stage == 'shipping' and unit.is_packed and not unit.is_shipped,
         'next_url': next_url,
-        'saved_plate': request.session.get('current_plate', ''),  # پلاک قبلی (در صورت وجود)
+        'saved_plate': saved_plate,  # پلاک قبلی (در صورت وجود)
+        'is_shipping_worker': is_shipping_worker,
+        # محمولهٔ باز برای دکمهٔ «پایان بارگیری»
+        'pending_load_count': (pending_units_count(saved_plate) if is_shipping_worker else 0),
     }
     return render(request, 'scan_packaging_unit.html', context)
+
+
+@require_POST
+@login_required
+@group_required('1', 'انبار')
+def shipment_load_finish(request):
+    """پایان دستی بارگیری: پیامک محمولهٔ پلاک بدون انتظار برای وقفهٔ زمانی.
+
+    پلاک از فرم (یا پلاک ذخیره‌شدهٔ سشن) گرفته می‌شود؛ پلاک خالی یعنی همهٔ
+    محموله‌های باز پیامک شوند. پیامک هر نماینده اقلام خودش را می‌گیرد.
+    """
+    plate = (request.POST.get('plate') or '').strip()
+    if not plate:
+        plate = (request.session.get('current_plate') or '').strip()
+
+    try:
+        logs = send_pending_shipment_sms(idle_minutes=0, plate=plate or None)
+    except Exception:
+        logger.warning('پایان دستی بارگیری شکست خورد', exc_info=True)
+        logs = []
+
+    scope = f'پلاک {plate}' if plate else 'همهٔ محموله‌های باز'
+    if not logs:
+        messages.info(
+            request,
+            'محمولهٔ بازی برای پایان بارگیری نبود؛ همهٔ اسکن‌ها قبلاً پیامک شده‌اند یا بار تازه‌ای ثبت نشده است.',
+        )
+    else:
+        sent = sum(1 for log in logs if log.status == 'sent')
+        failed = sum(1 for log in logs if log.status == 'failed')
+        skipped = len(logs) - sent - failed
+        if sent:
+            messages.success(
+                request,
+                f'🏁 پایان بارگیری ({scope}): پیامک بار با اقلام برای {sent} نماینده ارسال شد.',
+            )
+        else:
+            messages.warning(request, f'پایان بارگیری ({scope}): هیچ پیامکی ارسال نشد.')
+        if failed:
+            messages.warning(
+                request,
+                f'پیامک {failed} نماینده ناموفق بود؛ در تلاش بعدی (flush) دوباره ارسال می‌شود.',
+            )
+        if skipped:
+            messages.warning(request, f'برای {skipped} نماینده شمارهٔ موبایل ثبت نشده و پیامک ارسال نشد.')
+
+    return redirect(_safe_next(request))
 
 
 @require_POST

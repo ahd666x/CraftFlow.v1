@@ -1,8 +1,9 @@
 """تست پیامک محمولهٔ ماشین: یک پیامک برای بار کامل یک ماشین با اقلامش.
 
-منطق تشخیص پایان بارگیری: وقفهٔ زمانی از آخرین اسکن هر (نماینده، پلاک، روز).
-اسکن فقط ثبت می‌کند؛ flush (کامند/cron/اسکن بعدی) گروه‌های وقفه‌گذشته را با
-یک پیامک جمعی می‌فرستد.
+منطق تشخیص پایان بارگیری: دکمهٔ «پایان بارگیری» در صفحهٔ اسکن (فوری و دستی)
+یا وقفهٔ زمانی از آخرین اسکن هر (نماینده، پلاک، روز) که طولش قابل تنظیم است
+(ادمین > env > ۱۰ دقیقه). اسکن فقط ثبت می‌کند؛ flush (دکمه/کامند/cron/اسکن
+بعدی) گروه‌های باز را با یک پیامک جمعی می‌فرستد.
 """
 from datetime import timedelta
 from io import StringIO
@@ -302,3 +303,153 @@ class BuildMessageTests(ShipmentSmsTestsBase):
         self.assertEqual(len(units), MAX_ROWS + 3)
         message = build_shipment_message(units, plate='')
         self.assertIn('مورد دیگر', message)
+
+
+class FlushWindowSettingTests(ShipmentSmsTestsBase):
+    """وقفهٔ پایان بارگیری قابل تنظیم است: ادمین (تنظیمات پیامک) > .env > ۱۰ دقیقه."""
+
+    def setUp(self):
+        self.client.login(username='worker', password='testpass')
+
+    def _shipped_minutes_ago(self, minutes, plate='55و555-55'):
+        order, item = self.make_order_item()
+        unit = self.scan_ship(item.packaging_units.first(), plate)
+        type(unit).objects.filter(pk=unit.pk).update(
+            shipped_at=timezone.now() - timedelta(minutes=minutes))
+        return unit
+
+    def test_admin_setting_overrides_env(self):
+        from sms.models import SmsSettings
+        obj = SmsSettings.get_settings()
+        obj.flush_idle_minutes = 20
+        obj.save()
+        unit = self._shipped_minutes_ago(30)
+        # env کلاس پایه ۶۰ دقیقه است؛ اگر ادمین نادیده بود ارسال نمی‌شد
+        logs = send_pending_shipment_sms()
+        self.assertEqual(len(logs), 1)
+        unit.refresh_from_db()
+        self.assertIsNotNone(unit.sms_sent_at)
+
+    def test_admin_blank_falls_back_to_env(self):
+        unit = self._shipped_minutes_ago(70)  # فراتر از env کلاس پایه (۶۰ دقیقه)
+        self.assertEqual(len(send_pending_shipment_sms()), 1)
+
+    def test_env_window_is_configurable(self):
+        with override_settings(SMS_FLUSH_IDLE_MINUTES=10):
+            unit = self._shipped_minutes_ago(15)
+            self.assertEqual(len(send_pending_shipment_sms()), 1)
+
+    def test_flush_scoped_to_plate(self):
+        order, item = self.make_order_item(quantity=2)
+        units = list(item.packaging_units.all())
+        u1 = self.scan_ship(units[0], '11آ111-11')
+        u2 = self.scan_ship(units[1], '22ب222-22')
+
+        logs = send_pending_shipment_sms(idle_minutes=0, plate='11آ111-11')
+        self.assertEqual(len(logs), 1)
+        self.assertIn('پلاک: 11آ111-11', logs[0].message)
+        u2.refresh_from_db()
+        self.assertIsNone(u2.sms_sent_at)  # ماشین دوم هنوز باز است
+
+        logs = send_pending_shipment_sms(idle_minutes=0, plate='22ب222-22')
+        self.assertEqual(len(logs), 1)
+        self.assertEqual(send_pending_shipment_sms(idle_minutes=0), [])
+
+    def test_pending_units_count_by_plate(self):
+        from product.sms_notifications import pending_units_count
+        order, item = self.make_order_item(quantity=2)
+        units = list(item.packaging_units.all())
+        self.scan_ship(units[0], '11آ111-11')
+        self.scan_ship(units[1], '22ب222-22')
+        self.assertEqual(pending_units_count(), 2)
+        self.assertEqual(pending_units_count('11آ111-11'), 1)
+        self.assertEqual(pending_units_count('ناموجود'), 0)
+
+
+class FinishLoadViewTests(ShipmentSmsTestsBase):
+    """دکمهٔ «پایان بارگیری»: پیامک محمولهٔ پلاک بدون انتظار برای وقفهٔ زمانی."""
+
+    def setUp(self):
+        self.client.login(username='worker', password='testpass')
+        self.url = reverse('shipment_load_finish')
+
+    def test_finish_box_visible_with_pending_count(self):
+        order, item = self.make_order_item(quantity=2)
+        units = list(item.packaging_units.all())
+        self.scan_ship(units[0], '66ز666-66')
+        response = self.client.get(reverse('scan_packaging_unit', args=[units[1].id]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'پایان بارگیری')
+        self.assertContains(response, '/scan/shipment/finish/')
+        self.assertContains(response, 'در انتظار پایان بارگیری')
+
+    def test_finish_box_hidden_for_packaging_worker(self):
+        packer = User.objects.create_user('packer', password='testpass')
+        packer.groups.add(self.group1)
+        WorkerProfile.objects.create(user=packer, stage='packaging')
+        self.client.login(username='packer', password='testpass')
+        order, item = self.make_order_item()
+        unit = item.packaging_units.first()
+        unit.is_packed = True
+        unit.save()
+        response = self.client.get(reverse('scan_packaging_unit', args=[unit.id]))
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'پایان بارگیری')
+
+    def test_finish_sends_sms_for_plate_without_waiting(self):
+        order, item = self.make_order_item(quantity=2)
+        for unit in item.packaging_units.all():
+            self.scan_ship(unit, '66ز666-66')
+        self.assertEqual(SmsLog.objects.count(), 0)  # هنوز وقفه نگذشته (env=۶۰)
+
+        response = self.client.post(self.url, {'plate': '66ز666-66'})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(SmsLog.objects.count(), 1)
+        log = SmsLog.objects.get()
+        self.assertEqual(log.status, 'sent')
+        self.assertIn('پلاک: 66ز666-66', log.message)
+        self.assertIn('تعداد: 2', log.message)
+
+        from django.contrib.messages import get_messages
+        texts = [str(m) for m in get_messages(response.wsgi_request)]
+        self.assertTrue(any('پایان بارگیری' in t and 'ارسال شد' in t for t in texts), texts)
+
+    def test_finish_uses_session_plate_when_blank(self):
+        order, item = self.make_order_item()
+        self.scan_ship(item.packaging_units.first(), '77ح777-77')
+        session = self.client.session
+        session['current_plate'] = '77ح777-77'
+        session.save()
+        response = self.client.post(self.url, {'plate': ''})
+        self.assertEqual(SmsLog.objects.count(), 1)
+        self.assertIn('پلاک: 77ح777-77', SmsLog.objects.get().message)
+
+    def test_finish_blank_without_session_flushes_all_plates(self):
+        order, item = self.make_order_item(quantity=2)
+        units = list(item.packaging_units.all())
+        self.scan_ship(units[0], '88ط888-88')
+        self.scan_ship(units[1], '99ظ999-99')
+        session = self.client.session
+        session['current_plate'] = ''
+        session.save()
+        response = self.client.post(self.url, {'plate': ''})
+        self.assertEqual(SmsLog.objects.count(), 2)
+
+    def test_finish_scopes_to_requested_plate_only(self):
+        order, item = self.make_order_item(quantity=2)
+        units = list(item.packaging_units.all())
+        self.scan_ship(units[0], '11آ111-11')
+        self.scan_ship(units[1], '22ب222-22')
+        response = self.client.post(self.url, {'plate': '11آ111-11'})
+        self.assertEqual(SmsLog.objects.count(), 1)
+        self.assertIn('پلاک: 11آ111-11', SmsLog.objects.get().message)
+        units[1].refresh_from_db()
+        self.assertIsNone(units[1].sms_sent_at)
+
+    def test_finish_with_no_pending_shows_info(self):
+        response = self.client.post(self.url, {'plate': '11آ111-11'})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(SmsLog.objects.count(), 0)
+        from django.contrib.messages import get_messages
+        texts = [str(m) for m in get_messages(response.wsgi_request)]
+        self.assertTrue(any('محمولهٔ بازی' in t for t in texts), texts)
