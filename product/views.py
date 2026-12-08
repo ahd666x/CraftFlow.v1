@@ -3876,6 +3876,13 @@ def scan_packaging_unit(request, pk):
                         notes='همه واحدها ارسال شدند'
                     )
                 messages.success(request, f'🚚 واحد {unit.unit_number} ارسال شد.')
+
+                # پیامک ارسال به نماینده — جزئیات مثل برگهٔ ترخیص کالا
+                try:
+                    from .sms_notifications import send_shipment_sms
+                    send_shipment_sms([unit], plate=plate, ref=f'ship-unit-{unit.id}')
+                except Exception:
+                    logger.warning('پیامک ارسال سفارش شکست خورد (واحد %s)', unit.id, exc_info=True)
             else:
                 messages.warning(request, 'این واحد قبلاً ارسال شده است.')
 
@@ -4527,9 +4534,9 @@ def delivery_confirm(request, item_id):
             pk=int(delivery_person_id) if str(delivery_person_id).isdigit() else 0,
         )
 
-        units = item.packaging_units.filter(is_packed=True, is_shipped=False)
+        shipped_units = list(item.packaging_units.filter(is_packed=True, is_shipped=False))
         with transaction.atomic():
-            for unit in units:
+            for unit in shipped_units:
                 unit.is_shipped = True
                 unit.shipped_at = timezone.now()
                 unit.shipped_by = delivery_person
@@ -4555,7 +4562,14 @@ def delivery_confirm(request, item_id):
             except Exception:
                 pass
 
-        messages.success(request, f'✅ تحویل {units.count()} واحد از آیتم {item.id} ثبت شد.')
+        # پیامک ارسال به نماینده — جزئیات مثل برگهٔ ترخیص کالا
+        try:
+            from .sms_notifications import send_shipment_sms
+            send_shipment_sms(shipped_units, plate=plate, ref=f'delivery-item-{item.id}')
+        except Exception:
+            logger.warning('پیامک ارسال سفارش شکست خورد (آیتم %s)', item.id, exc_info=True)
+
+        messages.success(request, f'✅ تحویل {len(shipped_units)} واحد از آیتم {item.id} ثبت شد.')
         selected_representative = request.POST.get('representative', '')
         if selected_representative:
             return redirect(f"{reverse('delivery_list')}?representative={selected_representative}")

@@ -106,6 +106,9 @@ INSTALLED_APPS = [
     # دستورالعمل‌های تولید (دانش ایستگاه‌ها)
     'instructions',
 
+    # پیامک (ارسال + ثبت در دیتابیس)
+    'sms',
+
 ]
 
 MIDDLEWARE = [
@@ -283,6 +286,16 @@ DR_FILE_EXTENSION = '.scx'              # پسوند فایل
 # ===================================================================
 ZARINPAL_MERCHANT_ID = config('ZARINPAL_MERCHANT_ID', default='')
 ZARINPAL_SANDBOX = config('ZARINPAL_SANDBOX', default=True, cast=bool)
+
+# ===================================================================
+#   پیامک
+#   SMS_BACKEND: disabled (پیش‌فرض، فقط ثبت در دیتابیس) | test | console | kavenegar
+#   برای ارسال واقعی: SMS_BACKEND=kavenegar و کلید خط را در .env بگذارید.
+#   کلید API هرگز داخل گیت commit نمی‌شود.
+# ===================================================================
+SMS_BACKEND = config('SMS_BACKEND', default='disabled')
+KAVENEGAR_API_KEY = config('KAVENEGAR_API_KEY', default='')
+KAVENEGAR_SENDER = config('KAVENEGAR_SENDER', default='')
 
 # ===================================================================
 #   لایهٔ هوش مصنوعی (CraftFlow AI Copilot) — فقط-خواندنی
