@@ -2442,6 +2442,83 @@ def get_item_task_progress_for_station(order_item_id, station_name):
 
 
 # ===================================================================
+#   تکمیل خودکار پارت‌ها پس از اتمام مرحلهٔ CNC (r22)
+# ===================================================================
+#
+#   ایستگاه‌هایی مثل پرس (prs) و نوارکاری (pvc) در عمل اسکن نمی‌زنند؛ در نتیجه
+#   تسک‌های همان آیتم در این ایستگاه‌ها برای همیشه «آماده انجام/در انتظار»
+#   می‌مانند و آیتم از لیست‌های «آماده انجام» صفحهٔ اسکن پاک نمی‌شود.
+#
+#   قانون: وقتی مرحلهٔ CNC یک آیتم تمام شده باشد (همهٔ تسک‌های CNC آن آیتم
+#   «انجام‌شده» شده باشند، یا مرحلهٔ CNC آیتم ثبت شده باشد — ProductionLog)،
+#   بقیهٔ تسک‌های معلق همان آیتم در ایستگاه‌های زیر خودکار «انجام‌شده» می‌شوند
+#   تا آیتم از همهٔ لیست‌های اسکن خارج شود:
+#
+#       cut  (برش — قطعاً قبل از CNC انجام شده)
+#       cnc  (تسک‌های جاماندهٔ خود CNC — پارت‌هایی که اسکن نشدند)
+#       pvc  (نوارکاری — اسکن نمی‌زند)
+#       prs  (پرس — اسکن نمی‌زند)
+#
+#   تسک‌های dr / mon / vacum دست‌نخورده می‌مانند (اسکن می‌زنند) و تسک‌های
+#   نقاشی/بسته‌بندی/ارسال هم سیستم مستقل خودشان را دارند. تسک‌های سطح سفارش
+#   (بدون order_item) هم خارج از این قانون‌اند.
+#
+#   فیلد پایین به‌راحتی قابل گسترش است؛ مثلاً اگر بعداً مونتاژ اول هم اسکن
+#   نزد، کافی است 'mon' به آن اضافه شود.
+AUTO_COMPLETE_STATIONS = ('cut', 'cnc', 'pvc', 'prs')
+
+
+def cnc_stage_complete(order_item_id):
+    """آیا مرحلهٔ CNC این آیتم سفارش تمام شده است؟
+
+    تمام‌شده یعنی یکی از این دو:
+      ۱) آیتم تسک CNC دارد و همهٔ آن‌ها «انجام‌شده»‌اند؛
+      ۲) مرحلهٔ CNC آیتم ثبت شده است (ProductionLog stage='cnc') — در این حالت
+         تسک‌های جاماندهٔ CNC قدیمی به حساب می‌آیند و باید بسته شوند.
+    آیتم بدون هیچ تسک CNC و بدون لاگ، مرحلهٔ CNCِ تمام‌شده ندارد (False).
+    """
+    if not order_item_id:
+        return False
+    tasks = ProductionTask.objects.filter(
+        order_item_id=order_item_id, station_name='cnc'
+    )
+    if tasks.exists() and not tasks.exclude(status='done').exists():
+        return True
+    return ProductionLog.objects.filter(
+        order_item_id=order_item_id, stage='cnc'
+    ).exists()
+
+
+def auto_complete_item_after_cnc(order_item_id, user=None):
+    """اگر مرحلهٔ CNC آیتم تمام شده باشد، تسک‌های معلق آن در ایستگاه‌های
+    ``AUTO_COMPLETE_STATIONS`` را «انجام‌شده» ثبت می‌کند.
+
+    ذخیرهٔ هر تسک همان جریان عادی «انجام‌شدن» را طی می‌کند (رویداد تولید،
+    مصرف مواد، باز شدن گام بعدی زنجیرهٔ همان قطعه و به‌روزرسانی وضعیت سفارش).
+    بازمی‌گرداند: تعداد تسک‌های بسته‌شده.
+    """
+    if not order_item_id or not cnc_stage_complete(order_item_id):
+        return 0
+    stale = ProductionTask.objects.filter(
+        order_item_id=order_item_id,
+        station_name__in=AUTO_COMPLETE_STATIONS,
+    ).exclude(status='done')
+    count = 0
+    for task in stale:
+        task.status = 'done'
+        if user is not None and not task.scanned_by_id:
+            task.scanned_by = user
+        task.save()
+        count += 1
+    if count:
+        logger.info(
+            'auto_complete_after_cnc: آیتم %s — %s تسک معلق در ایستگاه‌های %s بسته شد',
+            order_item_id, count, ','.join(AUTO_COMPLETE_STATIONS),
+        )
+    return count
+
+
+# ===================================================================
 #   سیگنال‌ها
 # ===================================================================
 from django.db.models.signals import post_save, post_delete

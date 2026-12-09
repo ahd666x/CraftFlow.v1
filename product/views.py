@@ -777,6 +777,14 @@ def mark_task_done(request, task_id):
             task.scanned_by = request.user
         task.save()
 
+        # r22: اتمام تسک CNC از این مسیر هم می‌تواند پارت‌های معلق آیتم را ببندد
+        if task.station_name == 'cnc' and task.order_item_id and task.status == 'done':
+            try:
+                from .utils import auto_complete_item_after_cnc
+                auto_complete_item_after_cnc(task.order_item_id, user=request.user)
+            except Exception:
+                logger.exception("تکمیل خودکار پارت‌ها پس از CNC (نادیده گرفته شد)")
+
     return JsonResponse({
         'success': True,
         'completed_quantity': task.completed_quantity,
@@ -1604,6 +1612,13 @@ def scan_qr(request, pk):
             task.status = 'done'
             task.scanned_by = request.user
             task.save()
+        # r22: با ثبت مرحلهٔ CNC آیتم، پارت‌های معلق همان آیتم بسته می‌شوند
+        if stage == 'cnc':
+            try:
+                from .utils import auto_complete_item_after_cnc
+                auto_complete_item_after_cnc(item.pk, user=request.user)
+            except Exception:
+                logger.exception("تکمیل خودکار پارت‌ها پس از ثبت مرحلهٔ CNC (نادیده گرفته شد)")
 
     messages.success(request, "مرحله ثبت شد ✅")
     return redirect('item_detail', pk=pk)
@@ -1959,6 +1974,15 @@ def scan_part(request):
                 task.scanned_by = request.user
                 task.save()
 
+            # r22: اتمام یک تسک CNC می‌تواند مرحلهٔ CNC آیتم را کامل کند؛
+            # در این صورت پارت‌های معلق همان آیتم خودکار بسته می‌شوند
+            if task.station_name == 'cnc' and task.order_item_id:
+                try:
+                    from .utils import auto_complete_item_after_cnc
+                    auto_complete_item_after_cnc(task.order_item_id, user=request.user)
+                except Exception:
+                    logger.exception("تکمیل خودکار پارت‌ها پس از CNC (نادیده گرفته شد تا اسکن مختل نشود)")
+
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
                 return JsonResponse({
                     'success': True,
@@ -2004,6 +2028,14 @@ def scan_part(request):
                 task.scanned_by = request.user
                 task.save()
 
+            # r22: مانند مسیر انتخاب تسک — بستن پارت‌های معلق پس از اتمام CNC آیتم
+            if task.station_name == 'cnc' and task.order_item_id:
+                try:
+                    from .utils import auto_complete_item_after_cnc
+                    auto_complete_item_after_cnc(task.order_item_id, user=request.user)
+                except Exception:
+                    logger.exception("تکمیل خودکار پارت‌ها پس از CNC (نادیده گرفته شد تا اسکن مختل نشود)")
+
             if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
                 return JsonResponse({
                     'success': True,
@@ -2023,6 +2055,29 @@ def scan_part(request):
 
     # GET request
     stage_display = dict(STATION_CHOICES).get(worker_stage, worker_stage)
+
+    # r22 — خودترمیمی لیست: آیتم‌هایی که مرحلهٔ CNCشان تمام شده اما پارت‌هایشان
+    # در ایستگاه‌های اسکن‌نکن (cut/cnc/pvc/prs) معلق مانده، همین‌جا بسته می‌شوند
+    # تا از لیست «آماده انجام» پایین صفحه خارج شوند؛ آیتم‌های قدیمی هم با اولین
+    # باز شدن صفحه اصلاح می‌شوند.
+    try:
+        heal_item_ids = list(
+            pending_tasks.exclude(order_item=None)
+            .values_list('order_item_id', flat=True).distinct()
+        )
+        healed_any = False
+        if heal_item_ids:
+            from .utils import auto_complete_item_after_cnc
+            for heal_id in heal_item_ids:
+                if auto_complete_item_after_cnc(heal_id, user=request.user):
+                    healed_any = True
+        if healed_any:
+            pending_tasks = ProductionTask.objects.filter(
+                station_name=worker_stage,
+                status='pending'
+            ).select_related('part', 'order', 'order_item__product__category').order_by('order__created_at')
+    except Exception:
+        logger.exception("خودترمیمی لیست اسکن (نادیده گرفته شد تا صفحه باز شود)")
 
     items_with_progress = []
     item_ids_seen = set()
@@ -2099,6 +2154,15 @@ def scan_part_cnc(request):
             task.status = 'done'
         task.scanned_by = request.user
         task.save()
+
+    # r22: اگر با این اسکن مرحلهٔ CNC آیتم کامل شد، پارت‌های معلقِ همان آیتم
+    # (تسک‌های جاماندهٔ CNC و ایستگاه‌های اسکن‌نکن) خودکار بسته می‌شوند
+    if task.order_item_id and task.status == 'done':
+        try:
+            from .utils import auto_complete_item_after_cnc
+            auto_complete_item_after_cnc(task.order_item_id, user=request.user)
+        except Exception:
+            logger.exception("تکمیل خودکار پارت‌ها پس از CNC (نادیده گرفته شد تا اسکن مختل نشود)")
 
     from .utils import get_item_task_progress_for_station
     response_data = {

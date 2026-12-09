@@ -1,4 +1,4 @@
-"""خروجی Word (.docx) قابل ویرایش از سند دستور تولید.
+"""خروجی Word (.docx) قابل ویرایش از مستندات دستور تولید.
 
 ورودی همان ساختاری است که ``docs.build_product_doc`` / ``build_order_doc``
 می‌سازند؛ پس HTML و Word همیشه یک محتوا دارند. تمام پاراگراف‌ها راست‌به‌چپ
@@ -138,7 +138,7 @@ def _picture(paragraph, image_field, width_cm=6.5):
             pass
 
 
-# ── بخش‌های سند ───────────────────────────────────────────────────
+# ── بخش‌های مستندات ───────────────────────────────────────────────────
 def _heading(document, text, level=2):
     size = {1: 18, 2: 13, 3: 11.5}[level]
     paragraph = document.add_paragraph(style=f'Heading {level}')
@@ -243,8 +243,8 @@ def _to_buffer(document):
 def render_product_docx(data, hidden_kinds=()):
     product = data['product']
     hidden = set(hidden_kinds)
-    document = _new_document(f'سند — {product.name}')
-    _par(document, f'سند — {product.name}', 18, True, before=0, after=2)
+    document = _new_document(f'مستندات — {product.name}')
+    _par(document, f'مستندات — {product.name}', 18, True, before=0, after=2)
     meta = [f'دسته: {product.category.name}' if getattr(product, 'category', None) else '']
     size = getattr(product, 'default_size_display', '')
     if size:

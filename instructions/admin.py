@@ -2,7 +2,7 @@
 
 - ثبت دستورالعمل با اینلاین عکس و فیلترهای ایستگاه/نوع/فعال.
 - اینلاین دستورالعمل‌ها داخل صفحه‌ی ویرایش محصول تا مدیر در همان‌جا بنویسد.
-- لینک سند «دستور تولید» محصول از داخل ادمین.
+- لینک مستندات «دستور تولید» محصول از داخل ادمین.
 """
 from django.contrib import admin
 from django.urls import reverse
@@ -112,8 +112,8 @@ class WorkInstructionInline(admin.TabularInline):
         if not obj.pk:
             return '—'
         url = reverse('instructions:product_doc', args=[obj.product_id])
-        return format_html('<a href="{}" target="_blank">سند</a>', url)
-    doc_link.short_description = 'سند'
+        return format_html('<a href="{}" target="_blank">مستندات</a>', url)
+    doc_link.short_description = 'مستندات'
 
     def get_queryset(self, request):
         # فقط دستورالعمل‌های سطح محصول در اینلاین محصول؛ دانش قطعه‌محور
@@ -170,7 +170,7 @@ class CncMachineSetupAdmin(admin.ModelAdmin):
         }),
         ('راهنمای اپراتور', {
             'fields': ('offset_procedure', 'notes'),
-            'description': 'هر خط یک دستورالعمل نمایش داده می‌شود؛ این متن‌ها در صفحه اسکن CNC، صفحه /cnc/ و سند محصول می‌آیند.',
+            'description': 'هر خط یک دستورالعمل نمایش داده می‌شود؛ این متن‌ها در صفحه اسکن CNC، صفحه /cnc/ و مستندات محصول می‌آیند.',
         }),
         ('وضعیت', {
             'fields': ('active',),

@@ -110,6 +110,14 @@
                 <h6 class="fw-bold">انبار</h6>
             </a>
         </div>
+        {% if user.is_staff %}
+        <div class="col-6 col-md-3">
+            <a href="{% url 'instructions:browser' %}" class="quick-link-card">
+                <div class="quick-link-icon"><i class="bi bi-journal-bookmark"></i></div>
+                <h6 class="fw-bold">آموزش‌ها</h6>
+            </a>
+        </div>
+        {% endif %}
         {% comment %} <div class="col-6 col-md-3">
             <a href="{% url 'report_production_unified' %}" class="quick-link-card">
                 <div class="quick-link-icon"><i class="bi bi-graph-up"></i></div>

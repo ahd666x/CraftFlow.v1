@@ -64,7 +64,7 @@ class WorkInstruction(models.Model):
         (KIND_CHECKLIST, 'چک‌لیست'),
         (KIND_SPEC, 'مشخصات فنی'),
     ]
-    # برچسب و کلاس رنگی بوت‌استرپ برای هر نوع (در UI اسکن و سند چاپی)
+    # برچسب و کلاس رنگی بوت‌استرپ برای هر نوع (در UI اسکن و مستندات چاپی)
     KIND_BADGE = {
         KIND_STEP: ('مرحله', 'primary'),
         KIND_NOTE: ('نکته', 'secondary'),
@@ -75,7 +75,7 @@ class WorkInstruction(models.Model):
 
     STATION_FILTER_CHOICES = [(GENERAL, 'عمومی (همه ایستگاه‌ها)')] + list(STATION_CHOICES)
 
-    # ترتیب رسمی ایستگاه‌ها در سند «دستور تولید»: عمومی اول، ارسال آخر.
+    # ترتیب رسمی ایستگاه‌ها در مستندات «دستور تولید»: عمومی اول، ارسال آخر.
     STATION_ORDER = [GENERAL] + [code for code, _name in STATION_CHOICES]
 
     product = models.ForeignKey(
@@ -145,7 +145,7 @@ class WorkInstruction(models.Model):
 
     @property
     def condition_labels(self):
-        """برچسب خوانای شرط‌ها برای نمایش در ادمین و سند چاپی قالب محصول."""
+        """برچسب خوانای شرط‌ها برای نمایش در ادمین و مستندات چاپی قالب محصول."""
         labels = []
         if self.condition_material_id:
             labels.append(f"فقط متریال: {self.condition_material.name}")
@@ -224,7 +224,7 @@ class CncMachineSetup(models.Model):
     این مدل «سخت‌افزار» را توصیف می‌کند نه محصول را: ابزار هر پارکینگ، روند
     آفست‌زدن، مختصات مبدأ برنامه روی میز و نقاط مجاز/غیرمجاز میخ‌کوبی برای
     فیکس کردن ورق. این داده‌ها به‌طور خودکار به دستورالعمل‌های ایستگاه CNC
-    صفحه اسکن، کارت راهنمای اپراتور در /cnc/ و سند دستور تولید اضافه می‌شوند.
+    صفحه اسکن، کارت راهنمای اپراتور در /cnc/ و مستندات دستور تولید اضافه می‌شوند.
 
     دستگاه مختصات: ``origin_x/origin_y`` مختصات مبدأ برنامه (G54 X0Y0) روی
     میز است؛ هر دو دستگاه (میز و برنامه) با همان جهت فرض می‌شوند — X به راست

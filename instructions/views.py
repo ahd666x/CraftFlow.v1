@@ -1,4 +1,4 @@
-"""ویوهای اپ دستورالعمل‌ها — دانش تولید: مرور، ویرایش، سند (HTML/Word) و چک‌لیست ماندگار."""
+"""ویوهای اپ دستورالعمل‌ها — دانش تولید: مرور، ویرایش، مستندات (HTML/Word) و چک‌لیست ماندگار."""
 import json
 
 from django.contrib.auth.decorators import login_required, user_passes_test
@@ -33,7 +33,7 @@ def _json_error(message, status=400):
     return JsonResponse({'success': False, 'error': message}, status=status)
 
 
-# ── سندها ───────────────────────────────────────────────────────
+# ── مستندات ───────────────────────────────────────────────────────
 @login_required
 @user_passes_test(_is_staff)
 def product_doc(request, pk):
@@ -51,14 +51,14 @@ def product_doc(request, pk):
 def product_doc_docx(request, pk):
     product = get_object_or_404(Product.objects.select_related('category'), pk=pk)
     buffer = export.render_product_docx(docs.build_product_doc(product), docs.parse_hidden_kinds(request))
-    name = f"سند_{docs.safe_filename(product.name)}.docx"
+    name = f"مستندات_{docs.safe_filename(product.name)}.docx"
     return FileResponse(buffer, as_attachment=True, filename=name, content_type=DOCX_MIME)
 
 
 @login_required
 @user_passes_test(_can_scan)
 def order_doc(request, pk):
-    """سند سفارش‌محور؛ فقط اپراتور/مدیر (حاوی نام مشتری است، نه هر کاربر واردشده)."""
+    """مستندات سفارش‌محور؛ فقط اپراتور/مدیر (حاوی نام مشتری است، نه هر کاربر واردشده)."""
     order = get_object_or_404(Order.objects.select_related('customer', 'user'), pk=pk)
     context = docs.build_order_doc(order)
     context['docx_url'] = reverse('instructions:order_doc_docx', args=[order.pk])
@@ -70,7 +70,7 @@ def order_doc(request, pk):
 def order_doc_docx(request, pk):
     order = get_object_or_404(Order.objects.select_related('customer', 'user'), pk=pk)
     buffer = export.render_order_docx(docs.build_order_doc(order), docs.parse_hidden_kinds(request))
-    return FileResponse(buffer, as_attachment=True, filename=f'سند_سفارش_{order.pk}.docx',
+    return FileResponse(buffer, as_attachment=True, filename=f'مستندات_سفارش_{order.pk}.docx',
                         content_type=DOCX_MIME)
 
 

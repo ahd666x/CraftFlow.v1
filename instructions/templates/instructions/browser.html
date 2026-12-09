@@ -65,7 +65,7 @@
               <span class="badge">{{ p.active_count }} فعال از {{ p.total }}</span>
               {% if p.warning_count %}<span class="badge warn">{{ p.warning_count }} هشدار</span>{% endif %}
               <a class="btn sm primary" href="{% url 'instructions:product_editor' p.pk %}">ویرایش</a>
-              <a class="btn sm" href="{% url 'instructions:product_doc' p.pk %}">سند</a>
+              <a class="btn sm" href="{% url 'instructions:product_doc' p.pk %}">مستندات</a>
             </summary>
             <div class="prod-body">
               {% for st in g.stations %}
@@ -83,7 +83,7 @@
             <span class="grow"></span>
             <span class="badge">{{ p.active_count }} فعال از {{ p.total }}</span>
             <a class="btn sm primary" href="{% url 'instructions:product_editor' p.pk %}">ویرایش</a>
-            <a class="btn sm" href="{% url 'instructions:product_doc' p.pk %}">سند</a>
+            <a class="btn sm" href="{% url 'instructions:product_doc' p.pk %}">مستندات</a>
           </div>
           {% endif %}
           {% endwith %}

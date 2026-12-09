@@ -1,12 +1,12 @@
 {% extends 'instructions/base.html' %}
-{% block title %}سند — {{ product.name }}{% endblock %}
+{% block title %}مستندات — {{ product.name }}{% endblock %}
 {% block body %}
 {% include 'instructions/partials/doc_toolbar.html' %}
 
 <header class="doc-head">
   {% if product.image %}<img class="cover" src="{{ product.image.url }}" alt="">{% endif %}
   <div>
-    <h1>سند <bdi>{{ product.name }}</bdi></h1>
+    <h1>مستندات <bdi>{{ product.name }}</bdi></h1>
     <div class="meta">
       <span>دسته: <b>{{ product.category.name|default:'—' }}</b></span>
       {% if product.default_size_display %}<span>ابعاد پیش‌فرض (cm): <b class="ltr">{{ product.default_size_display }}</b></span>{% endif %}
