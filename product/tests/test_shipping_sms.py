@@ -1,8 +1,8 @@
 """تست پیامک محمولهٔ ماشین: یک پیامک برای بار کامل یک ماشین با اقلامش.
 
-منطق تشخیص پایان بارگیری: دکمهٔ «پایان بارگیری» در صفحهٔ اسکن (فوری و دستی)
-یا وقفهٔ زمانی از آخرین اسکن هر (نماینده، پلاک، روز) که طولش قابل تنظیم است
-(ادمین > env > ۱۰ دقیقه). اسکن فقط ثبت می‌کند؛ flush (دکمه/کامند/cron/اسکن
+منطق تشخیص پایان بارگیری: دکمهٔ «پایان بارگیری» پایین گزارش ارسال‌شده‌ها با
+فیلتر پلاک (فوری و دستی) یا وقفهٔ زمانی از آخرین اسکن هر (نماینده، پلاک،
+روز) که طولش قابل تنظیم است (ادمین > env > ۱۰ دقیقه). اسکن فقط ثبت می‌کند؛ flush (دکمه/کامند/cron/اسکن
 بعدی) گروه‌های باز را با یک پیامک جمعی می‌فرستد.
 """
 from datetime import timedelta
@@ -373,28 +373,15 @@ class FinishLoadViewTests(ShipmentSmsTestsBase):
         self.client.login(username='worker', password='testpass')
         self.url = reverse('shipment_load_finish')
 
-    def test_finish_box_visible_with_pending_count(self):
+    def test_scan_page_has_no_finish_button(self):
+        """دکمهٔ پایان بارگیری فقط در گزارش ارسال‌شده‌هاست، نه صفحهٔ اسکن."""
         order, item = self.make_order_item(quantity=2)
         units = list(item.packaging_units.all())
         self.scan_ship(units[0], '66ز666-66')
         response = self.client.get(reverse('scan_packaging_unit', args=[units[1].id]))
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'پایان بارگیری')
-        self.assertContains(response, '/scan/shipment/finish/')
-        self.assertContains(response, 'در انتظار پایان بارگیری')
-
-    def test_finish_box_hidden_for_packaging_worker(self):
-        packer = User.objects.create_user('packer', password='testpass')
-        packer.groups.add(self.group1)
-        WorkerProfile.objects.create(user=packer, stage='packaging')
-        self.client.login(username='packer', password='testpass')
-        order, item = self.make_order_item()
-        unit = item.packaging_units.first()
-        unit.is_packed = True
-        unit.save()
-        response = self.client.get(reverse('scan_packaging_unit', args=[unit.id]))
-        self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, 'پایان بارگیری')
+        self.assertNotContains(response, '/scan/shipment/finish/')
 
     def test_finish_sends_sms_for_plate_without_waiting(self):
         order, item = self.make_order_item(quantity=2)
@@ -474,13 +461,29 @@ class ShippedReportFinishButtonTests(ShipmentSmsTestsBase):
         response = self.client.get(
             self.url, {'date': self._today_jalali(), 'plate': '55ژ555-55'})
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, 'پایان بارگیری پلاک 55ژ555-55')
+        self.assertContains(response, 'پایان بارگیری و ارسال پیامک')
         self.assertContains(response, '/scan/shipment/finish/')
         self.assertContains(response, 'name="next"')
         # برگشت به همین گزارش فیلترشده بعد از پایان بارگیری
         self.assertContains(response, 'reports/shipped/')
-        # شمارندهٔ واحد بدون پیامک
-        self.assertContains(response, '1 واحد اسکن‌شده')
+        # بدون هیچ متن توضیحی
+        self.assertNotContains(response, 'واحد اسکن‌شده')
+        self.assertNotContains(response, 'پیامک ارسال شده')
+
+    def test_report_shows_sms_sent_when_nothing_pending(self):
+        """بعد از ارسال پیامک، به‌جای دکمه فقط «پیامک ارسال شده» می‌آید."""
+        order, item = self.make_order_item(quantity=2)
+        units = list(item.packaging_units.all())
+        self.scan_ship(units[0], '55ژ555-55')
+        # follow=True برای مصرف پیام‌های flash قبل از رندر گزارش
+        self.client.post(reverse('shipment_load_finish'), {'plate': '55ژ555-55'}, follow=True)
+        self.assertEqual(SmsLog.objects.count(), 1)
+        response = self.client.get(
+            self.url, {'date': self._today_jalali(), 'plate': '55ژ555-55'})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'پیامک ارسال شده')
+        self.assertNotContains(response, '/scan/shipment/finish/')
+        self.assertNotContains(response, 'پایان بارگیری')
 
     def test_finish_box_hidden_without_plate_filter(self):
         order, item = self.make_order_item()

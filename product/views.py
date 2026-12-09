@@ -3629,11 +3629,6 @@ def scan_packaging_unit(request, pk):
     from .utils import _parse_default_colors as _parse_default_colors_for_view
     unit = get_object_or_404(PackagingUnit, pk=pk)
     worker_stage = request.user.workerprofile.stage if hasattr(request.user, 'workerprofile') else None
-    is_shipping_worker = (
-        worker_stage == 'shipping'
-        or request.user.is_superuser
-        or request.user.groups.filter(name='انبار').exists()
-    )
     item = unit.order_item
     next_url = _safe_next(request)
 
@@ -3854,9 +3849,6 @@ def scan_packaging_unit(request, pk):
                     'can_ship': True,
                     'next_url': next_url,
                     'saved_plate': request.session.get('current_plate', ''),
-                    'is_shipping_worker': is_shipping_worker,
-                    'pending_load_count': (pending_units_count(request.session.get('current_plate', ''))
-                                           if is_shipping_worker else 0),
                 }
                 return render(request, 'scan_packaging_unit.html', context)
 
@@ -3911,10 +3903,7 @@ def scan_packaging_unit(request, pk):
         'can_pack': worker_stage == 'packaging' and not unit.is_packed,
         'can_ship': worker_stage == 'shipping' and unit.is_packed and not unit.is_shipped,
         'next_url': next_url,
-        'saved_plate': saved_plate,  # پلاک قبلی (در صورت وجود)
-        'is_shipping_worker': is_shipping_worker,
-        # محمولهٔ باز برای دکمهٔ «پایان بارگیری»
-        'pending_load_count': (pending_units_count(saved_plate) if is_shipping_worker else 0),
+        'saved_plate': saved_plate,  # پلاک قبلی برای پیش‌پرکردن فرم ارسال
     }
     return render(request, 'scan_packaging_unit.html', context)
 

@@ -62,26 +62,6 @@
         {% endif %}
     {% endif %}
 
-    {% if is_shipping_worker %}
-        <div class="card mt-4 mx-auto text-center" style="max-width: 440px;">
-            <div class="card-body">
-                <h5 class="card-title mb-2">🏁 پایان بارگیری</h5>
-                {% if pending_load_count %}
-                    <p class="card-text text-muted mb-1">{{ pending_load_count }} واحد اسکن‌شده بدون پیامک در انتظار پایان بارگیری.</p>
-                {% endif %}
-                <p class="card-text small text-muted">
-                    وقتی بار ماشین کامل شد این دکمه را بزنید؛ پیامک بارِ پلاک با همهٔ اقلام (مثل برگهٔ ترخیص) همین لحظه برای نماینده ارسال می‌شود و نیازی به انتظار نیست.
-                    اگر پلاک را خالی بگذارید همهٔ محموله‌های باز پیامک می‌شوند.
-                </p>
-                <form method="post" action="{% url 'shipment_load_finish' %}">
-                    {% csrf_token %}
-                    <input type="hidden" name="next" value="{{ next_url }}">
-                    <input type="text" name="plate" class="form-control mb-2 text-center" value="{{ saved_plate }}" placeholder="پلاک ماشین (مثل 12ب345-11)" style="direction: ltr;">
-                    <button type="submit" class="btn btn-success btn-lg w-100">🏁 پایان بارگیری و ارسال پیامک</button>
-                </form>
-            </div>
-        </div>
-    {% endif %}
 </div>
 
 <style>

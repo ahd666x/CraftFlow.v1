@@ -67,13 +67,8 @@
             border-radius: 5px;
             margin-top: 15px;
             display: flex;
-            flex-wrap: wrap;
-            gap: 10px;
-            align-items: center;
+            justify-content: center;
         }
-        .finish-load .finish-text { flex: 1 1 320px; }
-        .finish-load .finish-text strong { display: block; margin-bottom: 3px; }
-        .finish-load .finish-text span { font-size: 12px; color: #444; }
         .finish-load button {
             background: #198754;
             color: #fff;
@@ -85,6 +80,17 @@
             cursor: pointer;
         }
         .finish-load button:hover { background: #146c43; }
+        .sms-sent {
+            margin-top: 15px;
+            padding: 8px 14px;
+            border-radius: 5px;
+            background: #e6f6e6;
+            border: 1px solid #7cc47c;
+            color: #116611;
+            font-weight: bold;
+            font-size: 13px;
+            display: inline-block;
+        }
         @media print {
             .no-print { display: none; }
         }
@@ -182,26 +188,20 @@
     <p style="text-align:center;">موردی یافت نشد.</p>
     {% endif %}
 
-    {% if can_finish_load and selected_plate %}
-    <div class="finish-load no-print">
-        <form method="post" action="{% url 'shipment_load_finish' %}"
-              onsubmit="return confirm('🏁 پایان بارگیری پلاک {{ selected_plate }} — پیامک بار با اقلام همین حالا برای نماینده ارسال شود؟');">
-            {% csrf_token %}
-            <input type="hidden" name="plate" value="{{ selected_plate }}">
-            <input type="hidden" name="next" value="{{ finish_next }}">
-            <div class="finish-text">
-                <strong>🏁 پایان بارگیری پلاک {{ selected_plate }}</strong>
-                <span>
-                    {% if pending_finish_count %}
-                        {{ pending_finish_count }} واحد اسکن‌شدهٔ بدون پیامک در انتظار است؛ با زدن دکمه، پیامک بار با همهٔ اقلام (مثل برگهٔ ترخیص) همین حالا برای نماینده ارسال می‌شود.
-                    {% else %}
-                        محمولهٔ بازی برای این پلاک نیست؛ در صورت نیاز دکمه را بزنید تا محمولهٔ باز دوباره بررسی شود.
-                    {% endif %}
-                </span>
-            </div>
-            <button type="submit">🏁 پایان بارگیری و ارسال پیامک</button>
-        </form>
-    </div>
+    {% if can_finish_load and selected_plate and units %}
+        {% if pending_finish_count %}
+        <div class="finish-load no-print">
+            <form method="post" action="{% url 'shipment_load_finish' %}"
+                  onsubmit="return confirm('🏁 پایان بارگیری پلاک {{ selected_plate }} — پیامک بار با اقلام همین حالا برای نماینده ارسال شود؟');">
+                {% csrf_token %}
+                <input type="hidden" name="plate" value="{{ selected_plate }}">
+                <input type="hidden" name="next" value="{{ finish_next }}">
+                <button type="submit">🏁 پایان بارگیری و ارسال پیامک</button>
+            </form>
+        </div>
+        {% else %}
+        <div class="sms-sent no-print">✅ پیامک ارسال شده</div>
+        {% endif %}
     {% endif %}
 
     <!-- jQuery + fdatepicker -->
