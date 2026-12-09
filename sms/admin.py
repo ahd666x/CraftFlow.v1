@@ -1,3 +1,5 @@
+from django import forms
+from django.conf import settings
 from django.contrib import admin
 
 from .models import SmsLog, SmsSettings
@@ -11,12 +13,55 @@ class SmsLogAdmin(admin.ModelAdmin):
     readonly_fields = [f.name for f in SmsLog._meta.fields]
 
 
+class SmsSettingsForm(forms.ModelForm):
+    """فرم تنظیمات پیامک — کلیدهای API در مرورگر ماسک می‌شوند ولی مقدار
+    فعلی حفظ می‌شود (render_value) تا ذخیرهٔ سایر فیلدها کلید را پاک نکند."""
+
+    class Meta:
+        model = SmsSettings
+        fields = '__all__'
+        widgets = {
+            'kavenegar_api_key': forms.PasswordInput(render_value=True),
+            'smsir_api_key': forms.PasswordInput(render_value=True),
+        }
+
+
 @admin.register(SmsSettings)
 class SmsSettingsAdmin(admin.ModelAdmin):
-    """تنظیمات پیامک — فقط یک رکورد؛ افزودن/حذف رکورد تازه ممنوع است."""
+    """تنظیمات پیامک — فقط یک رکورد؛ افزودن/حذف رکورد تازه ممنوع است.
 
-    list_display = ('flush_idle_minutes_display',)
-    fields = ('flush_idle_minutes',)
+    همهٔ مقادیر این صفحه بر متغیرهای محیطی (.env) اولویت دارند؛ فیلد خالی
+    یعنی «از .env خوانده شود». تغییر سرویس‌دهنده بدون ری‌استارت سایت اعمال
+    می‌شود چون send_sms هر بار تنظیمات را می‌خواند.
+    """
+
+    form = SmsSettingsForm
+    list_display = ('backend_display', 'flush_idle_minutes_display')
+    fieldsets = (
+        ('سرویس فعال', {
+            'fields': ('backend',),
+            'description': 'روی «پیش‌فرض سرور» مقدار SMS_BACKEND در .env معیار است.',
+        }),
+        ('کاوه‌نگار', {
+            'fields': ('kavenegar_api_key', 'kavenegar_sender'),
+            'classes': ('collapse',),
+            'description': 'فقط وقتی سرویس فعال «کاوه‌نگار» است استفاده می‌شود.',
+        }),
+        ('SMS.ir', {
+            'fields': ('smsir_api_key', 'smsir_sender'),
+            'classes': ('collapse',),
+            'description': 'فقط وقتی سرویس فعال «SMS.ir» است استفاده می‌شود.',
+        }),
+        ('وقفهٔ پایان بارگیری', {
+            'fields': ('flush_idle_minutes',),
+        }),
+    )
+
+    @admin.display(description='سرویس فعال')
+    def backend_display(self, obj):
+        if obj.backend:
+            return obj.get_backend_display()
+        return f'پیش‌فرض سرور: {getattr(settings, "SMS_BACKEND", "disabled") or "disabled"}'
 
     @admin.display(description='وقفهٔ پایان بارگیری')
     def flush_idle_minutes_display(self, obj):

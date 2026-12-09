@@ -137,3 +137,119 @@ class SmsSettingsTests(TestCase):
         with override_settings(SMS_FLUSH_IDLE_MINUTES=30):
             self.assertEqual(resolve_flush_idle_minutes(), 30)
         self.assertEqual(resolve_flush_idle_minutes(), 10)  # پیش‌فرض
+
+
+class SmsConfigResolutionTests(TestCase):
+    """اولویت تنظیمات ادمین بر متغیرهای محیطی برای بک‌اند و کلیدهای API."""
+
+    def test_admin_backend_and_creds_win_over_env(self):
+        """تعویض سرویس‌دهنده از ادمین بدون ری‌استارت: کاوه‌نگارِ env کنار می‌رود."""
+        from .models import SmsSettings
+        from .services import resolve_sms_config
+        obj = SmsSettings.get_settings()
+        obj.backend = 'smsir'
+        obj.smsir_api_key = 'admin-key'
+        obj.smsir_sender = '30004505000017'
+        obj.save()
+        with override_settings(SMS_BACKEND='kavenegar',
+                               KAVENEGAR_API_KEY='env-key',
+                               KAVENEGAR_SENDER='2000660110'):
+            self.assertEqual(
+                resolve_sms_config(), ('smsir', 'admin-key', '30004505000017'))
+
+    def test_env_used_when_admin_blank(self):
+        from .models import SmsSettings
+        from .services import resolve_sms_config
+        SmsSettings.get_settings()  # همهٔ فیلدها خالی
+        with override_settings(SMS_BACKEND='kavenegar',
+                               KAVENEGAR_API_KEY='env-key',
+                               KAVENEGAR_SENDER='2000660110'):
+            self.assertEqual(
+                resolve_sms_config(), ('kavenegar', 'env-key', '2000660110'))
+
+    def test_admin_creds_win_with_env_backend(self):
+        from .models import SmsSettings
+        from .services import resolve_sms_config
+        obj = SmsSettings.get_settings()
+        obj.kavenegar_api_key = 'admin-key'
+        obj.save()
+        with override_settings(SMS_BACKEND='kavenegar',
+                               KAVENEGAR_API_KEY='env-key'):
+            backend, api_key, sender = resolve_sms_config()
+        self.assertEqual((backend, api_key, sender), ('kavenegar', 'admin-key', ''))
+
+    def test_send_sms_uses_admin_backend_without_env(self):
+        """ارسال با بک‌اند انتخابی ادمین حتی وقتی .env غیرفعال است."""
+        from .models import SmsSettings
+        obj = SmsSettings.get_settings()
+        obj.backend = 'test'
+        obj.save()
+        with override_settings(SMS_BACKEND='disabled'):
+            log = send_sms('09121234567', 'سلام')
+        self.assertEqual(log.status, 'sent')
+        self.assertEqual(log.backend, 'test')
+
+    def test_backend_is_lowercased_in_log(self):
+        from .services import resolve_sms_config
+        with override_settings(SMS_BACKEND='KAVENEGAR'):
+            backend, _, _ = resolve_sms_config()
+        self.assertEqual(backend, 'kavenegar')
+
+
+@override_settings(SMS_BACKEND='smsir', SMSIR_API_KEY='ir-key', SMSIR_SENDER='30004505000017')
+class SmsIrBackendTests(TestCase):
+    """بک‌اند SMS.ir: REST send/bulk با هدر X-API-KEY و پاسخ status==1."""
+
+    def _mock_response(self, payload, status_code=200):
+        response = mock.Mock()
+        response.status_code = status_code
+        response.json.return_value = payload
+        return response
+
+    @mock.patch('sms.services.requests.post')
+    def test_success_records_sent_with_message_id(self, post):
+        post.return_value = self._mock_response({
+            'status': 1, 'message': 'موفق',
+            'data': {'packId': '2b99e63c', 'messageIds': [86522023], 'cost': 2.0},
+        })
+        log = send_sms('09121234567', 'سفارش شما ارسال شد', ref='ship-plate-1')
+        self.assertEqual(log.status, 'sent')
+        self.assertEqual(log.provider_ref, '86522023')
+        self.assertEqual(log.backend, 'smsir')
+        _, kwargs = post.call_args
+        self.assertEqual(kwargs['headers']['X-API-KEY'], 'ir-key')
+        self.assertEqual(kwargs['json']['lineNumber'], '30004505000017')
+        self.assertEqual(kwargs['json']['mobiles'], ['09121234567'])
+        self.assertIn('سفارش', kwargs['json']['messageText'])
+
+    @mock.patch('sms.services.requests.post')
+    def test_api_error_records_failed(self, post):
+        post.return_value = self._mock_response(
+            {'status': 401, 'message': 'کلید API معتبر نیست'})
+        log = send_sms('09121234567', 'سلام')
+        self.assertEqual(log.status, 'failed')
+        self.assertIn('SMS.ir', log.error)
+        self.assertIn('کلید', log.error)
+
+    @mock.patch('sms.services.requests.post')
+    def test_blacklisted_number_records_failed(self, post):
+        post.return_value = self._mock_response({
+            'status': 1, 'data': {'messageIds': [0]},
+        })
+        log = send_sms('09121234567', 'سلام')
+        self.assertEqual(log.status, 'failed')
+        self.assertIn('لیست سیاه', log.error)
+
+    @mock.patch('sms.services.requests.post')
+    def test_network_error_records_failed(self, post):
+        post.side_effect = ConnectionError('timeout')
+        log = send_sms('09121234567', 'سلام')
+        self.assertEqual(log.status, 'failed')
+
+    @override_settings(SMSIR_SENDER='')
+    def test_missing_sender_records_failed_without_http_call(self):
+        with mock.patch('sms.services.requests.post') as post:
+            log = send_sms('09121234567', 'سلام')
+        self.assertEqual(log.status, 'failed')
+        self.assertIn('خط ارسال', log.error)
+        post.assert_not_called()

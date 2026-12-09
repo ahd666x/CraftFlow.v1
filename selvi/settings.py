@@ -289,13 +289,18 @@ ZARINPAL_SANDBOX = config('ZARINPAL_SANDBOX', default=True, cast=bool)
 
 # ===================================================================
 #   پیامک
-#   SMS_BACKEND: disabled (پیش‌فرض، فقط ثبت در دیتابیس) | test | console | kavenegar
-#   برای ارسال واقعی: SMS_BACKEND=kavenegar و کلید خط را در .env بگذارید.
-#   کلید API هرگز داخل گیت commit نمی‌شود.
+#   بک‌اند فعال با اولویت «ادمین > متغیر محیطی > پیش‌فرض» — سرویس، کلید API
+#   و خط ارسال از پنل ادمین (بخش «تنظیمات پیامک») هم قابل تنظیم است.
+#   SMS_BACKEND: disabled (پیش‌فرض، فقط ثبت در دیتابیس) | test | console |
+#                kavenegar | smsir
+#   برای ارسال واقعی: SMS_BACKEND=kavenegar یا smsir و کلید/خط در .env
+#   یا در پنل ادمین. کلید API هرگز داخل گیت commit نمی‌شود.
 # ===================================================================
 SMS_BACKEND = config('SMS_BACKEND', default='disabled')
 KAVENEGAR_API_KEY = config('KAVENEGAR_API_KEY', default='')
 KAVENEGAR_SENDER = config('KAVENEGAR_SENDER', default='')
+SMSIR_API_KEY = config('SMSIR_API_KEY', default='')
+SMSIR_SENDER = config('SMSIR_SENDER', default='')
 # تشخیص پایان بارگیری هر ماشین: وقفه از آخرین اسکنِ (نماینده، پلاک، روز)
 SMS_FLUSH_IDLE_MINUTES = config('SMS_FLUSH_IDLE_MINUTES', default=10, cast=int)
 
