@@ -195,6 +195,7 @@
                   onsubmit="return confirm('🏁 پایان بارگیری پلاک {{ selected_plate }} — پیامک بار با اقلام همین حالا برای نماینده ارسال شود؟');">
                 {% csrf_token %}
                 <input type="hidden" name="plate" value="{{ selected_plate }}">
+                <input type="hidden" name="date" value="{{ selected_date }}">
                 <input type="hidden" name="next" value="{{ finish_next }}">
                 <button type="submit">🏁 پایان بارگیری و ارسال پیامک</button>
             </form>

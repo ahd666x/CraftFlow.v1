@@ -3914,20 +3914,35 @@ def scan_packaging_unit(request, pk):
 def shipment_load_finish(request):
     """پایان دستی بارگیری: پیامک محمولهٔ پلاک بدون انتظار برای وقفهٔ زمانی.
 
-    پلاک از فرم (یا پلاک ذخیره‌شدهٔ سشن) گرفته می‌شود؛ پلاک خالی یعنی همهٔ
-    محموله‌های باز پیامک شوند. پیامک هر نماینده اقلام خودش را می‌گیرد.
+    پلاک از فرم (یا پلاک ذخیره‌شدهٔ سشن) و روز از فیلتر تاریخ گزارش گرفته
+    می‌شود؛ فقط محمولهٔ همان پلاک و همان روز ارسال می‌شود تا اقلام معلق
+    روزهای قبل با همان پلاک در پیامک امروز نیایند (آن‌ها از گزارشِ روزِ
+    خودشان یا با flush پس‌زمینه با تاریخ درست می‌روند). پلاک خالی یعنی همهٔ
+    محموله‌های همان روز. پیامک هر نماینده اقلام خودش را می‌گیرد.
     """
     plate = (request.POST.get('plate') or '').strip()
     if not plate:
         plate = (request.session.get('current_plate') or '').strip()
 
+    # روزِ هدف = فیلتر تاریخ گزارش (شمسی)؛ نبود یا نامعتبری آن یعنی امروز
+    day = timezone.localtime().date()
+    date_raw = (request.POST.get('date') or '').strip()
+    if date_raw:
+        try:
+            jy, jm, jd = map(int, date_raw.split('-'))
+            day = jdatetime.date(jy, jm, jd).togregorian()
+        except (ValueError, TypeError):
+            pass
+
     try:
-        logs = send_pending_shipment_sms(idle_minutes=0, plate=plate or None)
+        logs = send_pending_shipment_sms(idle_minutes=0, plate=plate or None, day=day)
     except Exception:
         logger.warning('پایان دستی بارگیری شکست خورد', exc_info=True)
         logs = []
 
-    scope = f'پلاک {plate}' if plate else 'همهٔ محموله‌های باز'
+    jalali_day = jdatetime.date.fromgregorian(date=day)
+    scope = (f'پلاک {plate} — {jalali_day.strftime("%Y/%m/%d")}' if plate
+             else f'محموله‌های روز {jalali_day.strftime("%Y/%m/%d")}')
     if not logs:
         messages.info(
             request,
@@ -4450,7 +4465,12 @@ def report_shipped(request):
     # دسترسی مثل shipment_load_finish (گروه ۱/انبار)؛ صفحهٔ گزارش فقط با
     # internal_required باز می‌شود، پس این فلگ حالت دفاعی است.
     can_finish_load = in_any_group(request.user, ('1', 'انبار'))
-    pending_finish_count = pending_units_count(plate) if (can_finish_load and plate) else 0
+    # شمارش معلق فقط همان روزِ فیلترشده؛ معلق‌های روزهای قبل با همین پلاک
+    # نباید دکمهٔ پایان بارگیری امروز را روشن کنند
+    pending_finish_count = (
+        pending_units_count(plate, day=gregorian_date)
+        if (can_finish_load and plate) else 0
+    )
 
     context = {
         'units': units,

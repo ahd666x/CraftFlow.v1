@@ -5,7 +5,10 @@
 می‌شود و پیامکش می‌رود:
 
 ۱) پایان دستی: دکمهٔ «پایان بارگیری» پایین گزارش ارسال‌شده‌ها با فیلتر پلاک
-   (shipment_load_finish) که همان لحظه محمولهٔ پلاک را flush می‌کند — بدون انتظار.
+   و تاریخ (shipment_load_finish) که همان لحظه فقط محمولهٔ همان پلاک و همان
+   روز را flush می‌کند — بدون انتظار. معلق‌های روزهای قبل با همان پلاک در
+   پیامک امروز نمی‌آیند؛ آن‌ها از گزارشِ روزِ خودشان یا با flush پس‌زمینه
+   (با تاریخ درست خودشان) ارسال می‌شوند.
 
 ۲) وقفهٔ زمانی: از آخرین اسکنِ آن (نماینده + پلاک + روز) وقفه‌ای بگذرد که
    کارگر ماشین دیگری را شروع کرده یا بار را رها کرده است. طول وقفه اولویتی
@@ -30,7 +33,7 @@ from django.utils import timezone
 
 from product.models import PackagingUnit
 from sms.models import SmsSettings
-from sms.services import send_sms
+from sms.services import resolve_sms_config, send_sms
 
 # بیشینهٔ ردیف‌های سند در یک پیامک و طول کل متن
 MAX_ROWS = 20
@@ -148,27 +151,40 @@ def resolve_flush_idle_minutes():
     return getattr(settings, 'SMS_FLUSH_IDLE_MINUTES', 10)
 
 
-def pending_units_count(plate=''):
-    """تعداد واحدهای ارسال‌شدهٔ بدون پیامک؛ با پلاک فقط محمولهٔ همان پلاک."""
+def pending_units_count(plate='', day=None):
+    """تعداد واحدهای ارسال‌شدهٔ بدون پیامک.
+
+    با پلاک فقط محمولهٔ همان پلاک و با day (میلادی) فقط محمولهٔ همان روز
+    شمرده می‌شود؛ دکمهٔ پایان بارگیری در گزارشِ فیلترشده (پلاک + تاریخ)
+    معلق‌های روزهای قبل با همان پلاک را نمی‌شمارد. بدون محدودیت یعنی همهٔ
+    موارد باز.
+    """
     pending = PackagingUnit.objects.filter(is_shipped=True, sms_sent_at__isnull=True)
     plate = (plate or '').strip()
     if plate:
         pending = pending.filter(shipment_logs__plate_number=plate).distinct()
+    if day is not None:
+        pending = pending.filter(shipped_at__date=day)
     return pending.count()
 
 
-def send_pending_shipment_sms(idle_minutes=None, plate=None):
+def send_pending_shipment_sms(idle_minutes=None, plate=None, day=None):
     """ارسال پیامک محمولهٔ گروه‌هایی که وقفهٔ بارگیری‌شان گذشته است.
 
-    plate فقط محمولهٔ همان پلاک را flush می‌کند (دکمهٔ پایان بارگیری)؛
-    None/خالی یعنی همهٔ گروه‌های وقفه‌گذشته. خروجی: ردیف‌های SmsLog.
-    واحدهای هر گروه فقط پس از ارسال موفق یا ارسال‌نشدهٔ قطعی (مثلاً بدون
-    شماره) علامت می‌خورند؛ ناموفق‌ها برای تلاش دوباره بی‌علامت می‌مانند.
+    plate فقط محمولهٔ همان پلاک و day (میلادی) فقط محمولهٔ همان روز را flush
+    می‌کند (دکمهٔ پایان بارگیری در گزارش فیلترشده: پلاک + تاریخ)؛ None یعنی
+    بی‌محدودیت — معلق‌های روزهای قبل با همان پلاک در فراخوانی روزِ دیگر
+    نمی‌آیند. خروجی: ردیف‌های SmsLog. واحدهای هر گروه فقط پس از ارسال موفق
+    یا ارسال‌نشدهٔ قطعی (مثلاً بدون شماره) علامت می‌خورند؛ ناموفق‌ها برای
+    تلاش دوباره بی‌علامت می‌مانند.
     """
     if idle_minutes is None:
         idle_minutes = resolve_flush_idle_minutes()
     plate_scope = (plate or '').strip()
-    backend = getattr(settings, 'SMS_BACKEND', 'disabled')
+    try:
+        backend, _, _ = resolve_sms_config()
+    except Exception:
+        backend = (getattr(settings, 'SMS_BACKEND', 'disabled') or '').strip().lower() or 'disabled'
     if backend in ('', 'disabled'):
         return []  # پیامک فعال نیست؛ هیچ‌چیز علامت نمی‌خورد تا بعداً ارسال شود
 
@@ -180,15 +196,17 @@ def send_pending_shipment_sms(idle_minutes=None, plate=None):
     groups, no_rep_units = pending_shipment_groups()
     to_mark.extend(no_rep_units)  # بدون نماینده: بی‌صدا علامت بخور تا هر flush تکرار نشوند
 
-    for (rep, plate, _day), group_units in groups.items():
-        if plate_scope and plate.strip() != plate_scope:
+    for (rep, group_plate, group_day), group_units in groups.items():
+        if plate_scope and group_plate.strip() != plate_scope:
             continue  # فقط محمولهٔ پلاک خواسته‌شده (دکمهٔ پایان بارگیری)
+        if day is not None and group_day.togregorian() != day:
+            continue  # فقط محمولهٔ همان روز؛ معلق‌های روزهای قبل با همین پلاک نمی‌آیند
         last_shipped = max((u.shipped_at or now) for u in group_units)
         if last_shipped > cutoff:
             continue  # هنوز در حال بارگیری است
-        message = build_shipment_message(group_units, plate=plate)
+        message = build_shipment_message(group_units, plate=group_plate)
         log = send_sms(representative_phone(rep), message,
-                       ref='ship-plate-{}'.format(plate.strip() or '-'))
+                       ref='ship-plate-{}'.format(group_plate.strip() or '-'))
         if log.status in ('sent', 'skipped'):
             to_mark.extend(group_units)
         logs.append(log)

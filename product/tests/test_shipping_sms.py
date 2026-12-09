@@ -1,13 +1,15 @@
 """تست پیامک محمولهٔ ماشین: یک پیامک برای بار کامل یک ماشین با اقلامش.
 
 منطق تشخیص پایان بارگیری: دکمهٔ «پایان بارگیری» پایین گزارش ارسال‌شده‌ها با
-فیلتر پلاک (فوری و دستی) یا وقفهٔ زمانی از آخرین اسکن هر (نماینده، پلاک،
-روز) که طولش قابل تنظیم است (ادمین > env > ۱۰ دقیقه). اسکن فقط ثبت می‌کند؛ flush (دکمه/کامند/cron/اسکن
+فیلتر پلاک و تاریخ (فوری و دستی؛ فقط محمولهٔ همان روز) یا وقفهٔ زمانی از
+آخرین اسکن هر (نماینده، پلاک، روز) که طولش قابل تنظیم است (ادمین > env >
+۱۰ دقیقه). اسکن فقط ثبت می‌کند؛ flush (دکمه/کامند/cron/اسکن
 بعدی) گروه‌های باز را با یک پیامک جمعی می‌فرستد.
 """
 from datetime import timedelta
 from io import StringIO
 
+import jdatetime
 from django.contrib.auth.models import Group, User
 from django.core.management import call_command
 from django.test import TestCase, override_settings
@@ -365,6 +367,21 @@ class FlushWindowSettingTests(ShipmentSmsTestsBase):
         self.assertEqual(pending_units_count('11آ111-11'), 1)
         self.assertEqual(pending_units_count('ناموجود'), 0)
 
+    def test_pending_units_count_by_plate_and_day(self):
+        """با day فقط معلق‌های همان روز شمرده می‌شود؛ بدون روز همهٔ روزها."""
+        from product.sms_notifications import pending_units_count
+        _, item_today = self.make_order_item(quantity=1)
+        _, item_old = self.make_order_item(quantity=1)
+        self.scan_ship(item_today.packaging_units.first(), '11آ111-11')
+        u_old = self.scan_ship(item_old.packaging_units.first(), '11آ111-11')
+        u_old.shipped_at = timezone.now() - timedelta(days=20)
+        u_old.save()
+        today = timezone.localtime().date()
+        self.assertEqual(pending_units_count('11آ111-11', day=today), 1)
+        self.assertEqual(
+            pending_units_count('11آ111-11', day=today - timedelta(days=20)), 1)
+        self.assertEqual(pending_units_count('11آ111-11'), 2)
+
 
 class FinishLoadViewTests(ShipmentSmsTestsBase):
     """دکمهٔ «پایان بارگیری»: پیامک محمولهٔ پلاک بدون انتظار برای وقفهٔ زمانی."""
@@ -433,6 +450,55 @@ class FinishLoadViewTests(ShipmentSmsTestsBase):
         units[1].refresh_from_db()
         self.assertIsNone(units[1].sms_sent_at)
 
+    def test_finish_scopes_to_selected_date_only(self):
+        """محمولهٔ امروز با همان پلاک، معلق‌های روزهای قبل را در پیامک نمی‌آورد."""
+        _, item_today = self.make_order_item(number='TODAY-1', quantity=1)
+        _, item_old = self.make_order_item(number='OLD-1', quantity=1)
+        self.scan_ship(item_today.packaging_units.first(), '44ی444-44')
+        old_unit = self.scan_ship(item_old.packaging_units.first(), '44ی444-44')
+        old_unit.shipped_at = timezone.now() - timedelta(days=20)
+        old_unit.save()
+
+        today_j = jdatetime.date.fromgregorian(date=timezone.localtime().date())
+        old_j = jdatetime.date.fromgregorian(
+            date=timezone.localtime().date() - timedelta(days=20))
+
+        response = self.client.post(self.url, {
+            'plate': '44ی444-44', 'date': today_j.strftime('%Y-%m-%d')})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(SmsLog.objects.count(), 1)
+        log = SmsLog.objects.get()
+        self.assertIn('سفارش TODAY-1', log.message)
+        self.assertNotIn('OLD-1', log.message)
+        self.assertIn(f'تاریخ: {today_j.strftime("%Y/%m/%d")}', log.message)
+        old_unit.refresh_from_db()
+        self.assertIsNone(old_unit.sms_sent_at)  # محمولهٔ قدیمی دست‌نخورده ماند
+
+        # ارسال عمدی محمولهٔ روز قدیم از گزارش همان تاریخ هنوز ممکن است
+        self.client.post(self.url, {'plate': '44ی444-44', 'date': old_j.strftime('%Y-%m-%d')})
+        self.assertEqual(SmsLog.objects.count(), 2)
+        old_log = SmsLog.objects.order_by('-id').first()
+        self.assertIn(f'تاریخ: {old_j.strftime("%Y/%m/%d")}', old_log.message)
+        self.assertIn('سفارش OLD-1', old_log.message)
+        old_unit.refresh_from_db()
+        self.assertIsNotNone(old_unit.sms_sent_at)
+
+    def test_finish_without_date_defaults_to_today(self):
+        """بدون فیلد تاریخ فقط محمولهٔ امروز می‌رود، نه معلق‌های روزهای قبل."""
+        _, item_today = self.make_order_item(number='TODAY-2', quantity=1)
+        _, item_old = self.make_order_item(number='OLD-2', quantity=1)
+        self.scan_ship(item_today.packaging_units.first(), '33و333-33')
+        old_unit = self.scan_ship(item_old.packaging_units.first(), '33و333-33')
+        old_unit.shipped_at = timezone.now() - timedelta(days=7)
+        old_unit.save()
+        self.client.post(self.url, {'plate': '33و333-33'})
+        self.assertEqual(SmsLog.objects.count(), 1)
+        log = SmsLog.objects.get()
+        self.assertIn('TODAY-2', log.message)
+        self.assertNotIn('OLD-2', log.message)
+        old_unit.refresh_from_db()
+        self.assertIsNone(old_unit.sms_sent_at)
+
     def test_finish_with_no_pending_shows_info(self):
         response = self.client.post(self.url, {'plate': '11آ111-11'})
         self.assertEqual(response.status_code, 302)
@@ -443,7 +509,7 @@ class FinishLoadViewTests(ShipmentSmsTestsBase):
 
 
 class ShippedReportFinishButtonTests(ShipmentSmsTestsBase):
-    """دکمهٔ «پایان بارگیری» پایین گزارش ارسال‌شده‌ها وقتی پلاک فیلتر شده."""
+    """دکمهٔ «پایان بارگیری» پایین گزارش ارسال‌شده‌ها با فیلتر پلاک و تاریخ."""
 
     def setUp(self):
         self.client.login(username='worker', password='testpass')
@@ -505,3 +571,23 @@ class ShippedReportFinishButtonTests(ShipmentSmsTestsBase):
         self.assertEqual(SmsLog.objects.count(), 1)
         units[0].refresh_from_db()
         self.assertIsNotNone(units[0].sms_sent_at)
+
+    def test_finish_box_scoped_to_selected_date(self):
+        """دکمهٔ پایان بارگیری فقط معلق‌های روزِ فیلترشدهٔ گزارش را می‌بیند."""
+        _, item_old = self.make_order_item(number='OLD-3', quantity=1)
+        old_unit = self.scan_ship(item_old.packaging_units.first(), '55ژ555-55')
+        old_unit.shipped_at = timezone.now() - timedelta(days=20)
+        old_unit.save()
+        old_j = jdatetime.date.fromgregorian(
+            date=timezone.localtime().date() - timedelta(days=20)).strftime('%Y-%m-%d')
+
+        # گزارش امروز: این پلاک امروز واحدی ندارد؛ نه دکمه می‌آید نه نشان پیامک
+        response = self.client.get(self.url, {'date': self._today_jalali(), 'plate': '55ژ555-55'})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, '/scan/shipment/finish/')
+
+        # گزارش همان روزِ قدیم: دکمه هست و تاریخ همان روز در فرم پنهان است
+        response = self.client.get(self.url, {'date': old_j, 'plate': '55ژ555-55'})
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '/scan/shipment/finish/')
+        self.assertContains(response, f'name="date" value="{old_j}"')
