@@ -1,255 +1,214 @@
 {% extends 'base.html' %}
 {% load static %}
 
-{% block title %}{% if product %}ویرایش محصول — {{ product.name }}{% else %}محصول جدید{% endif %}{% endblock %}
+{% block title %}{% if product %}ویرایش{% else %}ایجاد{% endif %} محصول جدید{% endblock %}
 
-{# طراحی با الهام از اپ دستورالعمل‌ها: کارت‌های کاغذی آرام، خط‌های ظریف، بدون سربرگ‌های پررنگ #}
 {% block extra_css %}
 <style>
-    .pd-page { max-width: 1080px; margin: 0 auto; }
-    .pd-page ::selection { background: #eef3fe; }
+    .colorpart-tab { display: none; }
+    .colorpart-tab.active { display: block; }
+    .colorpart-nav .nav-link { 
+        font-size: 0.85rem; 
+        padding: 0.5rem 1rem; 
+    }
+    .colorpart-nav .nav-link.active { 
+        background-color: #0d6efd; 
+        color: white; 
+    }
+    .material-row .form-select, .material-row .form-control { font-size: 0.85rem; }
 
-    /* نوار ابزار چسبان */
-    .pd-toolbar { position: sticky; top: 0; z-index: 30; background: rgba(244,246,251,.94);
-        backdrop-filter: blur(6px); border-bottom: 1px solid #e3e7ec;
-        margin: 0 -1.8rem; padding: 10px 1.8rem; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-    .pd-toolbar .spacer { flex: 1; }
+    /* بخش‌های جمع‌شدنی */
+    .sec-toggle { box-shadow: none !important; }
+    .sec-toggle .chev, .sec-sub-btn .chev { transition: transform .18s ease; }
+    .sec-toggle[aria-expanded="true"] .chev,
+    .sec-sub-btn[aria-expanded="true"] .chev { transform: rotate(180deg); }
 
-    /* دکمه‌ها */
-    .pd-page .btn { border-radius: 7px; font-size: 13px; }
-    .pd-page .btn-primary, .pd-page .btn-success { background: #2457d6; border-color: #2457d6; }
-    .pd-page .btn-primary:hover, .pd-page .btn-success:hover { background: #1d49b8; border-color: #1d49b8; }
-    .pd-page .btn-outline-secondary { border-color: #dfe4ea; color: #45506b; }
-    .pd-page .btn-outline-warning { color: #a06b00; border-color: #dcc07a; }
-    .pd-page .btn-outline-success { color: #1f8a55; border-color: #9fd4b7; }
-    .pd-page .btn-outline-danger { color: #c0362c; border-color: #e2b3ae; }
-
-    /* سربرگ */
-    .pd-doc-head { padding: 16px 2px 12px; }
-    .pd-doc-head h1 { font-size: 21px; font-weight: 800; color: #1b2430; margin: 0; line-height: 1.5; }
-    .pd-meta { display: flex; flex-wrap: wrap; gap: 4px 18px; color: #6b7686; font-size: 12.5px; margin-top: 3px; }
-    .pd-meta b { color: #1b2430; font-weight: 600; }
-
-    /* پنل */
-    .pd-panel { background: #fff; border: 1px solid #e3e7ec; border-radius: 8px; margin-bottom: 14px; }
-    .pd-panel-head { display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid #e3e7ec; flex-wrap: wrap; }
-    .pd-panel-head h2 { font-size: 13.5px; font-weight: 800; color: #1b2430; margin: 0; display: flex; align-items: center; gap: 8px; }
-    .pd-panel-head h2::before { content: ""; width: 3px; height: 15px; border-radius: 2px; background: #2457d6; flex: none; }
-    .pd-panel-head .hint { color: #6b7686; font-size: 12px; }
-    .pd-panel-head .spacer { flex: 1; }
-    .pd-panel-body { padding: 14px 16px; }
-    .pd-panel-body.p0 { padding: 0; }
-    .pd-subtitle { font-size: 12.5px; font-weight: 800; color: #6b7686; margin: 16px 0 8px; }
-    .pd-subtitle:first-child { margin-top: 0; }
-
-    /* فیلدها */
-    .pd-field label { font-size: 12.5px; font-weight: 600; color: #45506b; margin-bottom: 4px; }
-    .pd-field .form-control, .pd-field .form-select { font-size: 13.5px; padding: 6px 10px;
-        border-color: #dfe4ea; border-radius: 7px; background: #fff; }
-    .pd-field .form-control:focus, .pd-field .form-select:focus,
-    .pd-page .form-control:focus, .pd-page .form-select:focus {
-        border-color: #2457d6; box-shadow: 0 0 0 3px rgba(36,87,214,.12); }
-    .pd-field .errorlist { list-style: none; margin: 3px 0 0; padding: 0; color: #c0362c; font-size: 12px; }
-    .pd-field .errorlist li { margin: 0; }
-    .pd-check { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: #45506b; margin-top: 7px; cursor: pointer; }
-    .pd-alert { border: 1px solid #e2b3ae; background: #fdf1f0; color: #c0362c; border-radius: 8px;
-        padding: 9px 14px; font-size: 13px; margin-bottom: 14px; }
-    .pd-badge { font-size: 11.5px; padding: 0 8px; border-radius: 999px; border: 1px solid #e3e7ec; color: #6b7686; background: #f5f6f8; }
-
-    /* جدول‌ها */
-    .pd-page .table { --bs-table-border-color: #e3e7ec; margin-bottom: 0; }
-    .pd-page .table thead th { background: #f5f6f8; color: #6b7686; font-weight: 600; font-size: 12px;
-        border-bottom: 1px solid #e3e7ec; padding: 7px 12px; white-space: nowrap; }
-    .pd-page .table td { padding: 7px 12px; font-size: 13px; vertical-align: middle; }
-    .pd-page .table .form-control, .pd-page .table .form-select { font-size: 12.5px; padding: 4px 8px; }
-    .pd-page .table .errorlist { list-style: none; margin: 2px 0 0; padding: 0; color: #c0362c; font-size: 11.5px; }
-    .pd-part-name { font-weight: 700; font-size: 13px; }
-    .pd-part-cell .btn { padding: 1px 7px; font-size: 12px; }
-    .pd-empty-row td { color: #6b7686; text-align: center; padding: 18px; font-size: 12.5px; background: #fafbfc; }
-
-    /* تب‌های بخش رنگی — چیپ‌مانند */
-    .pd-page .colorpart-nav { gap: 6px; border-bottom: 1px solid #e3e7ec; padding-bottom: 9px; }
-    .pd-page .colorpart-nav .nav-link { border: 1px solid #e3e7ec; border-radius: 999px; background: #fff;
-        color: #1b2430; font-size: 12.5px; padding: 3px 13px; cursor: pointer; }
-    .pd-page .colorpart-nav .nav-link.active { background: #eef3fe; color: #2457d6; border-color: #b9cdf5; font-weight: 700; }
-    .pd-page .colorpart-nav .nav-link .badge { background: #eef3fe; color: #2457d6; font-weight: 700; }
-    .pd-note { border: 1px dashed #e3e7ec; border-radius: 8px; padding: 10px 14px; color: #6b7686; font-size: 12.5px; background: #fafbfc; }
-
-    /* نوار اقدام پایین */
-    .pd-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 4px 2px 26px; }
-
-    /* مودال قطعه */
-    .pd-page .modal-content { border: 1px solid #e3e7ec; border-radius: 12px; box-shadow: 0 20px 60px rgba(0,0,0,.22); }
-    .pd-page .modal-header { background: #f5f6f8; border-bottom: 1px solid #e3e7ec; padding: 12px 18px; }
-    .pd-page .modal-title { font-size: 15px; font-weight: 800; color: #1b2430; }
-    .pd-page .modal-body { padding: 16px 18px; }
-    .pd-page .modal-body label { font-size: 12.5px; font-weight: 600; color: #45506b; }
-    .pd-page .modal-body .form-control, .pd-page .modal-body .form-select { font-size: 13.5px; border-color: #dfe4ea; border-radius: 7px; }
-    .pd-page .modal-footer { border-top: 1px solid #e3e7ec; padding: 10px 18px; }
-
-    @media (max-width: 575px) { .pd-doc-head h1 { font-size: 18px; } }
+    /* خطاهای اعتبارسنجی */
+    .errorlist { list-style: none; margin: 4px 0 0; padding: 0; color: #b02a37; font-size: .8rem; }
+    .errorlist li { margin: 0; }
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="pd-page">
-
-    <div class="pd-toolbar">
-        <a class="btn btn-sm btn-outline-secondary" href="{% url 'admin_product_list' %}">بازگشت به محصولات</a>
-        <span class="spacer"></span>
-        {% if product %}
-            <a class="btn btn-sm" href="{% url 'instructions:product_editor' product.pk %}">دستورالعمل‌ها</a>
-            <a class="btn btn-sm" href="{% url 'instructions:product_doc' product.pk %}">مستندات</a>
-        {% endif %}
-        <button type="submit" form="main-form" class="btn btn-sm btn-primary">ذخیره</button>
-    </div>
-
-    <header class="pd-doc-head">
-        <h1>{% if product %}ویرایش محصول <bdi>{{ product.name }}</bdi>{% else %}محصول جدید{% endif %}</h1>
-        <div class="pd-meta">
+<div class="container-fluid py-4">
+    <div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
+        <h2 class="mb-0">
+            <i class="bi bi-plus-square"></i>
+            {% if product %}ویرایش{% else %}ایجاد{% endif %} محصول
+        </h2>
+        <div class="d-flex gap-2">
             {% if product %}
-                <span>دسته: <b>{{ product.category.name|default:'—' }}</b></span>
-                <span>قیمت پایه: <b>{{ product.base_price }}</b> ریال</span>
-                <span>ابعاد پیش‌فرض: <b>{{ product.length }}×{{ product.width }}{% if product.height %}×{{ product.height }}{% endif %}</b> سانتی‌متر</span>
-            {% else %}
-                <span>مشخصات، رنگ‌های پیش‌فرض و قطعات (BOM) محصول را تکمیل کنید.</span>
+                <a href="{% url 'instructions:product_editor' product.pk %}" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-journal-text"></i> دستورالعمل‌ها
+                </a>
+                <a href="{% url 'instructions:product_doc' product.pk %}" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-file-text"></i> مستندات
+                </a>
             {% endif %}
         </div>
-    </header>
-
-    {% if product_form.errors or formset.total_error_count %}
-        <div class="pd-alert">ثبت انجام نشد — خطاهای مشخص‌شده را برطرف کنید و دوباره ذخیره کنید.</div>
-    {% endif %}
+    </div>
 
     <form method="post" id="main-form">
         {% csrf_token %}
 
-        <!-- اطلاعات محصول -->
-        <div class="pd-panel">
-            <div class="pd-panel-head">
-                <h2>اطلاعات محصول</h2>
-                <span class="hint">نام، دسته‌بندی، قیمت پایه و ابعاد پیش‌فرض</span>
+        {% if product_form.errors or formset.total_error_count %}
+            <div class="alert alert-danger py-2 mb-4">
+                <i class="bi bi-exclamation-triangle"></i> ثبت نشد — موارد مشخص‌شده را اصلاح کنید و دوباره ذخیره کنید.
             </div>
-            <div class="pd-panel-body">
+        {% endif %}
+
+        <!-- کارت اطلاعات محصول -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-primary text-white">
+                <h5 class="mb-0">اطلاعات محصول</h5>
+            </div>
+            <div class="card-body">
                 <div class="row g-3">
-                    <div class="col-md-4 pd-field">
+                    <div class="col-md-4">
                         {{ product_form.category.label_tag }}
                         {{ product_form.category }}
                         {{ product_form.category.errors }}
                     </div>
-                    <div class="col-md-4 pd-field">
+                    <div class="col-md-4">
                         {{ product_form.name.label_tag }}
                         {{ product_form.name }}
                         {{ product_form.name.errors }}
                     </div>
-                    <div class="col-md-4 pd-field">
+                    <div class="col-md-4">
                         {{ product_form.base_price.label_tag }}
                         {{ product_form.base_price }}
                         {{ product_form.base_price.errors }}
                     </div>
                 </div>
 
-                <!-- ابعاد پیش‌فرض (سانتی‌متر) -->
-                <div class="pd-subtitle">ابعاد پیش‌فرض (سانتی‌متر)</div>
-                <div class="row g-3">
-                    <div class="col-md-3 pd-field">
+                <!-- ابعاد پیش‌firm (سانتی‌متر) -->
+                <div class="row g-3 mt-2">
+                    <div class="col-md-3">
                         {{ product_form.length.label_tag }}
                         {{ product_form.length }}
                         {{ product_form.length.errors }}
-                        <label class="pd-check">{{ product_form.length_editable }} {{ product_form.length_editable.label }}</label>
                     </div>
-                    <div class="col-md-3 pd-field">
+                    <div class="col-md-3">
                         {{ product_form.width.label_tag }}
                         {{ product_form.width }}
                         {{ product_form.width.errors }}
-                        <label class="pd-check">{{ product_form.width_editable }} {{ product_form.width_editable.label }}</label>
                     </div>
-                    <div class="col-md-3 pd-field">
+                    <div class="col-md-3">
                         {{ product_form.height.label_tag }}
                         {{ product_form.height }}
                         {{ product_form.height.errors }}
-                        <label class="pd-check">{{ product_form.height_editable }} {{ product_form.height_editable.label }}</label>
                     </div>
-                </div>
-
-                <!-- درصد افزایش قیمت به ازای هر سانتی‌متر -->
-                <div class="pd-subtitle">درصد افزایش قیمت به ازای هر سانتی‌متر تغییر</div>
-                <div class="row g-3">
-                    <div class="col-md-4 pd-field">
-                        {{ product_form.length_price_percent.label_tag }}
-                        {{ product_form.length_price_percent }}
-                        {{ product_form.length_price_percent.errors }}
-                    </div>
-                    <div class="col-md-4 pd-field">
-                        {{ product_form.width_price_percent.label_tag }}
-                        {{ product_form.width_price_percent }}
-                        {{ product_form.width_price_percent.errors }}
-                    </div>
-                    <div class="col-md-4 pd-field">
-                        {{ product_form.height_price_percent.label_tag }}
-                        {{ product_form.height_price_percent }}
-                        {{ product_form.height_price_percent.errors }}
-                    </div>
-                </div>
-
-                <!-- رنگ‌های پیش‌فرض -->
-                <div class="pd-subtitle">رنگ‌های پیش‌فرض محصول</div>
-                <div class="row g-3">
-                    {% for field in product_form %}
-                        {% if 'color_' in field.name %}
-                        <div class="col-md-3 pd-field">
-                            {{ field.label_tag }}
-                            {{ field }}
-                            {{ field.errors }}
+                    <div class="col-md-3">
+                        <label class="form-label">&nbsp;</label>
+                        <div class="form-check">
+                            {{ product_form.length_editable }} <label class="form-check-label" for="{{ product_form.length_editable.id_for_label }}">طول قابل تغییر</label>
                         </div>
-                        {% endif %}
-                    {% endfor %}
+                        <div class="form-check">
+                            {{ product_form.width_editable }} <label class="form-check-label" for="{{ product_form.width_editable.id_for_label }}">عرض قابل تغییر</label>
+                        </div>
+                        <div class="form-check">
+                            {{ product_form.height_editable }} <label class="form-check-label" for="{{ product_form.height_editable.id_for_label }}">ارتفاع قابل تغییر</label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- درصد افزایش قیمت بر اساس ابعاد — جمع‌شده به‌صورت پیش‌فرض -->
+                <h6 class="mt-4 mb-0">
+                    <button type="button" class="btn btn-sm btn-outline-secondary sec-sub-btn" data-bs-toggle="collapse" data-bs-target="#sub-pricing" aria-expanded="false" aria-controls="sub-pricing">
+                        <i class="bi bi-chevron-down chev"></i> درصد افزایش قیمت بر اساس ابعاد
+                    </button>
+                </h6>
+                <div class="collapse" id="sub-pricing">
+                    <div class="row g-3 mt-2">
+                        <div class="col-md-4">
+                            {{ product_form.length_price_percent.label_tag }}
+                            {{ product_form.length_price_percent }}
+                            {{ product_form.length_price_percent.errors }}
+                        </div>
+                        <div class="col-md-4">
+                            {{ product_form.width_price_percent.label_tag }}
+                            {{ product_form.width_price_percent }}
+                            {{ product_form.width_price_percent.errors }}
+                        </div>
+                        <div class="col-md-4">
+                            {{ product_form.height_price_percent.label_tag }}
+                            {{ product_form.height_price_percent }}
+                            {{ product_form.height_price_percent.errors }}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- رنگ‌های پیش‌فرض — جمع‌شده به‌صورت پیش‌فرض -->
+                <h6 class="mt-4 mb-0">
+                    <button type="button" class="btn btn-sm btn-outline-secondary sec-sub-btn" data-bs-toggle="collapse" data-bs-target="#sub-colors" aria-expanded="false" aria-controls="sub-colors">
+                        <i class="bi bi-chevron-down chev"></i> رنگ‌های پیش‌فرض محصول
+                    </button>
+                </h6>
+                <div class="collapse" id="sub-colors">
+                    <div class="row g-3 mt-2">
+                        {% for field in product_form %}
+                            {% if 'color_' in field.name %}
+                            <div class="col-md-3">
+                                {{ field.label_tag }}
+                                {{ field }}
+                                {{ field.errors }}
+                            </div>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
                 </div>
             </div>
         </div>
 
-        <!-- مواد اولیه نقاشی (بر اساس بخش رنگی) -->
-        <div class="pd-panel">
-            <div class="pd-panel-head">
-                <h2>مواد اولیه نقاشی</h2>
-                <span class="hint">مقدار مصرف هر ماده برای هر بخش رنگی — ذخیرهٔ خودکار</span>
+        <!-- کارت مواد اولیه نقاشی (بر اساس بخش رنگی) — جمع‌شده به‌صورت پیش‌فرض -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-info text-white p-0">
+                <button type="button" class="sec-toggle btn btn-link text-white text-decoration-none w-100 d-flex justify-content-between align-items-center px-3 py-2"
+                        data-bs-toggle="collapse" data-bs-target="#sec-paint" aria-expanded="false" aria-controls="sec-paint">
+                    <span><i class="bi bi-palette"></i> مواد اولیه نقاشی{% if product %} <span class="badge bg-light text-dark ms-1">{{ paint_parts_count }} بخش رنگی</span>{% endif %}</span>
+                    <i class="bi bi-chevron-down chev"></i>
+                </button>
             </div>
-            <div class="pd-panel-body">
+            <div class="collapse" id="sec-paint">
+            <div class="card-body">
                 {% if product %}
                     {% with default_colors=product.default_colors %}
                         {% if default_colors %}
-                            <ul class="nav nav-pills colorpart-nav" id="colorpartTabs" role="tablist">
-                                {% for part_name, color_code in default_colors.items %}
-                                    {% if color_code and color_code != 'nan' %}
-                                    <li class="nav-item" role="presentation">
-                                        <button class="nav-link {% if forloop.first %}active{% endif %}"
-                                                id="tab-{{ part_name }}"
-                                                data-bs-toggle="pill"
-                                                data-bs-target="#panel-{{ part_name }}"
-                                                type="button"
-                                                role="tab"
-                                                aria-controls="panel-{{ part_name }}"
-                                                aria-selected="{% if forloop.first %}true{% else %}false{% endif %}">
-                                            {{ part_name }} <span class="badge ms-1">{{ color_code }}</span>
-                                        </button>
-                                    </li>
-                                    {% endif %}
-                                {% endfor %}
-                            </ul>
+                            {% if default_colors|length > 0 %}
+                                <div class="mb-3">
+                                    <ul class="nav nav-pills colorpart-nav" id="colorpartTabs" role="tablist">
+                                        {% for part_name, color_code in default_colors.items %}
+                                            {% if color_code and color_code != 'nan' %}
+                                            <li class="nav-item" role="presentation">
+                                                <button class="nav-link {% if forloop.first %}active{% endif %}" 
+                                                        id="tab-{{ part_name }}" 
+                                                        data-bs-toggle="pill" 
+                                                        data-bs-target="#panel-{{ part_name }}" 
+                                                        type="button" 
+                                                        role="tab" 
+                                                        aria-controls="panel-{{ part_name }}" 
+                                                        aria-selected="{% if forloop.first %}true{% else %}false{% endif %}">
+                                                    {{ part_name }} <span class="badge bg-light text-dark ms-1">{{ color_code }}</span>
+                                                </button>
+                                            </li>
+                                            {% endif %}
+                                        {% endfor %}
+                                    </ul>
+                                </div>
 
-                            <div class="tab-content pt-2" id="colorpartTabContent">
-                                {% for part_name, color_code in default_colors.items %}
-                                    {% if color_code and color_code != 'nan' %}
-<div class="tab-pane fade {% if forloop.first %}show active{% endif %} colorpart-tab"
-                                             id="panel-{{ part_name }}"
-                                             role="tabpanel"
-                                             aria-labelledby="tab-{{ part_name }}"
-                                             data-color-part="{{ part_name }}"
+                                <div class="tab-content" id="colorpartTabContent">
+                                    {% for part_name, color_code in default_colors.items %}
+                                        {% if color_code and color_code != 'nan' %}
+<div class="tab-pane fade {% if forloop.first %}show active{% endif %} colorpart-tab" 
+                                             id="panel-{{ part_name }}" 
+                                             role="tabpanel" 
+                                             aria-labelledby="tab-{{ part_name }}" 
+                                             data-color-part="{{ part_name }}" 
                                              data-product-id="{{ product.id }}">
-
+                                             
                                             <div class="table-responsive">
-                                                <table class="table align-middle" id="materials-table-{{ part_name }}">
-                                                    <thead>
+                                                <table class="table table-sm table-bordered align-middle" id="materials-table-{{ part_name }}">
+                                                    <thead class="table-light">
                                                         <tr>
                                                             <th>روند نقاشی</th>
                                                             <th>ماده اولیه</th>
@@ -263,48 +222,57 @@
                                                     </tbody>
                                                 </table>
                                             </div>
+
                                         </div>
                                         {% endif %}
                                     {% endfor %}
-                            </div>
+                                </div>
+                            {% else %}
+                                <p class="text-muted small mb-0">رنگ پیش‌فرضی ثبت نشده است.</p>
+                            {% endif %}
                         {% else %}
-                            <div class="pd-note">هنوز رنگ پیش‌فرضی ثبت نشده — ابتدا در بخش «رنگ‌های پیش‌فرض محصول» بالای صفحه رنگ‌ها را تعیین و ذخیره کنید.</div>
+                            <p class="text-muted small mb-0">رنگ پیش‌فرضی ثبت نشده است.</p>
                         {% endif %}
                     {% endwith %}
                 {% else %}
-                    <div class="pd-note">ابتدا محصول را ذخیره کنید تا بخش‌های رنگی قابل مدیریت شوند.</div>
+                    <p class="text-muted small mb-0">ابتدا محصول را ذخیره کنید.</p>
                 {% endif %}
+            </div>
             </div>
         </div>
 
-        <!-- قطعات محصول (BOM) -->
-        <div class="pd-panel">
-            <div class="pd-panel-head">
-                <h2>قطعات محصول (BOM)</h2>
-                <span class="hint">هر ردیف یک قطعه با تعداد، بخش رنگی و قانون تغییر اندازه</span>
-                <span class="spacer"></span>
-                <span class="pd-badge">{{ formset|length }} ردیف</span>
-                <button type="button" class="btn btn-sm btn-primary" id="add-bom-row">افزودن ردیف</button>
+        <!-- کارت BOM — جمع‌شده به‌صورت پیش‌فرض -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-success text-white d-flex justify-content-between align-items-center p-0">
+                <button type="button" class="sec-toggle btn btn-link text-white text-decoration-none flex-grow-1 d-flex justify-content-between align-items-center px-3 py-2"
+                        data-bs-toggle="collapse" data-bs-target="#sec-bom" aria-expanded="false" aria-controls="sec-bom">
+                    <span>قطعات محصول (BOM){% if product %} <span class="badge bg-light text-dark ms-1">{{ formset|length }} ردیف</span>{% endif %}</span>
+                    <i class="bi bi-chevron-down chev"></i>
+                </button>
+                <button type="button" class="btn btn-light btn-sm me-2" id="add-bom-row">
+                    <i class="bi bi-plus"></i> افزودن ردیف
+                </button>
             </div>
-            <div class="pd-panel-body p0">
+            <div class="collapse" id="sec-bom">
+            <div class="card-body p-0">
                 {{ formset.management_form }}
                 <div class="table-responsive">
-                    <table class="table bom-table" id="bom-table" data-url-create-part="{% url 'ajax_create_part' %}">
-                        <thead>
+                    <table class="table table-bordered bom-table mb-0" id="bom-table" data-url-create-part="{% url 'ajax_create_part' %}">
+                        <thead class="table-light">
                             <tr>
                                 <th>قطعه</th>
                                 <th>تعداد</th>
                                 <th>بخش رنگی</th>
                                 <th>قانون تغییر اندازه</th>
-                                <th class="text-center">حذف</th>
+                                <th>حذف</th>
                             </tr>
                         </thead>
                         <tbody id="bom-rows">
                             {% for form in formset %}
                             <tr class="bom-row" data-part-id="{{ form.instance.part_id|default:'' }}">
                                 {{ form.id }}
-                                <td class="part-cell pd-part-cell">
-                                    <span class="part-name pd-part-name">
+                                <td class="part-cell">
+                                    <span class="part-name">
                                         {% if form.instance.pk and form.instance.part %}
                                             {{ form.instance.part }}
                                         {% else %}
@@ -337,9 +305,9 @@
                                         <option value="width + width_diff">عرض + تغییر عرض</option>
                                         <option value="height + height_diff">ارتفاع + تغییر ارتفاع</option>
                                         <option value="length + length_diff ; width + width_diff">طول + تغییر طول و عرض + تغییر عرض</option>
-                                        <option value="custom">سفارشی</option>
+                                        <option value="custom">✏️ سفارشی</option>
                                     </select>
-                                    <input type="text" class="form-control form-control-sm size-rule-custom mt-1"
+                                    <input type="text" class="form-control form-control-sm size-rule-custom"
                                            style="display:none;" placeholder="مثال: length + length_diff ; width + width_diff">
                                 </td>
                                 <td class="text-center">
@@ -348,18 +316,16 @@
                                 {{ form.color_material_map }}
                             </tr>
                             {% endfor %}
-                            {% if formset|length == 0 %}
-                            <tr class="pd-empty-row"><td colspan="5">هنوز قطعه‌ای تعریف نشده — با «افزودن ردیف» اولین قطعه را اضافه کنید.</td></tr>
-                            {% endif %}
                         </tbody>
                     </table>
                 </div>
             </div>
+            </div>
         </div>
 
-        <div class="pd-actions">
-            <a href="{% url 'admin_product_list' %}" class="btn btn-outline-secondary">انصراف</a>
-            <button type="submit" class="btn btn-primary">ذخیره</button>
+        <div class="text-end">
+            <button type="submit" class="btn btn-success btn-lg">💾 ذخیره</button>
+            <a href="{% url 'admin_product_list' %}" class="btn btn-secondary btn-lg">انصراف</a>
         </div>
     </form>
 </div>
@@ -370,7 +336,7 @@
 <div class="modal fade" id="partModal" tabindex="-1">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
-            <div class="modal-header">
+            <div class="modal-header bg-warning">
                 <h5 class="modal-title" id="partModalTitle">ایجاد قطعه جدید</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
@@ -677,6 +643,22 @@ const PAINTING_MATERIALS_API = "{% url 'product_color_part_materials_api' %}";
 
     // Initialize when DOM ready
     document.addEventListener('DOMContentLoaded', async () => {
+        // باز کردن خودکار بخش‌های دارای خطا (اعتبارسنجی ناموفق)
+        document.querySelectorAll('.collapse').forEach(el => {
+            if (el.querySelector('.errorlist')) {
+                bootstrap.Collapse.getOrCreateInstance(el).show();
+            }
+        });
+
+        // اگر «افزودن ردیف» BOM در بخش جمع‌شده کلیک شد، بخش باز شود
+        const addRowBtn = document.getElementById('add-bom-row');
+        if (addRowBtn) {
+            addRowBtn.addEventListener('click', () => {
+                const sec = document.getElementById('sec-bom');
+                if (sec) bootstrap.Collapse.getOrCreateInstance(sec).show();
+            });
+        }
+
         // Load materials for first active tab on page load
         const activeTab = document.querySelector('.colorpart-tab.active');
         if (activeTab) {

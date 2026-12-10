@@ -4873,10 +4873,17 @@ def product_edit(request, product_id):
         product_form = ProductCreateForm(instance=product)
         formset = BOMFormSet(prefix='bom', instance=product)
 
+    # شمارش بخش‌های رنگی معتبر برای نشانِ بخش جمع‌شدنی «مواد اولیه نقاشی»
+    raw_colors = product.default_colors if isinstance(product.default_colors, dict) else {}
+    paint_parts_count = sum(
+        1 for code in raw_colors.values() if code and str(code) != 'nan'
+    )
+
     context = {
         'product_form': product_form,
         'formset': formset,
         'product': product,
+        'paint_parts_count': paint_parts_count,
         'materials': Material.objects.all(),      
         'all_parts': Part.objects.all(),          
     }
