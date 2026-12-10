@@ -203,17 +203,17 @@ class ProductBOMInline(admin.TabularInline):
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
     list_display = [
-        'name', 'category', 'color', 'dimensions_display',
+        'name', 'code', 'category', 'color', 'dimensions_display',
         'base_price', 'price_increment_per_cm', 'parts_list_key', 'is_active'
     ]
     list_filter = ['category', 'color', 'is_active']
-    search_fields = ['name', 'parts_list_key']
+    search_fields = ['name', 'code', 'parts_list_key']
     inlines = [ProductBOMInline]
     list_editable = ['base_price', 'price_increment_per_cm', 'is_active']
 
     fieldsets = (
         ('اطلاعات اصلی', {
-            'fields': ('category', 'name', 'color', 'parts_list_key', 'description', 'image', 'is_active')
+            'fields': ('category', 'name', 'code', 'color', 'parts_list_key', 'description', 'image', 'is_active')
         }),
         ('اندازه و قیمت', {
             'fields': (

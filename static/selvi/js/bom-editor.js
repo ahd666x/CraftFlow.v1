@@ -16,6 +16,45 @@
             return $('<div>').text(s == null ? '' : String(s)).html();
         },
 
+        // آخرین مقدار بارکدی که خودکار تولید شده؛ اگر کاربر دستی عوضش کند دیگر دست نمی‌زنیم
+        lastAutoBarcode: null,
+
+        // بارکد با الگوی «کد محصول.XxY» مثل k.33.1920x470
+        buildBarcode: function (x, y) {
+            var fmt = function (v) {
+                var n = parseFloat(v);
+                if (isNaN(n)) return '';
+                return String(Math.round(n * 10) / 10);
+            };
+            var xs = fmt(x), ys = fmt(y);
+            if (!xs || !ys) return '';
+            var code = ($('#id_code').length ? ($('#id_code').val() || '') : '').trim();
+            return code ? code + '.' + xs + 'x' + ys : xs + 'x' + ys;
+        },
+
+        // فقط وقتی فیلد خالی است یا خودکار تولید شده، بارکد کامل به‌روز می‌شود؛
+        // بارکد اندازه‌دار فقط بخش اندازهٔ انتهایش عوض می‌شود — مثل update_barcode_size سمت سرور
+        syncBarcode: function () {
+            var $f3 = $('#part-f3');
+            if (!$f3.length) return;
+            var auto = this.buildBarcode($('#part-length').val(), $('#part-width').val());
+            if (!auto) return;
+            var cur = ($f3.val() || '').trim();
+            if (!cur || cur === this.lastAutoBarcode) {
+                $f3.val(auto);
+                this.lastAutoBarcode = auto;
+                return;
+            }
+            var sizeRe = /^\d+(?:\.\d+)?x\d+(?:\.\d+)?$/;
+            var segs = cur.split('.');
+            if (sizeRe.test(segs[segs.length - 1])) {
+                segs[segs.length - 1] = auto.split('.').pop();
+                $f3.val(segs.join('.'));
+                this.lastAutoBarcode = $f3.val();
+            }
+            // مقدار دستی بدون بخش اندازه دست‌نخورده می‌ماند
+        },
+
         init: function () {
             this.bindEvents();
             this.initRuleDropdowns();
@@ -66,6 +105,13 @@
                     $('#part-grain').val(data.grain);
                     $('#part-pname').val(data.pname);
 
+                    // بارکد خودکار: اگر خالی است یا با ابعاد فعلی می‌خواند، با تغییر ابعاد به‌روز می‌شود
+                    var auto = self.buildBarcode(data.length, data.width);
+                    self.lastAutoBarcode = (!data.f3 || data.f3 === auto) ? (auto || null) : null;
+                    if (!data.f3 && auto) {
+                        $('#part-f3').val(auto);
+                    }
+
                     $('#partModal').modal('show');
                 });
             });
@@ -80,6 +126,14 @@
             $('#part-form').off('submit').on('submit', function (e) {
                 e.preventDefault();
                 self.submitPartForm();
+            });
+
+            // ---------- تولید خودکار بارکد ----------
+            $('#part-length, #part-width').off('input change').on('input change', function () {
+                self.syncBarcode();
+            });
+            $('#id_code').off('input').on('input', function () {
+                self.syncBarcode();
             });
         },
 
@@ -96,6 +150,7 @@
             $('#part-form')[0].reset();
             this.editMode = false;
             this.editPartId = null;
+            this.lastAutoBarcode = null;
         },
 
         fillHiddenFields: function () {
@@ -111,6 +166,8 @@
                 alert('ردیف انتخاب نشده است.');
                 return;
             }
+            // اگر بارکد خالی مانده، پیش از ارسال خودکار بساز
+            this.syncBarcode();
 
             var url = this.editMode
                 ? this.editPartUrl(this.editPartId)

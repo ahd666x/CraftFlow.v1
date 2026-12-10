@@ -471,6 +471,7 @@ class Order(models.Model):
 class Product(models.Model):
     category = models.ForeignKey(ProductCategory,on_delete=models.PROTECT,related_name='products',verbose_name="دسته")
     name = models.CharField(max_length=200, verbose_name="نام محصول")
+    code = models.CharField(max_length=30, blank=True, verbose_name="کد محصول", help_text="مثل k.33 — پیشوند بارکد قطعات")
     slug = models.SlugField(max_length=220, unique=True, blank=True, allow_unicode=True, verbose_name="اسلاگ")
     color = models.CharField(max_length=100, blank=True, verbose_name="رنگ")
     parts_list_key = models.CharField(max_length=255, blank=True, verbose_name="مسیر فایل")
@@ -478,7 +479,7 @@ class Product(models.Model):
     default_size = models.CharField(max_length=100, blank=True, verbose_name="سایز پیش‌فرض")
     default_colors = models.JSONField(default=dict,blank=True,verbose_name="رنگ‌های پیش‌فرض")   ####default="{}"
     base_price = models.DecimalField(max_digits=12, decimal_places=0, default=0,verbose_name="قیمت")
-    price_increment_per_cm = models.DecimalField(max_digits=5,decimal_places=2,default=0,verbose_name="درصد افزایش قیمت به ازای هر سانتی‌متر",)
+    price_increment_per_cm = models.DecimalField(max_digits=5,decimal_places=2,default=0,verbose_name="درصد قیمت هر سانتی‌متر",)
     image = models.ImageField(upload_to='product_images/', blank=True, null=True, verbose_name="عکس محصول")
     is_active = models.BooleanField(default=True, verbose_name="فعال")
 
@@ -487,15 +488,15 @@ class Product(models.Model):
     # فیلد بالا فعلاً نگه داشته می‌شود چون `OrderItem.calculate_price()` قدیمی
     # هنوز از آن استفاده می‌کند؛ مهاجرت آن به `storefront.pricing` جداگانه و
     # همراه با تست رگرسیون قیمت انجام می‌شود.
-    length = models.PositiveIntegerField(null=True, blank=True, verbose_name="طول پیش‌فرض (سانتی‌متر)")
-    width = models.PositiveIntegerField(null=True, blank=True, verbose_name="عرض پیش‌فرض (سانتی‌متر)")
-    height = models.PositiveIntegerField(null=True, blank=True, verbose_name="ارتفاع پیش‌فرض (سانتی‌متر)")
+    length = models.PositiveIntegerField(null=True, blank=True, verbose_name="طول پیش‌فرض (cm)")
+    width = models.PositiveIntegerField(null=True, blank=True, verbose_name="عرض پیش‌فرض (cm)")
+    height = models.PositiveIntegerField(null=True, blank=True, verbose_name="ارتفاع پیش‌فرض (cm)")
     length_editable = models.BooleanField(default=True, verbose_name="امکان تغییر طول توسط مشتری")
     width_editable = models.BooleanField(default=True, verbose_name="امکان تغییر عرض توسط مشتری")
     height_editable = models.BooleanField(default=True, verbose_name="امکان تغییر ارتفاع توسط مشتری")
-    length_price_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="درصد افزایش قیمت به ازای هر سانتی‌متر طول")
-    width_price_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="درصد افزایش قیمت به ازای هر سانتی‌متر عرض")
-    height_price_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="درصد افزایش قیمت به ازای هر سانتی‌متر ارتفاع")
+    length_price_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="درصد قیمت به طول")
+    width_price_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="درصد قیمت به عرض")
+    height_price_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="درصد قیمت به ارتفاع")
 
     objects = models.Manager()
     active_objects = ActiveManager()

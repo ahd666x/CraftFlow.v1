@@ -36,16 +36,6 @@
             <i class="bi bi-plus-square"></i>
             {% if product %}ویرایش{% else %}ایجاد{% endif %} محصول
         </h2>
-        <div class="d-flex gap-2">
-            {% if product %}
-                <a href="{% url 'instructions:product_editor' product.pk %}" class="btn btn-outline-secondary btn-sm">
-                    <i class="bi bi-journal-text"></i> دستورالعمل‌ها
-                </a>
-                <a href="{% url 'instructions:product_doc' product.pk %}" class="btn btn-outline-secondary btn-sm">
-                    <i class="bi bi-file-text"></i> مستندات
-                </a>
-            {% endif %}
-        </div>
     </div>
 
     <form method="post" id="main-form">
@@ -53,7 +43,7 @@
 
         {% if product_form.errors or formset.total_error_count %}
             <div class="alert alert-danger py-2 mb-4">
-                <i class="bi bi-exclamation-triangle"></i> ثبت نشد — موارد مشخص‌شده را اصلاح کنید و دوباره ذخیره کنید.
+                <i class="bi bi-exclamation-triangle"></i> ثبت نشد — موارد مشخص‌شده را اصلاح کنید.
             </div>
         {% endif %}
 
@@ -64,24 +54,29 @@
             </div>
             <div class="card-body">
                 <div class="row g-3">
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         {{ product_form.category.label_tag }}
                         {{ product_form.category }}
                         {{ product_form.category.errors }}
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
                         {{ product_form.name.label_tag }}
                         {{ product_form.name }}
                         {{ product_form.name.errors }}
                     </div>
-                    <div class="col-md-4">
+                    <div class="col-md-3">
+                        {{ product_form.code.label_tag }}
+                        {{ product_form.code }}
+                        {{ product_form.code.errors }}
+                    </div>
+                    <div class="col-md-3">
                         {{ product_form.base_price.label_tag }}
                         {{ product_form.base_price }}
                         {{ product_form.base_price.errors }}
                     </div>
                 </div>
 
-                <!-- ابعاد پیش‌firm (سانتی‌متر) -->
+                <!-- ابعاد پیش‌فرض (cm) -->
                 <div class="row g-3 mt-2">
                     <div class="col-md-3">
                         {{ product_form.length.label_tag }}
@@ -112,10 +107,10 @@
                     </div>
                 </div>
 
-                <!-- درصد افزایش قیمت بر اساس ابعاد — جمع‌شده به‌صورت پیش‌فرض -->
+                <!-- درصد قیمت بر اساس ابعاد — جمع‌شده به‌صورت پیش‌فرض -->
                 <h6 class="mt-4 mb-0">
                     <button type="button" class="btn btn-sm btn-outline-secondary sec-sub-btn" data-bs-toggle="collapse" data-bs-target="#sub-pricing" aria-expanded="false" aria-controls="sub-pricing">
-                        <i class="bi bi-chevron-down chev"></i> درصد افزایش قیمت بر اساس ابعاد
+                        <i class="bi bi-chevron-down chev"></i> درصد قیمت بر اساس ابعاد
                     </button>
                 </h6>
                 <div class="collapse" id="sub-pricing">
@@ -241,11 +236,11 @@
             </div>
         </div>
 
-        <!-- کارت BOM — جمع‌شده به‌صورت پیش‌فرض -->
+        <!-- کارت BOM — باز به‌صورت پیش‌فرض -->
         <div class="card shadow-sm mb-4">
             <div class="card-header bg-success text-white d-flex justify-content-between align-items-center p-0">
                 <button type="button" class="sec-toggle btn btn-link text-white text-decoration-none flex-grow-1 d-flex justify-content-between align-items-center px-3 py-2"
-                        data-bs-toggle="collapse" data-bs-target="#sec-bom" aria-expanded="false" aria-controls="sec-bom">
+                        data-bs-toggle="collapse" data-bs-target="#sec-bom" aria-expanded="true" aria-controls="sec-bom">
                     <span>قطعات محصول (BOM){% if product %} <span class="badge bg-light text-dark ms-1">{{ formset|length }} ردیف</span>{% endif %}</span>
                     <i class="bi bi-chevron-down chev"></i>
                 </button>
@@ -253,7 +248,7 @@
                     <i class="bi bi-plus"></i> افزودن ردیف
                 </button>
             </div>
-            <div class="collapse" id="sec-bom">
+            <div class="collapse show" id="sec-bom">
             <div class="card-body p-0">
                 {{ formset.management_form }}
                 <div class="table-responsive">
@@ -395,7 +390,7 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label">F3 (بارکد)</label>
-                        <input type="text" name="f3" class="form-control" id="part-f3">
+                        <input type="text" name="f3" class="form-control" id="part-f3" placeholder="خودکار — کد.XxY">
                     </div>
                     <div class="mb-3">
                         <label class="form-label">مسیر تولید</label>
@@ -557,7 +552,7 @@ const PAINTING_MATERIALS_API = "{% url 'product_color_part_materials_api' %}";
         const reqId = btn.dataset.reqId;
         if (!reqId) return;
 
-        if (!confirm('این مقدار مصرف حذف شود؟ ردیف به حالت «تعیین‌نشده» بازمی‌گردد.')) {
+        if (!confirm('این مقدار حذف شود؟')) {
             return;
         }
 
@@ -587,7 +582,7 @@ const PAINTING_MATERIALS_API = "{% url 'product_color_part_materials_api' %}";
     async function addMaterialRow(btn, productId, colorPart) {
         // In the new structure, all materials from the catalog are already shown.
         // This function is kept for backward compatibility but does nothing.
-        showToast('تمام مواد کاتالوگ روندها در اینجا نمایش داده شده‌اند. برای افزودن ماده جدید، به صفحه «روندها» بروید.', 'info');
+        showToast('برای افزودن ماده، به صفحهٔ «روندها» بروید.', 'info');
     }
 
     function debounce(fn, delay) {

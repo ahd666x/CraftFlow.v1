@@ -758,9 +758,13 @@ def update_barcode_size(original_barcode, new_length, new_width, order_item_id=N
         return format(value, 'f')
 
     new_size = f"{format_dimension(new_length)}x{format_dimension(new_width)}"
-    pattern = r'\d+(?:\.\d+)?x\d+(?:\.\d+)?'
-    if re.search(pattern, original_barcode):
-        barcode = re.sub(pattern, new_size, original_barcode)
+    # فقط آخرین قطعهٔ بعد از نقطه (بخش اندازه) جایگزین می‌شود؛ وگرنه رجکس قدیمی
+    # ارقامِ کد محصول را هم می‌بلعید: k.33.1900x460 → k.{size} به‌جای k.33.{size}
+    size_re = re.compile(r'^\d+(?:\.\d+)?x\d+(?:\.\d+)?$')
+    segments = original_barcode.split('.')
+    if segments and size_re.match(segments[-1]):
+        segments[-1] = new_size
+        barcode = '.'.join(segments)
     else:
         barcode = f"{original_barcode}.{new_size}"
     if order_item_id:

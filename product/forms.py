@@ -519,7 +519,7 @@ class ProductCreateForm(forms.ModelForm):
     class Meta:
         model = Product
         fields = [
-            'category', 'name', 'base_price',
+            'category', 'name', 'code', 'base_price',
             'length', 'width', 'height',
             'length_editable', 'width_editable', 'height_editable',
             'length_price_percent', 'width_price_percent', 'height_price_percent',
@@ -527,6 +527,7 @@ class ProductCreateForm(forms.ModelForm):
         widgets = {
             'category': forms.Select(attrs={'class': 'form-select', 'id': 'id_category'}),
             'name': forms.TextInput(attrs={'class': 'form-control', 'id': 'id_name'}),
+            'code': forms.TextInput(attrs={'class': 'form-control', 'id': 'id_code', 'placeholder': 'k.33'}),
             'base_price': forms.NumberInput(attrs={'class': 'form-control'}),
             'length': forms.NumberInput(attrs={'class': 'form-control', 'min': 1}),
             'width': forms.NumberInput(attrs={'class': 'form-control', 'min': 1}),
@@ -541,16 +542,17 @@ class ProductCreateForm(forms.ModelForm):
         labels = {
             'category': 'دسته‌بندی',
             'name': 'نام محصول',
+            'code': 'کد محصول',
             'base_price': 'قیمت پایه (ریال)',
-            'length': 'طول پیش‌فرض (سانتی‌متر)',
-            'width': 'عرض پیش‌فرض (سانتی‌متر)',
-            'height': 'ارتفاع پیش‌فرض (سانتی‌متر)',
-            'length_editable': 'مشتری می‌تواند طول را تغییر دهد',
-            'width_editable': 'مشتری می‌تواند عرض را تغییر دهد',
-            'height_editable': 'مشتری می‌تواند ارتفاع را تغییر دهد',
-            'length_price_percent': 'درصد افزایش قیمت به ازای هر سانتی‌متر طول',
-            'width_price_percent': 'درصد افزایش قیمت به ازای هر سانتی‌متر عرض',
-            'height_price_percent': 'درصد افزایش قیمت به ازای هر سانتی‌متر ارتفاع',
+            'length': 'طول پیش‌فرض (cm)',
+            'width': 'عرض پیش‌فرض (cm)',
+            'height': 'ارتفاع پیش‌فرض (cm)',
+            'length_editable': 'طول قابل تغییر',
+            'width_editable': 'عرض قابل تغییر',
+            'height_editable': 'ارتفاع قابل تغییر',
+            'length_price_percent': 'طول (٪)',
+            'width_price_percent': 'عرض (٪)',
+            'height_price_percent': 'ارتفاع (٪)',
         }
 
     def __init__(self, *args, **kwargs):
