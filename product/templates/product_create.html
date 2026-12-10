@@ -36,6 +36,13 @@
             <i class="bi bi-plus-square"></i>
             {% if product %}ویرایش{% else %}ایجاد{% endif %} محصول
         </h2>
+        <div class="d-flex gap-2">
+            {% if product %}
+                <a href="{% url 'instructions:product_doc' product.pk %}" class="btn btn-outline-secondary btn-sm">
+                    <i class="bi bi-file-text"></i> مستندات
+                </a>
+            {% endif %}
+        </div>
     </div>
 
     <form method="post" id="main-form">
