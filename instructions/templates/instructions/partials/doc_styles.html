@@ -130,6 +130,11 @@
     .page { max-width: none; padding: 0; }
     .toolbar, .no-print, .chev { display: none !important; }
     .ins, .cnc-auto, .table-wrap { border-color: #cfd5dc; }
+    /* چاپ همیشه دوستونه: متن راست، تصاویر چپ — مستقل از عرض کاغذ */
+    .ins-cols { flex-direction: row !important; gap: 14px; }
+    .ins-lines { flex: 1 1 auto; }
+    .ins-imgs { flex: 1 1 auto !important; min-width: 0 !important; max-width: 45% !important; }
+    .ins-imgs img { max-height: 70mm; background: #fff; border-color: #cfd5dc; }
     .ins.collapsed .ins-body { display: block; }
     .ins[data-kind="warning"] { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     .item-block { break-before: auto; }
