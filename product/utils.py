@@ -2562,6 +2562,63 @@ def auto_complete_item_after_cnc(order_item_id, user=None):
     return count
 
 
+def auto_close_stage_tasks(order_item_id, station_name, user=None):
+    """r30 — بستن تسک‌های معلق «یک ایستگاه» از یک آیتم وقتی لاگ همان مرحله ثبت شده است.
+
+    پس‌زمینه: ثبت مرحله با اسکن QR آیتم (scan_qr) قبلاً فقط «یک» تسک معلق را
+    می‌بست؛ بقیهٔ قطعه‌های همان آیتم «آماده انجام» می‌ماندند — صفحهٔ سفارش
+    مرحله را انجام‌شده نشان می‌داد (از روی ProductionLog) ولی تسک‌های قطعه‌ها
+    معلق بودند و سفارش در برنامه‌ریزی برش دوباره ظاهر می‌شد (خطر برش دوباره).
+    برای CNC همین مشکل با r22 حل شد؛ این تابع همان قانون را برای هر ایستگاه
+    بر پایهٔ شواهد تعمیم می‌دهد.
+
+    ملاک، شواهد ثبت‌شده است: فقط وقتی ProductionLog(order_item, stage=station)
+    وجود داشته باشد، همهٔ تسک‌های غیر done همان آیتم در آن ایستگاه بسته می‌شوند.
+    بازمی‌گرداند: تعداد تسک‌های بسته‌شده.
+    """
+    if not order_item_id or not station_name:
+        return 0
+    stale = ProductionTask.objects.filter(
+        order_item_id=order_item_id, station_name=station_name,
+    ).exclude(status='done')
+    if not stale.exists():
+        return 0
+    if not ProductionLog.objects.filter(
+        order_item_id=order_item_id, stage=station_name,
+    ).exists():
+        return 0
+    count = 0
+    for task in stale:
+        task.status = 'done'
+        if user is not None and not task.scanned_by_id:
+            task.scanned_by = user
+        task.save()
+        count += 1
+    if count:
+        logger.info(
+            'auto_close_stage_tasks: آیتم %s — %s تسک معلق ایستگاه %s بسته شد',
+            order_item_id, count, station_name,
+        )
+    return count
+
+
+def auto_complete_stale_tasks(order_item_id, user=None):
+    """r22 + r30 — بستن یک‌جای تسک‌های معلق آیتم بر اساس شواهد ثبت‌شده.
+
+    - قانون r22: اگر مرحلهٔ CNC آیتم کامل شده باشد، معلق‌های cut/cnc/pvc/prs بسته می‌شوند.
+    - قانون r30: اگر لاگ مرحلهٔ برش آیتم ثبت شده باشد، معلق‌های برش همان آیتم بسته می‌شوند.
+
+    هر ذخیره همان جریان عادی «انجام‌شدن» را طی می‌کند (رویداد تولید، مصرف مواد،
+    باز شدن گام بعدی زنجیرهٔ همان قطعه و به‌روزرسانی وضعیت سفارش). اجرای دوباره
+    بی‌اثر است؛ جمع تعداد بسته‌شده‌ها بازگردانده می‌شود.
+    """
+    if not order_item_id:
+        return 0
+    closed = auto_complete_item_after_cnc(order_item_id, user=user)
+    closed += auto_close_stage_tasks(order_item_id, 'cut', user=user)
+    return closed
+
+
 # ===================================================================
 #   سیگنال‌ها
 # ===================================================================

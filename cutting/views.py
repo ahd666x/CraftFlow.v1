@@ -34,6 +34,9 @@ from .permissions import can_inventory, can_manage, can_operate
 
 MM = Decimal('0.1')
 MAX_REMNANTS_PER_SHEET = 50
+# r30 — سقف منطقی تعداد قطعه در یک تسک برش؛ بالاتر از آن یعنی دادهٔ خراب
+# (مثل 2147483647 در دیتابیس تستی) و نباید وارد چیدمان ورق شود.
+MAX_PIECES_PER_TASK = 10000
 
 
 def cutting_operator(view):
@@ -226,15 +229,38 @@ def planner(request):
                     from cnc_resizer.sheet_nesting import _planned_piece_counts
                     planned_cnc_counts = _planned_piece_counts()
                 remaining_by_task = {}
+                absurd_tasks = []
                 for task in tasks:
                     remaining = specs_by_task[task.pk].quantity_total - task.completed_quantity
                     if not cnc_sheet_mode:
                         remaining -= planned_cnc_counts.get(task.pk, 0)
+                    # r30 — تعداد غیرمنطقی یعنی دادهٔ خراب (مثل 2147483647)؛ تسک
+                    # با پیام روشن از برنامه خارج می‌شود تا چیدمان ورق تولید نشود.
+                    if remaining > MAX_PIECES_PER_TASK:
+                        absurd_tasks.append((task, remaining))
+                        from cnc_resizer.models import CncPlanningIssue
+                        CncPlanningIssue.objects.create(
+                            task=task, order=task.order, part=task.part, mode='standard',
+                            reason=(
+                                f'تعداد قطعهٔ «{task.part.name or task.part.f3 or "—"}» {remaining} عدد ثبت شده؛ '
+                                'این تعداد غیرمنطقی است و تسک از برنامه خارج شد. تعداد تسک را اصلاح کنید.'
+                            ),
+                            details={'stage': 'quantity', 'quantity': remaining},
+                            created_by=request.user,
+                        )
+                        remaining = 0
                     remaining_by_task[task.pk] = max(0, remaining)
                 tasks = [task for task in tasks if remaining_by_task[task.pk] > 0]
                 if not tasks:
                     if cnc_sheet_plans or cnc_issues:
                         return redirect('cnc_resizer:sheet_plans')
+                    if absurd_tasks:
+                        # تراکنش بازغلت می‌شود و ردیف issue نمی‌ماند؛ پیام همان دلیل واقعی است.
+                        task, remaining = absurd_tasks[0]
+                        raise ValueError(
+                            f'تعداد قطعهٔ «{task.part.name or task.part.f3 or "—"}» {remaining} عدد ثبت شده؛ '
+                            'این تعداد غیرمنطقی است. تعداد تسک را اصلاح یا تسک اضافی را حذف کنید.'
+                        )
                     raise ValueError('قطعه آماده برش برای سفارش‌های انتخاب‌شده پیدا نشد.')
                 task_ids = [task.pk for task in tasks]
                 if CutPlanTask.objects.filter(task_id__in=task_ids, plan__status='planned').exists():

@@ -1614,13 +1614,16 @@ def scan_qr(request, pk):
             task.status = 'done'
             task.scanned_by = request.user
             task.save()
-        # r22: با ثبت مرحلهٔ CNC آیتم، پارت‌های معلق همان آیتم بسته می‌شوند
-        if stage == 'cnc':
+        # r22/r30: با ثبت مرحلهٔ CNC/برش/نوارکاری/پرس آیتم، تسک‌های معلق همان
+        # آیتم بر اساس شواهد ثبت‌شده بسته می‌شوند — قبلاً فقط «یک» تسک بسته
+        # می‌شد و بقیهٔ قطعه‌ها معلق می‌ماندند: صفحهٔ سفارش مرحله را انجام‌شده
+        # نشان می‌داد ولی سفارش در برنامه‌ریزی برش دوباره ظاهر می‌شد.
+        if stage in ('cut', 'cnc', 'pvc', 'prs'):
             try:
-                from .utils import auto_complete_item_after_cnc
-                auto_complete_item_after_cnc(item.pk, user=request.user)
+                from .utils import auto_complete_stale_tasks
+                auto_complete_stale_tasks(item.pk, user=request.user)
             except Exception:
-                logger.exception("تکمیل خودکار پارت‌ها پس از ثبت مرحلهٔ CNC (نادیده گرفته شد)")
+                logger.exception("بستن خودکار تسک‌های معلق پس از ثبت مرحله (نادیده گرفته شد)")
 
     messages.success(request, "مرحله ثبت شد ✅")
     return redirect('item_detail', pk=pk)
@@ -2069,9 +2072,10 @@ def scan_part(request):
         )
         healed_any = False
         if heal_item_ids:
-            from .utils import auto_complete_item_after_cnc
+            # r30: قانون r22 (اتمام CNC) + قانون r30 (لاگ برش) با هم
+            from .utils import auto_complete_stale_tasks
             for heal_id in heal_item_ids:
-                if auto_complete_item_after_cnc(heal_id, user=request.user):
+                if auto_complete_stale_tasks(heal_id, user=request.user):
                     healed_any = True
         if healed_any:
             pending_tasks = ProductionTask.objects.filter(
