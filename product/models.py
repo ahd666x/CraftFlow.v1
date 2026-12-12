@@ -471,7 +471,7 @@ class Order(models.Model):
 class Product(models.Model):
     category = models.ForeignKey(ProductCategory,on_delete=models.PROTECT,related_name='products',verbose_name="دسته")
     name = models.CharField(max_length=200, verbose_name="نام محصول")
-    code = models.CharField(max_length=30, blank=True, verbose_name="کد محصول", help_text="مثل k.33 — پیشوند بارکد قطعات")
+    code = models.CharField(max_length=30, blank=True, verbose_name="کد محصول")
     slug = models.SlugField(max_length=220, unique=True, blank=True, allow_unicode=True, verbose_name="اسلاگ")
     color = models.CharField(max_length=100, blank=True, verbose_name="رنگ")
     parts_list_key = models.CharField(max_length=255, blank=True, verbose_name="مسیر فایل")
@@ -946,7 +946,6 @@ class ProductBOM(models.Model):
         max_length=200,
         blank=True,
         verbose_name="قانون تغییر اندازه",
-        help_text="مثال: length+length_diff, length+width_diff ; width+width_diff"
     )
     def __str__(self):
         return f"{self.product.name}: {self.quantity}x {self.part.name}"

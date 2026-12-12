@@ -160,14 +160,44 @@
             $('#part-pname').val(productName);
         },
 
+        // خطای فرم مودال را فارسی و کوتاه نشان می‌دهد؛ فیلدهای خطادار علامت می‌خورند
+        showPartErrors: function (errors, message) {
+            var $form = $('#part-form');
+            $form.find('.is-invalid').removeClass('is-invalid');
+            $form.find('.part-error-box').remove();
+            var labels = {
+                name: 'نام قطعه', material: 'متریال', length: 'طول', width: 'عرض',
+                routing_code: 'مسیر تولید', f3: 'بارکد', f26: 'F26', f18: 'F18',
+                f4: 'F4', f5: 'F5', base_part: 'قطعه پایه', pname: 'نام محصول', grain: 'دسته',
+            };
+            var fields = [];
+            $.each(errors || {}, function (k) { fields.push(labels[k] || k); });
+            var text = message || (fields.length ? 'ثبت نشد — کامل کنید: ' + fields.join('، ') : 'ثبت نشد.');
+            $('<div class="alert alert-danger py-2 mb-3 part-error-box">').text(text).prependTo($form);
+            $.each(errors || {}, function (k) {
+                $form.find('[name="' + k + '"]').addClass('is-invalid');
+            });
+        },
+
+        clearPartErrors: function () {
+            $('#part-form').find('.is-invalid').removeClass('is-invalid');
+            $('#part-form').find('.part-error-box').remove();
+        },
+
         submitPartForm: function () {
             var self = this;
             if (!this.currentRow) {
                 alert('ردیف انتخاب نشده است.');
                 return;
             }
+            // تعداد خالی = ۱
+            var $qty = this.currentRow.find('input[name$="-quantity"]');
+            if ($qty.length && !String($qty.val() || '').trim()) {
+                $qty.val(1);
+            }
             // اگر بارکد خالی مانده، پیش از ارسال خودکار بساز
             this.syncBarcode();
+            this.clearPartErrors();
 
             var url = this.editMode
                 ? this.editPartUrl(this.editPartId)
@@ -189,8 +219,11 @@
                         }
                         $('#partModal').modal('hide');
                     } else {
-                        alert('خطا: ' + JSON.stringify(response.errors));
+                        self.showPartErrors(response.errors);
                     }
+                },
+                error: function () {
+                    self.showPartErrors(null, 'ارتباط برقرار نشد.');
                 }
             });
         },
@@ -281,7 +314,7 @@
                             '<option value="length + length_diff ; width + width_diff">طول + تغییر طول و عرض + تغییر عرض</option>' +
                             '<option value="custom">✏️ سفارشی</option>' +
                         '</select>' +
-                        '<input type="text" class="form-control form-control-sm size-rule-custom" style="display:none;" placeholder="مثال: length + length_diff ; width + width_diff">' +
+                        '<input type="text" class="form-control form-control-sm size-rule-custom" style="display:none;">' +
                     '</td>' +
                     '<td class="text-center"></td>' +
                     '<input type="hidden" name="bom-' + index + '-color_material_map" id="id_bom-' + index + '-color_material_map">' +
@@ -326,6 +359,7 @@
             });
 
             newRow.find('input[name$="-part"]').val('');
+            newRow.find('input[name$="-id"]').val('');
             newRow.find('.part-name').text('قطعه‌ای انتخاب نشده');
             newRow.data('part-id', '');
             newRow.find('.edit-part-btn, .add-part-btn').remove();
@@ -336,6 +370,8 @@
             newRow.find('.size-rule-custom').hide().val('');
             newRow.find('.size-rule-hidden').val('');
             newRow.find('input[name$="-color_material_map"]').val('');
+            // تعداد خالی = ۱
+            newRow.find('input[name$="-quantity"]').val(1);
 
             tbody.append(newRow);
             totalForms.val(currentCount + 1);

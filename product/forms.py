@@ -257,46 +257,8 @@ class OrderCustomerForm(forms.Form):
         return cleaned
 
 
+
 from .models import Part
-class PartForm(forms.ModelForm):
-    routing_code = forms.CharField(required=False, widget=forms.TextInput(attrs={'class': 'form-control form-control-sm'}))
-    class Meta:
-        model = Part
-        fields = [
-            'name', 'material', 'length', 'width', 'grain', 'pname' , 'turn',
-            'f26', 'f18', 'f4', 'f5',
-            'f3', 'f2', 'routing_code', 'base_part',
-        ]
-        widgets = {
-            'name': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
-            'material': forms.Select(attrs={'class': 'form-select form-select-sm'}),
-            'length': forms.NumberInput(attrs={'class': 'form-control form-control-sm'}),
-            'width': forms.NumberInput(attrs={'class': 'form-control form-control-sm'}),
-            'grain': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
-            'product': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
-            'turn': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
-
-            'f26': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
-            'f18': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
-            'f4': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
-            'f5': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
-            'f3': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
-            'f2': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
-            'routing_code': forms.TextInput(attrs={'class': 'form-control form-control-sm'}),
-            'base_part': forms.Select(attrs={'class': 'form-select form-select-sm'}),
-        }
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 
@@ -512,7 +474,7 @@ class AdminEditOrderItemForm(EditOrderItemForm):
 
 import ast
 from django import forms
-from .models import Product, Part, Color
+from .models import Product, Part, Color, ProductBOM
 
 
 class ProductCreateForm(forms.ModelForm):
@@ -527,7 +489,7 @@ class ProductCreateForm(forms.ModelForm):
         widgets = {
             'category': forms.Select(attrs={'class': 'form-select', 'id': 'id_category'}),
             'name': forms.TextInput(attrs={'class': 'form-control', 'id': 'id_name'}),
-            'code': forms.TextInput(attrs={'class': 'form-control', 'id': 'id_code', 'placeholder': 'k.33'}),
+            'code': forms.TextInput(attrs={'class': 'form-control', 'id': 'id_code'}),
             'base_price': forms.NumberInput(attrs={'class': 'form-control'}),
             'length': forms.NumberInput(attrs={'class': 'form-control', 'min': 1}),
             'width': forms.NumberInput(attrs={'class': 'form-control', 'min': 1}),
@@ -584,6 +546,12 @@ class ProductCreateForm(forms.ModelForm):
 
 class PartForm(forms.ModelForm):
     """فرم ایجاد / ویرایش قطعه (مودال)"""
+    # این فیلدها در مدل اجباری‌اند اما در مودال اختیاری هستند؛
+    # خالی بودن «مسیر تولید» قطعه را فقط به ایستگاه برش می‌فرستد.
+    routing_code = forms.CharField(required=False, widget=forms.TextInput(attrs={'class': 'form-control'}))
+    pname = forms.CharField(required=False, widget=forms.HiddenInput())
+    grain = forms.CharField(required=False, widget=forms.HiddenInput())
+
     class Meta:
         model = Part
         fields = [
@@ -621,6 +589,20 @@ class PartForm(forms.ModelForm):
             'base_part': 'قطعه پایه',
         }
 
+
+class BOMRowForm(forms.ModelForm):
+    """ردیف BOM: تعداد خالی = ۱"""
+    quantity = forms.IntegerField(
+        min_value=1, required=False, initial=1,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'min': 1}),
+    )
+
+    def clean_quantity(self):
+        return self.cleaned_data.get('quantity') or 1
+
+    class Meta:
+        model = ProductBOM
+        fields = ['part', 'quantity', 'color_part', 'color_material_map', 'size_adjustment_rule']
 
 
 # ===================== فرم‌های مدیریت نقاشی =====================

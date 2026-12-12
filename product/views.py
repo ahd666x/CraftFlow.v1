@@ -4758,7 +4758,7 @@ from django.forms import inlineformset_factory
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from .models import Product, ProductBOM, Part, Color
-from .forms import ProductCreateForm, PartForm
+from .forms import ProductCreateForm, PartForm, BOMRowForm
 
 
 # -------------------------------------------------------------------
@@ -4768,12 +4768,11 @@ from .forms import ProductCreateForm, PartForm
 @admin_required
 def product_create(request):
     BOMFormSet = inlineformset_factory(
-        Product, ProductBOM,
+        Product, ProductBOM, form=BOMRowForm,
         fields=['part', 'quantity', 'color_part', 'color_material_map', 'size_adjustment_rule'],
         extra=1, can_delete=True,
         widgets={
             'part': forms.HiddenInput(),
-            'quantity': forms.NumberInput(attrs={'class': 'form-control', 'min': 1}),
             'color_part': forms.Select(attrs={'class': 'form-select color-part-select'}),
             'color_material_map': forms.HiddenInput(),
             'size_adjustment_rule': forms.HiddenInput(attrs={'class': 'size-rule-hidden'}),
@@ -4828,12 +4827,11 @@ def product_create(request):
 def product_edit(request, product_id):
     product = get_object_or_404(Product, pk=product_id)
     BOMFormSet = inlineformset_factory(
-        Product, ProductBOM,
+        Product, ProductBOM, form=BOMRowForm,
         fields=['part', 'quantity', 'color_part', 'color_material_map', 'size_adjustment_rule'],
         extra=0, can_delete=True,
         widgets={
             'part': forms.HiddenInput(),
-            'quantity': forms.NumberInput(attrs={'class': 'form-control', 'min': 1}),
             'color_part': forms.Select(attrs={'class': 'form-select color-part-select'}),
             'color_material_map': forms.HiddenInput(),
             'size_adjustment_rule': forms.HiddenInput(attrs={'class': 'size-rule-hidden'}),
@@ -4901,6 +4899,7 @@ def ajax_create_part(request):
         form = PartForm(request.POST)
         if form.is_valid():
             part = form.save(commit=False)
+            part.pname = part.pname or part.name
             part.f2 = part.name
             part.save()
             return JsonResponse({'success': True, 'id': part.id, 'name': str(part)})
@@ -4942,6 +4941,7 @@ def ajax_edit_part(request, part_id):
         form = PartForm(request.POST, instance=part)
         if form.is_valid():
             part = form.save(commit=False)
+            part.pname = part.pname or part.name
             part.f2 = part.name
             part.save()
             return JsonResponse({'success': True, 'id': part.id, 'name': str(part)})
