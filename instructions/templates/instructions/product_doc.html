@@ -1,17 +1,12 @@
 {% extends 'instructions/base.html' %}
-{% block title %}مستندات — {{ product.name }}{% endblock %}
+{% block title %}مستندات {{ product.category.name }} {{ product.name }}{% endblock %}
 {% block body %}
 {% include 'instructions/partials/doc_toolbar.html' %}
 
 <header class="doc-head">
   {% if product.image %}<img class="cover" src="{{ product.image.url }}" alt="">{% endif %}
   <div>
-    <h1>مستندات <bdi>{{ product.name }}</bdi></h1>
-    <div class="meta">
-      <span>دسته: <b>{{ product.category.name|default:'—' }}</b></span>
-      {% if product.default_size_display %}<span>ابعاد پیش‌فرض (cm): <b class="ltr">{{ product.default_size_display }}</b></span>{% endif %}
-      <span>{{ sections|length }} ایستگاه، {{ total }} دستورالعمل</span>
-    </div>
+    <h1>مستندات {% if product.category.name %}<span class="cat">{{ product.category.name }}</span> {% endif %}<bdi>{{ product.name }}</bdi></h1>
   </div>
 </header>
 
@@ -32,7 +27,7 @@
     <h2>فرمول ساخت</h2>
     <div class="table-wrap"><table class="grid">
       <thead><tr>
-        <th>قطعه</th><th>متریال</th><th>ابعاد (mm)</th>
+        <th>قطعه</th><th>متریال</th><th>ابعاد (mm)</th><th>بارکد</th>
         {% if bom_has_edges %}<th>نوار لبه</th>{% endif %}
         <th>مسیر</th><th>تعداد</th>
       </tr></thead>
@@ -42,6 +37,7 @@
             <td>{{ row.name }}</td>
             <td><bdi>{{ row.material }}</bdi></td>
             <td class="num"><span class="ltr">{{ row.size }}</span></td>
+            <td class="num">{% if row.barcode %}<span class="ltr barcode">{{ row.barcode }}</span>{% else %}—{% endif %}</td>
             {% if bom_has_edges %}<td>{{ row.edges|join:'، '|default:'—' }}</td>{% endif %}
             <td class="route">{{ row.chain|join:' ← '|default:'—' }}</td>
             <td class="num">{{ row.quantity }}</td>

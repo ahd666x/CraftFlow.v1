@@ -150,6 +150,22 @@ def _heading(document, text, level=2):
     return paragraph
 
 
+def _borderless_table(document, widths):
+    """جدول دو ستونهٔ بی‌کادر با چیدمان راست‌به‌چپ (ستون اول = سمت راست)."""
+    table = document.add_table(rows=1, cols=len(widths))
+    tblpr = table._tbl.tblPr
+    _insert(tblpr, OxmlElement('w:bidiVisual'), (
+        'w:tblW', 'w:jc', 'w:tblCellSpacing', 'w:tblInd', 'w:tblBorders', 'w:shd',
+        'w:tblLayout', 'w:tblCellMar', 'w:tblLook'))
+    for cell, width in zip(table.rows[0].cells, widths):
+        cell.width = Cm(width)
+    return table
+
+
+def _clear_cell(cell):
+    cell.paragraphs[0]._p.getparent().remove(cell.paragraphs[0]._p)
+
+
 def _instruction(document, ins):
     label, _css = ins.badge
     color = KIND_COLOR.get(ins.kind, MUTED)
@@ -161,16 +177,32 @@ def _instruction(document, ins):
         notes.insert(0, f'قطعه: {ins.part.name}')
     if notes:
         _par(document, '   '.join(notes), size=9, color=MUTED, after=2, keep_next=True)
-    for line in ins.body_lines():
-        bullet = '☐ ' if ins.kind == 'checklist' else '• '
-        _par(document, bullet + line, after=1)
+    lines = ins.body_lines()
     images = list(ins.images.all())
-    if images:
-        holder = _par(document, after=2)
+    if lines and images:
+        # چیدمان صفحه: متن راست، تصاویر چپ (bidiVisual ستون اول را راست می‌گذارد)
+        table = _borderless_table(document, widths=[11.4, 6.0])
+        text_cell, img_cell = table.rows[0].cells
+        _clear_cell(text_cell)
+        _clear_cell(img_cell)
+        bullet = '☐ ' if ins.kind == 'checklist' else '• '
+        for line in lines:
+            _par(text_cell, bullet + line, after=1)
         for img in images:
-            ok = _picture(holder, img.image)
-            if ok and img.caption:
-                _add(holder, f' {img.caption}  ', 8.5, False, MUTED)
+            pic_par = _par(img_cell, after=0)
+            if _picture(pic_par, img.image, width_cm=5.6) and img.caption:
+                _par(img_cell, img.caption, size=8.5, color=MUTED, after=6)
+        _par(document, '', after=2)
+    else:
+        bullet = '☐ ' if ins.kind == 'checklist' else '• '
+        for line in lines:
+            _par(document, bullet + line, after=1)
+        if images:
+            holder = _par(document, after=2)
+            for img in images:
+                ok = _picture(holder, img.image)
+                if ok and img.caption:
+                    _add(holder, f' {img.caption}  ', 8.5, False, MUTED)
 
 
 def _sections(document, sections, hidden, cnc_setup=None):
@@ -211,10 +243,10 @@ def _cnc_block(document, setup):
 
 def _bom(document, rows, has_edges):
     _heading(document, 'فرمول ساخت (قطعات محصول)', 2)
-    headers = ['قطعه', 'متریال', 'ابعاد (mm)'] + (['نوار لبه'] if has_edges else []) + ['مسیر', 'تعداد']
+    headers = ['قطعه', 'متریال', 'ابعاد (mm)', 'بارکد'] + (['نوار لبه'] if has_edges else []) + ['مسیر', 'تعداد']
     body = []
     for r in rows:
-        row = [r['name'], r['material'], r['size']]
+        row = [r['name'], r['material'], r['size'], r['barcode'] or '—']
         if has_edges:
             row.append('، '.join(r['edges']) or '—')
         row += [' ← '.join(r['chain']) or '—', r['quantity']]
@@ -243,13 +275,11 @@ def _to_buffer(document):
 def render_product_docx(data, hidden_kinds=()):
     product = data['product']
     hidden = set(hidden_kinds)
-    document = _new_document(f'مستندات — {product.name}')
-    _par(document, f'مستندات — {product.name}', 18, True, before=0, after=2)
-    meta = [f'دسته: {product.category.name}' if getattr(product, 'category', None) else '']
-    size = getattr(product, 'default_size_display', '')
-    if size:
-        meta.append(f'ابعاد پیش‌فرض (cm): {size}')
-    _par(document, '   '.join(m for m in meta if m), 9.5, color=MUTED, after=8)
+    category = getattr(getattr(product, 'category', None), 'name', '') or ''
+    title = f'مستندات {category} {product.name}'.strip()
+    document = _new_document(title)
+    _par(document, title, 18, True, before=0, after=2)
+    _par(document, '', after=6)
     _sections(document, data['sections'], hidden, data.get('cnc_setup'))
     if data['bom_rows']:
         _bom(document, data['bom_rows'], data['bom_has_edges'])
@@ -269,7 +299,8 @@ def render_order_docx(data, hidden_kinds=()):
         _cnc_block(document, data['cnc_setup'])
     for block in data['blocks']:
         item = block['item']
-        _heading(document, f'آیتم {item.id} — {block["product"].name}', 2)
+        p_category = getattr(getattr(block['product'], 'category', None), 'name', '') or ''
+        _heading(document, f'آیتم {item.id} — {p_category} {block["product"].name}'.strip(), 2)
         facts = [f'تعداد: {item.quantity}']
         if item.size_display:
             facts.append(f'سایز: {item.size_display}')

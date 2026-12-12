@@ -112,6 +112,7 @@ def build_bom(product):
             'name': part.name or part.f2 or part.f3 or '—',
             'material': part.material.name if part.material_id else '—',
             'size': f'{fmt_num(part.length)}×{fmt_num(part.width)}',
+            'barcode': (part.f3 or '').strip(),
             'edges': edges,
             'chain': routing_chain(part.routing_code),
             'quantity': row.quantity,

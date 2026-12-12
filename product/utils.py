@@ -772,6 +772,46 @@ def update_barcode_size(original_barcode, new_length, new_width, order_item_id=N
     return barcode
 
 
+def build_part_barcode(product_code, length, width):
+    """بارکد خودکار قطعه با الگوی «کد محصول.طولxعرض» (مثل k.33.1920x470).
+
+    بدون کد محصول فقط «طولxعرض» می‌سازد؛ ابعاد ناقص → رشتهٔ خالی.
+    قالب ابعاد هم‌خوان با update_barcode_size و bom-editor.js است.
+    """
+    def format_dimension(value):
+        try:
+            value = Decimal(str(value)).quantize(Decimal('0.1'))
+        except Exception:
+            return ''
+        if value == value.to_integral_value():
+            return format(value, 'f').split('.')[0]
+        return format(value, 'f')
+
+    xs, ys = format_dimension(length), format_dimension(width)
+    if not xs or not ys:
+        return ''
+    size = f'{xs}x{ys}'
+    code = (product_code or '').strip()
+    return f'{code}.{size}' if code else size
+
+
+def fill_missing_barcodes(product):
+    """خودترمیمی: قطعات BOM محصول که بارکد ندارند، هنگام ذخیرهٔ محصول بارکد می‌گیرند."""
+    code = (getattr(product, 'code', '') or '').strip()
+    if not code:
+        return 0
+    filled = 0
+    for bom in product.bom.select_related('part'):
+        part = bom.part
+        if part and not (part.f3 or '').strip() and part.length is not None and part.width is not None:
+            barcode = build_part_barcode(code, part.length, part.width)
+            if barcode:
+                part.f3 = barcode
+                part.save(update_fields=['f3'])
+                filled += 1
+    return filled
+
+
 def _parse_default_colors(product):
     default = product.default_colors or {}
     if isinstance(default, str):

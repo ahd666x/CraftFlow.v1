@@ -80,6 +80,8 @@ from .utils import (
     get_color_code_choices,
     auto_assign_paint_tasks,
     cancel_unissued_paint_material_requests,
+    build_part_barcode,
+    fill_missing_barcodes,
 )
 logger = logging.getLogger(__name__)
 
@@ -3462,6 +3464,8 @@ def product_bom_edit(request, product_id):
         if part_formset.is_valid() and bom_formset.is_valid():
             part_formset.save()
             bom_formset.save()
+            # خودترمیمی بارکد: قطعات بدون بارکد، الگوی «کد محصول.طولxعرض» می‌گیرند
+            fill_missing_barcodes(product)
             messages.success(request, '✅ اطلاعات با موفقیت ذخیره شد.')
             return redirect('product_bom_edit', product_id=product.id)
         else:
@@ -3477,6 +3481,8 @@ def product_bom_edit(request, product_id):
         'product': product,
         'part_formset': part_formset,
         'bom_formset': bom_formset,
+        'materials': Material.objects.all(),
+        'all_parts': Part.objects.all(),
     }
     return render(request, 'product_bom_edit.html', context)
 
@@ -4806,6 +4812,9 @@ def product_create(request):
                 for obj in formset.deleted_objects:
                     obj.delete()
 
+                # خودترمیمی بارکد: قطعات بدون بارکد، الگوی «کد محصول.طولxعرض» می‌گیرند
+                fill_missing_barcodes(product)
+
                 messages.success(request, '✅ محصول و قطعات با موفقیت ذخیره شدند.')
                 return redirect('admin_product_list')
     else:
@@ -4865,6 +4874,9 @@ def product_edit(request, product_id):
                 for obj in formset.deleted_objects:
                     obj.delete()
 
+                # خودترمیمی بارکد: قطعات بدون بارکد، الگوی «کد محصول.طولxعرض» می‌گیرند
+                fill_missing_barcodes(product)
+
                 messages.success(request, '✅ محصول با موفقیت ویرایش شد.')
                 return redirect('admin_product_list')
     else:
@@ -4891,6 +4903,21 @@ def product_edit(request, product_id):
 # -------------------------------------------------------------------
 # ویوهای AJAX قطعه
 # -------------------------------------------------------------------
+def _auto_barcode_for_part(request, part):
+    """اگر بارکد خالی مانده باشد، سمت سرور با الگوی «کد محصول.طولxعرض» ساخته می‌شود.
+    کد محصول از product_pk مودال می‌آید (در حالت ویرایش محصول موجود)."""
+    if (part.f3 or '').strip():
+        return
+    product_code = ''
+    pk = (request.POST.get('product_pk') or '').strip()
+    if pk.isdigit():
+        product_code = (Product.objects.filter(pk=int(pk))
+                        .values_list('code', flat=True).first() or '')
+    barcode = build_part_barcode(product_code, part.length, part.width)
+    if barcode:
+        part.f3 = barcode
+
+
 @login_required
 @admin_required
 def ajax_create_part(request):
@@ -4901,8 +4928,10 @@ def ajax_create_part(request):
             part = form.save(commit=False)
             part.pname = part.pname or part.name
             part.f2 = part.name
+            _auto_barcode_for_part(request, part)
             part.save()
-            return JsonResponse({'success': True, 'id': part.id, 'name': str(part)})
+            return JsonResponse({'success': True, 'id': part.id, 'name': str(part),
+                                 'f3': part.f3 or ''})
         return JsonResponse({'success': False, 'errors': form.errors})
     return JsonResponse({'success': False})
 
@@ -4943,8 +4972,10 @@ def ajax_edit_part(request, part_id):
             part = form.save(commit=False)
             part.pname = part.pname or part.name
             part.f2 = part.name
+            _auto_barcode_for_part(request, part)
             part.save()
-            return JsonResponse({'success': True, 'id': part.id, 'name': str(part)})
+            return JsonResponse({'success': True, 'id': part.id, 'name': str(part),
+                                 'f3': part.f3 or ''})
         return JsonResponse({'success': False, 'errors': form.errors})
     return JsonResponse({'success': False})
 

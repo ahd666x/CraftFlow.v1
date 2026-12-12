@@ -96,7 +96,7 @@
             <div class="card-body p-0">
                 {{ bom_formset.management_form }}
                 <div class="table-responsive">
-                    <table class="table table-bordered table-sm mb-0 bom-table" id="bom-table" data-url-create-part="{% url 'ajax_create_part' %}">
+                    <table class="table table-bordered table-sm mb-0 bom-table" id="bom-table" data-url-create-part="{% url 'ajax_create_part' %}" data-product-code="{{ product.code|default:'' }}">
                         <thead class="table-secondary">
                             <tr>
                                 <th>قطعه (انتخاب)</th>
@@ -124,6 +124,9 @@
                                                 قطعه‌ای انتخاب نشده
                                             {% endif %}
                                         </span>
+                                        {% if bom_form.instance.pk and bom_form.instance.part.f3 %}
+                                            <span class="part-barcode text-muted small"><bdi class="ltr">{{ bom_form.instance.part.f3 }}</bdi></span>
+                                        {% endif %}
                                         {% if bom_form.instance.pk and bom_form.instance.part %}
                                             <button type="button" class="btn btn-sm btn-outline-warning edit-part-btn" title="ویرایش قطعه">
                                                 <i class="bi bi-pencil"></i>
@@ -168,13 +171,10 @@
     </form>
 </div>
 
-{% include 'components/_modal.html' with id="partModal" title="ایجاد قطعه جدید" size="lg" closable=true %}
-</div>
+<!-- مودال مشترک ایجاد / ویرایش قطعه -->
+{% include 'partials/part_modal.html' %}
+{% endblock %}
 
 {% block extra_js %}
-    <script>
-        // Pre-populate color_material_map textarea as JSON for editing
-        // (kept inline because it depends on Django form rendering)
-    </script>
-    <script src="{% static 'selvi/js/bom-editor.js' %}"></script>
+    <script src="{% static 'selvi/js/bom-editor.js' %}?v=27"></script>
 {% endblock %}

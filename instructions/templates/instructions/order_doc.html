@@ -26,7 +26,7 @@
 {% for block in blocks %}
   <div class="item-block">
     <div class="item-head">
-      <h3>آیتم {{ block.item.id }} — {{ block.product.name }}</h3>
+      <h3>آیتم {{ block.item.id }} — {% if block.product.category.name %}{{ block.product.category.name }} {% endif %}<bdi>{{ block.product.name }}</bdi></h3>
       <div class="meta">
         <span>تعداد: <b>{{ block.item.quantity }}</b></span>
         {% if block.item.size_display %}<span>سایز: <b class="ltr">{{ block.item.size_display }}</b></span>{% endif %}

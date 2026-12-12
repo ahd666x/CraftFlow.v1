@@ -11,17 +11,21 @@
   </div>
   {% if lines or ins.images.all %}
   <div class="ins-body">
-    {% for line in lines %}
-      <div class="line"><span class="mark">{% if ins.kind == 'checklist' %}☐{% else %}•{% endif %}</span><span>{{ line }}</span></div>
-    {% endfor %}
-    {% if ins.images.all %}
-      <div class="imgs">
-        {% for img in ins.images.all %}
-          <figure><img src="{{ img.image.url }}" alt="{{ img.caption|default:ins.title }}" loading="lazy">
-            {% if img.caption %}<figcaption>{{ img.caption }}</figcaption>{% endif %}</figure>
+    <div class="ins-cols">
+      <div class="ins-lines">
+        {% for line in lines %}
+          <div class="line"><span class="mark">{% if ins.kind == 'checklist' %}☐{% else %}•{% endif %}</span><span>{{ line }}</span></div>
         {% endfor %}
       </div>
-    {% endif %}
+      {% if ins.images.all %}
+        <div class="ins-imgs">
+          {% for img in ins.images.all %}
+            <figure><img src="{{ img.image.url }}" alt="{{ img.caption|default:ins.title }}" loading="lazy">
+              {% if img.caption %}<figcaption>{{ img.caption }}</figcaption>{% endif %}</figure>
+          {% endfor %}
+        </div>
+      {% endif %}
+    </div>
   </div>
   {% endif %}
 </article>

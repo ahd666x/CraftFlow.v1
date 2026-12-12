@@ -59,8 +59,7 @@
           {% if g.stations %}
           <details class="prod" {% if g.open %}open{% endif %}>
             <summary>
-              <span class="name"><bdi>{{ p.name }}</bdi></span>
-              <span class="hint">{{ p.category.name|default:'بدون دسته' }}</span>
+              <span class="name"><bdi>{% if p.category.name %}{{ p.category.name }} {% endif %}{{ p.name }}</bdi></span>
               <span class="grow"></span>
               <span class="badge">{{ p.active_count }} فعال از {{ p.total }}</span>
               {% if p.warning_count %}<span class="badge warn">{{ p.warning_count }} هشدار</span>{% endif %}
@@ -78,8 +77,7 @@
           </details>
           {% else %}
           <div class="prod flat">
-            <span class="name"><bdi>{{ p.name }}</bdi></span>
-            <span class="hint">{{ p.category.name|default:'بدون دسته' }}</span>
+            <span class="name"><bdi>{% if p.category.name %}{{ p.category.name }} {% endif %}{{ p.name }}</bdi></span>
             <span class="grow"></span>
             <span class="badge">{{ p.active_count }} فعال از {{ p.total }}</span>
             <a class="btn sm primary" href="{% url 'instructions:product_editor' p.pk %}">ویرایش</a>
@@ -97,8 +95,7 @@
     <div class="prod-list">
       {% for g in groups_empty %}
         <div class="prod flat">
-          <span class="name"><bdi>{{ g.product.name }}</bdi></span>
-          <span class="hint">{{ g.product.category.name|default:'بدون دسته' }}</span>
+          <span class="name"><bdi>{% if g.product.category.name %}{{ g.product.category.name }} {% endif %}{{ g.product.name }}</bdi></span>
           <span class="grow"></span>
           <a class="btn sm primary" href="{% url 'instructions:product_editor' g.product.pk %}">شروع نوشتن</a>
         </div>

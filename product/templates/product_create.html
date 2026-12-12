@@ -259,7 +259,7 @@
             <div class="card-body p-0">
                 {{ formset.management_form }}
                 <div class="table-responsive">
-                    <table class="table table-bordered bom-table mb-0" id="bom-table" data-url-create-part="{% url 'ajax_create_part' %}">
+                    <table class="table table-bordered bom-table mb-0" id="bom-table" data-url-create-part="{% url 'ajax_create_part' %}" data-product-code="{{ product.code|default:'' }}">
                         <thead class="table-light">
                             <tr>
                                 <th>قطعه</th>
@@ -281,6 +281,9 @@
                                             قطعه‌ای انتخاب نشده
                                         {% endif %}
                                     </span>
+                                    {% if form.instance.pk and form.instance.part.f3 %}
+                                        <span class="part-barcode text-muted small"><bdi class="ltr">{{ form.instance.part.f3 }}</bdi></span>
+                                    {% endif %}
                                     {% if form.instance.pk and form.instance.part %}
                                         <button type="button" class="btn btn-sm btn-outline-warning edit-part-btn" title="ویرایش قطعه">
                                             <i class="bi bi-pencil"></i>
@@ -332,96 +335,12 @@
     </form>
 </div>
 
-<!-- ================================================================ -->
 <!-- مودال مشترک ایجاد / ویرایش قطعه -->
-<!-- ================================================================ -->
-<div class="modal fade" id="partModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-            <div class="modal-header bg-warning">
-                <h5 class="modal-title" id="partModalTitle">ایجاد قطعه جدید</h5>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body">
-                <form id="part-form">
-                    {% csrf_token %}
-                    <input type="hidden" name="grain" id="part-grain">
-                    <input type="hidden" name="pname" id="part-pname">
-                    <div class="row">
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">نام قطعه</label>
-                            <input type="text" name="name" class="form-control" required id="part-name">
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">متریال</label>
-                            <select name="material" class="form-select" id="part-material">
-                                {% for mat in materials %}
-                                    <option value="{{ mat.id }}">{{ mat.name }}</option>
-                                {% endfor %}
-                            </select>
-                        </div>
-                    </div>
-                    <div class="row">
-                        <div class="col-md-4 mb-3">
-                            <label class="form-label">طول (X)</label>
-                            <input type="number" name="length" class="form-control" step="0.1" id="part-length">
-                        </div>
-                        <div class="col-md-4 mb-3">
-                            <label class="form-label">عرض (Y)</label>
-                            <input type="number" name="width" class="form-control" step="0.1" id="part-width">
-                        </div>
-                        <div class="col-md-4 mb-3">
-                            <label class="form-label">چرخش</label>
-                            <input type="checkbox" name="turn" class="form-check-input" id="part-turn">
-                        </div>
-                    </div>
-                    <div class="row">
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">F26</label>
-                            <input type="text" name="f26" class="form-control" id="part-f26">
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">F18</label>
-                            <input type="text" name="f18" class="form-control" id="part-f18">
-                        </div>
-                    </div>
-                    <div class="row">
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">F4</label>
-                            <input type="text" name="f4" class="form-control" id="part-f4">
-                        </div>
-                        <div class="col-md-6 mb-3">
-                            <label class="form-label">F5</label>
-                            <input type="text" name="f5" class="form-control" id="part-f5">
-                        </div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">F3 (بارکد)</label>
-                        <input type="text" name="f3" class="form-control" id="part-f3">
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">مسیر تولید</label>
-                        <input type="text" name="routing_code" class="form-control" id="part-routing">
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">قطعه پایه</label>
-                        <select name="base_part" class="form-select" id="part-base">
-                            <option value="">---------</option>
-                            {% for p in all_parts %}
-                                <option value="{{ p.id }}">{{ p }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <button type="submit" class="btn btn-primary" id="part-submit-btn">ایجاد قطعه</button>
-                </form>
-            </div>
-        </div>
-    </div>
-</div>
+{% include 'partials/part_modal.html' %}
 {% endblock %}
 
 {% block extra_js %}
-    <script src="{% static 'selvi/js/bom-editor.js' %}"></script>
+    <script src="{% static 'selvi/js/bom-editor.js' %}?v=27"></script>
     <script>
     // ================================================================
     // مدیریت مواد اولیه نقاشی برای بخش‌های رنگی

@@ -20,6 +20,8 @@
         lastAutoBarcode: null,
 
         // بارکد با الگوی «کد محصول.XxY» مثل k.33.1920x470
+        // کد محصول: فیلد #id_code صفحه؛ اگر صفحه فیلد کد ندارد (مثل ویرایش فرمول ساخت)
+        // از data-product-code روی #bom-table می‌خواند.
         buildBarcode: function (x, y) {
             var fmt = function (v) {
                 var n = parseFloat(v);
@@ -28,7 +30,7 @@
             };
             var xs = fmt(x), ys = fmt(y);
             if (!xs || !ys) return '';
-            var code = ($('#id_code').length ? ($('#id_code').val() || '') : '').trim();
+            var code = ($('#id_code').length ? ($('#id_code').val() || '') : ($('#bom-table').data('product-code') || '')).trim();
             return code ? code + '.' + xs + 'x' + ys : xs + 'x' + ys;
         },
 
@@ -80,7 +82,7 @@
             // ---------- باز کردن مودال برای ویرایش ----------
             $(document).off('click', '.edit-part-btn').on('click', '.edit-part-btn', function () {
                 self.currentRow = $(this).closest('.bom-row');
-                var partId = self.currentRow.data('part-id');
+                var partId = self.currentRow.attr('data-part-id');
                 if (!partId) return;
 
                 var url = self.getPartUrl(partId);
@@ -211,7 +213,15 @@
                     if (response.success) {
                         self.currentRow.find('input[name$="-part"]').val(response.id);
                         self.currentRow.find('.part-name').text(response.name);
-                        self.currentRow.data('part-id', response.id);
+                        self.currentRow.attr('data-part-id', response.id);
+                        // نمایش بارکد زیر نام قطعه در ردیف
+                        var $cell = self.currentRow.find('.part-cell');
+                        var $bc = $cell.find('.part-barcode');
+                        if (!$bc.length) {
+                            $bc = $('<span class="part-barcode text-muted small"></span>');
+                            $cell.append($bc);
+                        }
+                        $bc.text(response.f3 || '').toggle(!!response.f3);
                         self.currentRow.find('.add-part-btn').remove();
                         if (!self.currentRow.find('.edit-part-btn').length) {
                             var editBtn = '<button type="button" class="btn btn-sm btn-outline-warning edit-part-btn" title="ویرایش قطعه"><i class="bi bi-pencil"></i></button>';
@@ -361,7 +371,8 @@
             newRow.find('input[name$="-part"]').val('');
             newRow.find('input[name$="-id"]').val('');
             newRow.find('.part-name').text('قطعه‌ای انتخاب نشده');
-            newRow.data('part-id', '');
+            newRow.attr('data-part-id', '');
+            newRow.find('.part-barcode').remove();
             newRow.find('.edit-part-btn, .add-part-btn').remove();
             var addBtn = '<button type="button" class="btn btn-sm btn-outline-success add-part-btn" title="ایجاد قطعه جدید"><i class="bi bi-plus"></i></button>';
             newRow.find('.part-cell').append(addBtn);

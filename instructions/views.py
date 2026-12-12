@@ -51,7 +51,8 @@ def product_doc(request, pk):
 def product_doc_docx(request, pk):
     product = get_object_or_404(Product.objects.select_related('category'), pk=pk)
     buffer = export.render_product_docx(docs.build_product_doc(product), docs.parse_hidden_kinds(request))
-    name = f"مستندات_{docs.safe_filename(product.name)}.docx"
+    category = getattr(getattr(product, 'category', None), 'name', '') or ''
+    name = f"مستندات_{docs.safe_filename(f'{category} {product.name}')}.docx"
     return FileResponse(buffer, as_attachment=True, filename=name, content_type=DOCX_MIME)
 
 
