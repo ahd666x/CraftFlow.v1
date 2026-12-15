@@ -207,6 +207,7 @@ path('orders/<int:order_id>/combined-print/', views.order_combined_print, name='
     # نمای سه‌بعدی محصول
     path('product/<pslug:slug>/model3d.json', views.product_model3d_json, name='product_model3d_json'),
     path('product/<int:product_id>/model3d/toggle/', views.product_model3d_toggle, name='product_model3d_toggle'),
+    path('product/<int:product_id>/model3d/family/', views.product_model3d_family_set, name='product_model3d_family_set'),
 
 ]
 

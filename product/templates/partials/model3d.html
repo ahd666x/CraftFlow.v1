@@ -1,14 +1,17 @@
-{% comment %}نمای سه‌بعدی + ترسیم پارامتریک ۲بعدی بر پایهٔ فرمول ساخت — ورودی: product{% endcomment %}
+{% comment %}نمای سه‌بعدی + ترسیم پارامتریک ۲بعدی — حالت فرمول ساخت یا رسپی؛ ورودی: product{% endcomment %}
 {% load static %}
-{% if product.model3d_enabled and product.bom.all %}
+{% if product.model3d_enabled %}
+{% if product.model3d_family or product.bom.all %}
 <div class="m3d" data-url="{% url 'product_model3d_json' product.slug %}">
   <div class="m3d-head">
     <span class="m3d-title">نمای سه‌بعدی</span>
+    <span class="m3d-price" hidden></span>
     <div class="m3d-chips">
       <button type="button" class="m3d-chip" data-m3d="dims" aria-pressed="true">اندازه‌ها</button>
       <button type="button" class="m3d-chip" data-m3d="reset" hidden>ریست</button>
     </div>
   </div>
+  <div class="m3d-controls" hidden></div>
   <div class="m3d-stage">
     <div class="m3d-2d"></div>
     <div class="m3d-3d" hidden></div>
@@ -31,12 +34,23 @@
   .m3d-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; font-size: 12px; color: #6b5d45; }
   .m3d-legend span { display: inline-flex; align-items: center; gap: 6px; }
   .m3d-legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; background: #cfa871; }
+  .m3d-price { font-weight: 700; font-size: 14px; color: #8a6d3b; margin-inline-start: auto; }
+  .m3d-controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px 18px; margin-top: 12px; padding: 12px; background: #fff; border: 1px solid #e5e0d6; border-radius: 10px; }
+  .m3d-controls[hidden] { display: none; }
+  .m3d-ctl { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #3d3325; }
+  .m3d-ctl-name { min-width: 76px; font-weight: 600; }
+  .m3d-ctl input[type="range"] { flex: 1; accent-color: #8a6d3b; }
+  .m3d-ctl-val { min-width: 58px; text-align: left; color: #6b5d45; }
+  .m3d-ctl-bool { justify-content: flex-start; }
+  .m3d-ctl-seg { display: inline-flex; border: 1px solid #cfc8b8; border-radius: 999px; overflow: hidden; }
+  .m3d-ctl-opt { border: 0; background: #fff; color: #3d3325; padding: 5px 14px; font-size: 13px; cursor: pointer; }
+  .m3d-ctl-opt.on { background: #3d3325; color: #fff; }
   .m3d-empty { display: flex; align-items: center; justify-content: center; height: 100%; color: #9a8f78; font-size: 14px; }
   @media (max-width: 640px) { .m3d-stage { height: 300px; } }
   /* چاپ همیشه ترسیم ۲بعدی را نشان می‌دهد؛ canvas سه‌بعدی روی کاغذ خالی می‌ماند */
   @media print {
     .m3d { border-color: #cfd5dc; background: #fff; }
-    .m3d-chips, .m3d-legend { display: none !important; }
+    .m3d-chips, .m3d-legend, .m3d-controls, .m3d-price { display: none !important; }
     .m3d-3d { display: none !important; }
     .m3d-2d, .m3d-2d[hidden] { display: block !important; }
   }
@@ -44,5 +58,6 @@
 <script type="importmap">
 { "imports": { "three": "/static/model3d/three.module.min.js", "three/addons/": "/static/model3d/addons/" } }
 </script>
-<script type="module" src="{% static 'model3d/model3d.js' %}?v=31"></script>
+<script type="module" src="{% static 'model3d/model3d.js' %}?v=34"></script>
+{% endif %}
 {% endif %}

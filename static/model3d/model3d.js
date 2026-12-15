@@ -1,14 +1,19 @@
 /* model3d.js — نمای سه‌بعدی پارامتریک سلوی (الگوی unfnshed: ۲بعدی همیشه + ۳بعدی تنبل‌وار)
-   داده از endpoint فرمول ساخت می‌آید؛ هندسه از پارامترها ساخته می‌شود، نه فایل مدل. */
+   دو حالت: «فرمول ساخت» (r31 — چینش عمومی از روی نقش‌ها) و «رسپی» (r32 — مکان هر
+   قطعه از سرور می‌آید و اسلایدرها با fetch زنده صحنه را بازمی‌سازند). */
 
 const FA = '۰۱۲۳۴۵۶۷۸۹';
 const toFa = (n) => String(n).replace(/\d/g, (d) => FA[+d]);
 const cm = (mm) => Math.round(mm / 10);
+const fmt = (n) => toFa(Math.round(n).toLocaleString('en-US')).replace(/,/g, '٬');
 
 const ROLE_FA = { shelf: 'طبقه', panel_v: 'پنل عمودی', back: 'پشت', post: 'پایه' };
+const KIND_FA = {
+  side: 'کنار', stretcher: 'پاخور', backboard: 'تختهٔ پشتی', shelf: 'طبقه',
+  box_top: 'سطح باکس', box_bottom: 'کف باکس', box_side: 'دیوارهٔ باکس',
+};
 
-/* ── چینش قطعات (mm) — مشترک ۲بعدی و ۳بعدی ─────────────────────────
-   مختصات: X پهنای جلو، Y ارتفاع، Z عمق؛ مبنا پایین-وسط */
+/* ── چینش قطعات حالت فرمول ساخت (mm) — مختصات: X پهنای جلو، Y ارتفاع، Z عمق ── */
 function assemble(data) {
   const B = data.bounds;
   const W = B.w, H = B.h, D = B.d;
@@ -78,6 +83,23 @@ function assemble(data) {
   return { W, H, D, boxes };
 }
 
+/* ── حالت رسپی: قطعات با مکان صریح از سرور می‌آیند ─────────────────── */
+function modelFromRecipe(data) {
+  const boxes = (data.parts || []).map((p) => ({
+    x: p.pos[0], y: p.pos[1], z: p.pos[2],
+    dx: p.size[0], dy: p.size[1], dz: p.size[2],
+    rot: p.rot || [0, 0, 0],
+    role: p.kind, name: p.name,
+  }));
+  return { W: data.bounds.w, H: data.bounds.h, D: data.bounds.d, boxes };
+}
+
+/* مختصات رسپی y-به-بالا است؛ SVG به پایین — برای ترسیم ۲بعدی وارونه می‌شود */
+function flipFor2D(model) {
+  const boxes = model.boxes.map((b) => ({ ...b, y: model.H - b.y }));
+  return { W: model.W, H: model.H, D: model.D, boxes };
+}
+
 /* ── ترسیم ۲بعدی SVG (نمای روبه‌رو + اندازه‌گذاری) ───────────────── */
 function draw2D(root, data, model) {
   const host = root.querySelector('.m3d-2d');
@@ -98,11 +120,15 @@ function draw2D(root, data, model) {
   // پشت‌صفحه
   svg.appendChild(el('rect', { x: 0, y: 0, width: W, height: H, fill: '#efe8da', stroke: '#d8cfbc', 'stroke-dasharray': '14 10', rx: 6 }));
 
-  const FILL = { shelf: '#d9b98c', panel_v: '#c9a36e', back: '#e4d4b8', post: '#b98d55' };
+  const FILL = {
+    shelf: '#d9b98c', panel_v: '#c9a36e', back: '#e4d4b8', post: '#b98d55',
+    side: '#c9a36e', stretcher: '#b98d55', backboard: '#e4d4b8',
+    box_top: '#d9b98c', box_bottom: '#d9b98c', box_side: '#c9a36e',
+  };
   for (const b of boxes) {
-    // نمای روبه‌رو: فقط پنل‌های عمودی، طبقه‌ها و پایه‌ها دیده می‌شوند
-    const x = b.x - b.dx / 2, y = b.y - b.dy / 2;
+    // نمای روبه‌رو؛ «پشت» حالت فرمول ساخت پنهان می‌شود
     if (b.role === 'back') continue;
+    const x = b.x - b.dx / 2, y = b.y - b.dy / 2;
     svg.appendChild(el('rect', {
       x, y, width: b.dx, height: b.dy,
       fill: FILL[b.role] || '#d9b98c', stroke: '#a98a5e', 'stroke-width': 1.5, rx: 4,
@@ -152,6 +178,35 @@ function drawLegend(root, data) {
   leg.hidden = false;
 }
 
+function drawLegendRecipe(root, data) {
+  const leg = root.querySelector('.m3d-legend');
+  const items = data.legend || [];
+  if (!items.length) { leg.hidden = true; return; }
+  leg.innerHTML = items
+    .map((it) => `<span><i></i>${KIND_FA[it.kind] || it.label || it.kind} ×${toFa(it.count)}</span>`)
+    .join('');
+  leg.hidden = false;
+}
+
+function updatePrice(root, data) {
+  const elp = root.querySelector('.m3d-price');
+  if (!elp) return;
+  const bits = [];
+  if (data.price != null) bits.push(`قیمت: ${fmt(data.price)} تومان`);
+  if (data.area_m2 != null) bits.push(`متراژ: ${toFa(data.area_m2)} مترمربع`);
+  elp.textContent = bits.join(' · ');
+  elp.hidden = !bits.length;
+}
+
+/* ── هم‌گام‌سازی وضعیت chip اندازه‌ها بین ۲بعدی و ۳بعدی ─────────────── */
+function syncDimsChip(root) {
+  const chip = root.querySelector('[data-m3d="dims"]');
+  const on = !chip || chip.getAttribute('aria-pressed') !== 'false';
+  const g2 = root.querySelector('.m3d-2d .m3d-dims');
+  if (g2) g2.style.display = on ? '' : 'none';
+  if (root._m3d3d) root._m3d3d.setDims(on);
+}
+
 /* ── صحنهٔ سه‌بعدی (تنبل‌وار، فقط با WebGL) ─────────────────────── */
 async function start3D(root, data, model) {
   const THREE = await import('three');
@@ -168,9 +223,15 @@ async function start3D(root, data, model) {
   host.appendChild(renderer.domElement);
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(30, 1, 1, u(Math.max(W, H, D)) * 20);
-  const dist = u(Math.max(W, H, D)) * 1.55;
-  const CAM0 = { pos: new THREE.Vector3(dist * 0.9, u(H) * 0.72 + dist * 0.42, dist * 0.95), tgt: new THREE.Vector3(0, u(H) / 2, 0) };
+  const camera = new THREE.PerspectiveCamera(30, 1, 1, 8000);
+  const cam0 = (w, h, d) => {
+    const dist = u(Math.max(w, h, d)) * 1.55;
+    return {
+      pos: new THREE.Vector3(dist * 0.9, u(h) * 0.72 + dist * 0.42, dist * 0.95),
+      tgt: new THREE.Vector3(0, u(h) / 2, 0),
+    };
+  };
+  let CAM0 = cam0(W, H, D);
   camera.position.copy(CAM0.pos);
 
   scene.add(new THREE.HemisphereLight(0xfff6e8, 0xb09a7a, 0.9));
@@ -178,9 +239,6 @@ async function start3D(root, data, model) {
   sun.position.set(u(D) * 2.2, u(H) * 2.6, u(D) * 2.4);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
-  const sc = sun.shadow.camera;
-  sc.left = -u(Math.max(W, D)) * 1.6; sc.right = u(Math.max(W, D)) * 1.6;
-  sc.top = u(H) * 1.8; sc.bottom = -u(H) * 0.4;
   scene.add(sun);
 
   // بافت چوب؛ اگر لود نشد رنگ ساده
@@ -204,68 +262,108 @@ async function start3D(root, data, model) {
     return mats[role];
   };
 
-  const group = new THREE.Group();
-  group.position.set(-u(W) / 2, 0, -u(D) / 2); // مبنا گوشهٔ پایین در مختصات مرکزی
-  for (const b of boxes) {
-    const geo = new THREE.BoxGeometry(u(b.dx), u(b.dy), u(b.dz));
-    const mesh = new THREE.Mesh(geo, materialFor(b.role));
-    mesh.position.set(u(b.x), u(b.y), u(b.z));
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    group.add(mesh);
-  }
+  const group = new THREE.Group();      // مبنا گوشهٔ پایین در مختصات مرکزی
+  const partsG = new THREE.Group();     // مش قطعه‌ها — با هر به‌روزرسانی عوض می‌شود
+  const dimsG = new THREE.Group();      // خطوط اندازهٔ داخل صحنه
+  group.add(partsG);
+  group.add(dimsG);
   scene.add(group);
 
+  let controls = null; // بعداً OrbitControls؛ applyModel ممکن است قبل از آن صدا شود
+
   const ground = new THREE.Mesh(
-    new THREE.PlaneGeometry(u(W) * 6, u(D) * 6),
+    new THREE.PlaneGeometry(1, 1),
     new THREE.ShadowMaterial({ opacity: 0.16 })
   );
   ground.rotation.x = -Math.PI / 2;
   ground.receiveShadow = true;
   scene.add(ground);
 
-  // خطوط اندازه داخل صحنه (toggle با chip)
-  const dims = new THREE.Group();
-  const dimMat = new THREE.LineBasicMaterial({ color: 0x6b5d45 });
-  const seg = (pts) => {
-    const g = new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(...p)));
-    dims.add(new THREE.Line(g, dimMat));
+  const fillParts = (m) => {
+    for (const mesh of [...partsG.children]) {
+      mesh.geometry.dispose();
+      partsG.remove(mesh);
+    }
+    for (const b of m.boxes) {
+      const geo = new THREE.BoxGeometry(u(b.dx), u(b.dy), u(b.dz));
+      const mesh = new THREE.Mesh(geo, materialFor(b.role));
+      mesh.position.set(u(b.x), u(b.y), u(b.z));
+      if (b.rot && (b.rot[0] || b.rot[1] || b.rot[2])) mesh.rotation.set(...b.rot);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      partsG.add(mesh);
+    }
   };
-  const off = u(Math.max(W, H, D)) * 0.09;
-  seg([[0, -off, u(D)], [u(W), -off, u(D)]]);
-  seg([[0, -off * 0.7, u(D)], [0, -off * 1.3, u(D)]]);
-  seg([[u(W), -off * 0.7, u(D)], [u(W), -off * 1.3, u(D)]]);
-  seg([[u(W) + off, 0, u(D)], [u(W) + off, u(H), u(D)]]);
-  seg([[u(W) + off * 0.7, 0, u(D)], [u(W) + off * 1.3, 0, u(D)]]);
-  seg([[u(W) + off * 0.7, u(H), u(D)], [u(W) + off * 1.3, u(H), u(D)]]);
 
-  const label = (text, x, y, z, wWorld) => {
-    const cv = document.createElement('canvas');
-    cv.width = 512; cv.height = 128;
-    const ctx = cv.getContext('2d');
-    ctx.fillStyle = 'rgba(255,255,255,0.94)';
-    ctx.beginPath();
-    ctx.roundRect(6, 24, 500, 80, 40);
-    ctx.fill();
-    ctx.fillStyle = '#4a3f2c';
-    ctx.font = '600 52px Vazirmatn, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(text, 256, 66);
-    const t = new THREE.CanvasTexture(cv);
-    t.colorSpace = THREE.SRGBColorSpace;
-    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false }));
-    const s = wWorld * 0.22;
-    sp.scale.set(s, s * 0.25, 1);
-    sp.position.set(x, y, z);
-    dims.add(sp);
+  const fillDims = (w, h, d) => {
+    for (const o of [...dimsG.children]) {
+      dimsG.remove(o);
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) {
+        if (o.material.map) o.material.map.dispose();
+        o.material.dispose();
+      }
+    }
+    const dimMat = new THREE.LineBasicMaterial({ color: 0x6b5d45 });
+    const seg = (pts) => {
+      const g = new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(...p)));
+      dimsG.add(new THREE.Line(g, dimMat));
+    };
+    const off = u(Math.max(w, h, d)) * 0.09;
+    seg([[0, -off, u(d)], [u(w), -off, u(d)]]);
+    seg([[0, -off * 0.7, u(d)], [0, -off * 1.3, u(d)]]);
+    seg([[u(w), -off * 0.7, u(d)], [u(w), -off * 1.3, u(d)]]);
+    seg([[u(w) + off, 0, u(d)], [u(w) + off, u(h), u(d)]]);
+    seg([[u(w) + off * 0.7, 0, u(d)], [u(w) + off * 1.3, 0, u(d)]]);
+    seg([[u(w) + off * 0.7, u(h), u(d)], [u(w) + off * 1.3, u(h), u(d)]]);
+
+    const label = (text, x, y, z, wWorld) => {
+      const cv = document.createElement('canvas');
+      cv.width = 512; cv.height = 128;
+      const ctx = cv.getContext('2d');
+      ctx.fillStyle = 'rgba(255,255,255,0.94)';
+      ctx.beginPath();
+      ctx.roundRect(6, 24, 500, 80, 40);
+      ctx.fill();
+      ctx.fillStyle = '#4a3f2c';
+      ctx.font = '600 52px Vazirmatn, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 256, 66);
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false }));
+      const s = wWorld * 0.22;
+      sp.scale.set(s, s * 0.25, 1);
+      sp.position.set(x, y, z);
+      dimsG.add(sp);
+    };
+    label(`عرض ${toFa(cm(w))} cm`, u(w) / 2, -off * 2.1, u(d), u(w));
+    label(`ارتفاع ${toFa(cm(h))} cm`, u(w) + off * 2.6, u(h) / 2, u(d), u(w));
+    label(`عمق ${toFa(cm(d))} cm`, 0, -off * 2.1, 0, u(w));
+
+    const chip = root.querySelector('[data-m3d="dims"]');
+    dimsG.visible = !chip || chip.getAttribute('aria-pressed') !== 'false';
   };
-  label(`عرض ${toFa(cm(W))} cm`, u(W) / 2, -off * 2.1, u(D), u(W));
-  label(`ارتفاع ${toFa(cm(H))} cm`, u(W) + off * 2.6, u(H) / 2, u(D), u(W));
-  label(`عمق ${toFa(cm(D))} cm`, 0, -off * 2.1, 0, u(W));
-  group.add(dims); // مختصات محلی مثل بقیهٔ قطعات
 
-  const controls = new OrbitControls(camera, renderer.domElement);
+  const applyModel = (m) => {
+    const w = m.W, h = m.H, d = m.D;
+    group.position.set(-u(w) / 2, 0, -u(d) / 2);
+    fillParts(m);
+    fillDims(w, h, d);
+    ground.scale.set(u(w) * 6, u(d) * 6, 1);
+    const sc = sun.shadow.camera;
+    sc.left = -u(Math.max(w, d)) * 1.6; sc.right = u(Math.max(w, d)) * 1.6;
+    sc.top = u(h) * 1.8; sc.bottom = -u(h) * 0.4;
+    sc.updateProjectionMatrix();
+    sun.position.set(u(d) * 2.2, u(h) * 2.6, u(d) * 2.4);
+    CAM0 = cam0(w, h, d);
+    if (controls) controls.target.y = u(h) / 2;
+    needsRender = true;
+  };
+  applyModel(model);
+
+  controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(CAM0.tgt);
   controls.enableZoom = false;
   controls.enablePan = false;
@@ -304,7 +402,7 @@ async function start3D(root, data, model) {
   if (chipDims) chipDims.addEventListener('click', () => {
     const on = chipDims.getAttribute('aria-pressed') !== 'true';
     chipDims.setAttribute('aria-pressed', String(on));
-    dims.visible = on;
+    dimsG.visible = on;
     const g2 = root.querySelector('.m3d-2d .m3d-dims');
     if (g2) g2.style.display = on ? '' : 'none';
     needsRender = true;
@@ -327,7 +425,146 @@ async function start3D(root, data, model) {
 
   const hint = root.querySelector('.m3d-hint');
   if (hint) hint.hidden = false;
-  return { THREE };
+  return { update: applyModel, setDims: (on) => { dimsG.visible = on; needsRender = true; } };
+}
+
+/* ── حالت رسپی: کنترل‌ها + به‌روزرسانی زنده ─────────────────────────── */
+function fmtVal(d, v) {
+  return d.unit === 'cm' ? `${toFa(Math.round(v / 10))} cm` : toFa(v);
+}
+
+function buildControls(root, data) {
+  const host = root.querySelector('.m3d-controls');
+  if (!host) return;
+  host.hidden = false;
+  host.innerHTML = '';
+  root._m3dVals = Object.assign({}, data.params);
+  for (const d of data.param_defs || []) {
+    const row = document.createElement('div');
+    row.className = 'm3d-ctl';
+    const name = document.createElement('span');
+    name.className = 'm3d-ctl-name';
+    name.textContent = d.label;
+    row.appendChild(name);
+
+    if (d.min === 0 && d.max === 1 && d.step === 1) {
+      // پارامتر دوحالته — دو دکمه
+      row.classList.add('m3d-ctl-bool');
+      const seg = document.createElement('div');
+      seg.className = 'm3d-ctl-seg';
+      const opts = d.key === 'box' ? ['بدون باکس', 'با باکس'] : ['خاموش', 'روشن'];
+      opts.forEach((txt, i) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'm3d-ctl-opt' + (Number(root._m3dVals[d.key]) === i ? ' on' : '');
+        b.textContent = txt;
+        b.addEventListener('click', () => {
+          root._m3dVals[d.key] = i;
+          seg.querySelectorAll('.m3d-ctl-opt').forEach((x) => x.classList.remove('on'));
+          b.classList.add('on');
+          scheduleRefresh(root);
+        });
+        seg.appendChild(b);
+      });
+      row.appendChild(seg);
+    } else {
+      const val = document.createElement('span');
+      val.className = 'm3d-ctl-val';
+      val.textContent = fmtVal(d, root._m3dVals[d.key]);
+      const input = document.createElement('input');
+      input.type = 'range';
+      input.min = d.min; input.max = d.max; input.step = d.step;
+      input.value = root._m3dVals[d.key];
+      input.setAttribute('aria-label', d.label);
+      input.addEventListener('input', () => {
+        root._m3dVals[d.key] = Number(input.value);
+        val.textContent = fmtVal(d, input.value);
+        scheduleRefresh(root);
+      });
+      row.appendChild(input);
+      row.appendChild(val);
+    }
+    host.appendChild(row);
+  }
+}
+
+function syncControls(root, data) {
+  root._m3dVals = Object.assign({}, data.params);
+  const host = root.querySelector('.m3d-controls');
+  if (!host) return;
+  const defs = data.param_defs || [];
+  const rows = host.querySelectorAll('.m3d-ctl');
+  defs.forEach((d, i) => {
+    const row = rows[i];
+    if (!row) return;
+    if (row.classList.contains('m3d-ctl-bool')) {
+      row.querySelectorAll('.m3d-ctl-opt').forEach((b, j) => {
+        b.classList.toggle('on', Number(data.params[d.key]) === j);
+      });
+    } else {
+      const input = row.querySelector('input[type="range"]');
+      const val = row.querySelector('.m3d-ctl-val');
+      if (input) input.value = data.params[d.key];
+      if (val) val.textContent = fmtVal(d, data.params[d.key]);
+    }
+  });
+}
+
+let _m3dAbort = null;
+async function refresh(root) {
+  const qs = new URLSearchParams(root._m3dVals).toString();
+  try {
+    if (_m3dAbort) _m3dAbort.abort();
+    _m3dAbort = new AbortController();
+    const res = await fetch(`${root.dataset.url}?${qs}`, {
+      signal: _m3dAbort.signal,
+      headers: { 'X-Requested-With': 'XMLHttpRequest' },
+    });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data.ok || data.mode !== 'recipe') return;
+    const model = modelFromRecipe(data);
+    draw2D(root, data, flipFor2D(model));
+    drawLegendRecipe(root, data);
+    updatePrice(root, data);
+    syncControls(root, data);
+    syncDimsChip(root);
+    if (root._m3d3d) root._m3d3d.update(model);
+  } catch { /* لغو درخواست قبلی یا قطعی شبکه — بی‌صدا */ }
+}
+
+function scheduleRefresh(root) {
+  clearTimeout(root._m3dT);
+  root._m3dT = setTimeout(() => refresh(root), 120);
+}
+
+async function initRecipe(root, data) {
+  const model = modelFromRecipe(data);
+  draw2D(root, data, flipFor2D(model));
+  drawLegendRecipe(root, data);
+  updatePrice(root, data);
+  buildControls(root, data);
+
+  const stage = root.querySelector('.m3d-stage');
+  const start = () => {
+    try {
+      const c = document.createElement('canvas');
+      const ok = !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
+      if (!ok) return;
+    } catch { return; }
+    start3D(root, data, model).then((h) => {
+      root._m3d3d = h;
+      root.querySelector('.m3d-2d').setAttribute('hidden', '');
+      root.querySelector('.m3d-3d').removeAttribute('hidden');
+      const reset = root.querySelector('[data-m3d="reset"]');
+      if (reset) reset.hidden = false;
+    }).catch((e) => { console.warn('m3d: سه‌بعدی لود نشد — فالبک ۲بعدی', e); });
+  };
+  if (!('IntersectionObserver' in window)) return;
+  const io = new IntersectionObserver((es) => {
+    if (es[0].isIntersecting) { io.disconnect(); start(); }
+  }, { rootMargin: '350px 0px' });
+  io.observe(stage);
 }
 
 /* ── راه‌اندازی همهٔ ریشه‌ها ─────────────────────────────────────── */
@@ -343,6 +580,7 @@ async function init(root) {
     if (stage) stage.innerHTML = '<div class="m3d-empty">فرمول ساخت ثبت نشده است.</div>';
     return;
   }
+  if (data.mode === 'recipe') { initRecipe(root, data); return; }
   const model = assemble(data);
   draw2D(root, data, model);
   drawLegend(root, data);
@@ -357,7 +595,8 @@ async function init(root) {
       const ok = !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
       if (!ok) return;
     } catch { return; }
-    start3D(root, data, model).then(() => {
+    start3D(root, data, model).then((h) => {
+      root._m3d3d = h;
       root.querySelector('.m3d-2d').setAttribute('hidden', '');
       root.querySelector('.m3d-3d').removeAttribute('hidden');
       const reset = root.querySelector('[data-m3d="reset"]');

@@ -2789,3 +2789,65 @@ def build_model3d_payload(product):
         'parts': parts,
         'roles': dict(M3D_ROLE_CODES),
     }
+
+
+def build_recipe_payload(product, get_params):
+    """دادهٔ JSON حالت «رسپی»: هندسه از پارامترها ساخته می‌شود و مکان هر
+    قطعه از قبل معلوم است (خانوادهٔ ثبت‌شده در model3d_recipes).
+    پارامترها از رشتهٔ جست‌وجو با clamp به بازهٔ مجاز می‌آیند؛ قیمت با
+    همان موتور فروشگاه (storefront.pricing) حساب می‌شود."""
+
+    from .model3d_recipes import FAMILIES, KIND_FA, family_param_defs, resolve_request_params
+    from storefront.pricing import calculate_dimension_price
+
+    fam = FAMILIES.get(product.model3d_family)
+    if not fam:
+        return None
+    defs = family_param_defs(product.model3d_family, product.model3d_params)
+    params = resolve_request_params(defs, get_params)
+    res = fam['compute'](params)
+    W, H, D = res['bounds']['w'], res['bounds']['h'], res['bounds']['d']
+
+    price = None
+    if product.base_price:
+        price = calculate_dimension_price(
+            product.base_price,
+            product.length, product.width, product.height,
+            product.length_price_percent, product.width_price_percent,
+            product.height_price_percent,
+            product.length_editable, product.width_editable, product.height_editable,
+            length=max(1, round(W / 10)), width=max(1, round(D / 10)),
+            height=max(1, round(H / 10)),
+        )
+
+    legend = {}
+    for pt in res['parts']:
+        legend[pt['kind']] = legend.get(pt['kind'], 0) + pt['qty']
+
+    defs_out = []
+    for d in defs:
+        d2 = dict(d)
+        d2['value'] = res['applied'].get(d['key'], d['default'])
+        defs_out.append(d2)
+
+    return {
+        'ok': True,
+        'units': 'mm',
+        'mode': 'recipe',
+        'family': product.model3d_family,
+        'product': {
+            'name': product.name,
+            'code': product.code or '',
+            'default_size': product.default_size_display or '',
+        },
+        'bounds': res['bounds'],
+        'params': res['applied'],
+        'param_defs': defs_out,
+        'parts': res['parts'],
+        'legend': [
+            {'kind': k, 'label': KIND_FA.get(k, k), 'count': v}
+            for k, v in legend.items()
+        ],
+        'area_m2': round(res['area_mm2'] / 1e6, 2),
+        'price': price,
+    }

@@ -6,6 +6,7 @@ from django.utils import timezone
 from django.utils.functional import cached_property
 import jdatetime
 from .fields import PersianDateField
+from .model3d_recipes import FAMILY_CHOICES
 from storefront.managers import ActiveManager
 from io import BytesIO
 from django.core.files.base import ContentFile
@@ -497,6 +498,11 @@ class Product(models.Model):
     image = models.ImageField(upload_to='product_images/', blank=True, null=True, verbose_name="عکس محصول")
     is_active = models.BooleanField(default=True, verbose_name="فعال")
     model3d_enabled = models.BooleanField(default=False, verbose_name="نمایش سه‌بعدی")
+    model3d_family = models.CharField(
+        max_length=32, blank=True, default='', choices=FAMILY_CHOICES,
+        verbose_name="رسپی سه‌بعدی",
+    )
+    model3d_params = models.JSONField(default=dict, blank=True, verbose_name="پارامترهای رسپی")
 
     # ---- ابعاد سفارشی و قیمت‌گذاری فروشگاه ----
     # قیمت‌گذاری سه‌محوره جایگزینِ تک‌درصدیِ `price_increment_per_cm` می‌شود.

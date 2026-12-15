@@ -32,6 +32,7 @@ from django.db import transaction
 
 from instructions.utils import collect_item_instructions
 from .models import Order, Customer, OrderItem, Color, Product, ProductCategory
+from .model3d_recipes import FAMILY_CHOICES
 from .forms import CustomerInfoForm, OrderItemForm, ColorSelectionForm
 from django.urls import reverse
 from django.utils import timezone
@@ -3488,6 +3489,7 @@ def product_bom_edit(request, product_id):
         'bom_formset': bom_formset,
         'materials': Material.objects.all(),
         'all_parts': Part.objects.all(),
+        'model3d_families': FAMILY_CHOICES,
     }
     return render(request, 'product_bom_edit.html', context)
 
@@ -7056,13 +7058,18 @@ def painting_holidays_view(request):
 # ------------------------------------------------------------------
 
 def product_model3d_json(request, slug):
-    """دادهٔ JSON نمای سه‌بعدی؛ عمومی فقط برای محصول فعال و روشن‌شده."""
-    from .utils import build_model3d_payload
+    """دادهٔ JSON نمای سه‌بعدی؛ عمومی فقط برای محصول فعال و روشن‌شده.
+    اگر محصول رسپی داشته باشد، حالت پارامتریک برمی‌گردد وگرنه حالت فرمول ساخت."""
+    from .utils import build_model3d_payload, build_recipe_payload
 
     qs = Product.objects.all() if request.user.is_staff else Product.active_objects.all()
     product = get_object_or_404(qs.select_related('category'), slug=slug)
     if not product.model3d_enabled:
         raise Http404
+    if product.model3d_family:
+        payload = build_recipe_payload(product, request.GET)
+        if payload:
+            return JsonResponse(payload)
     payload = build_model3d_payload(product)
     if not payload:
         raise Http404
@@ -7081,4 +7088,21 @@ def product_model3d_toggle(request, product_id):
             messages.success(request, 'نمایش سه‌بعدی روشن شد.')
         else:
             messages.success(request, 'نمایش سه‌بعدی خاموش شد.')
+    return redirect('product_bom_edit', product_id=product_id)
+
+
+@login_required
+@admin_required
+def product_model3d_family_set(request, product_id):
+    """انتخاب خانوادهٔ رسپی سه‌بعدی از صفحهٔ فرمول ساخت؛ خالی = حالت فرمول ساخت."""
+    if request.method == 'POST':
+        from .model3d_recipes import FAMILIES
+        product = get_object_or_404(Product, pk=product_id)
+        fam = (request.POST.get('family') or '').strip()
+        product.model3d_family = fam if fam in FAMILIES else ''
+        product.save(update_fields=['model3d_family'])
+        if product.model3d_family:
+            messages.success(request, 'رسپی سه‌بعدی اعمال شد.')
+        else:
+            messages.success(request, 'رسپی سه‌بعدی برداشته شد.')
     return redirect('product_bom_edit', product_id=product_id)
