@@ -468,6 +468,20 @@ class Order(models.Model):
 
 
 
+# نقش قطعه در نمای سه‌بعدی (الگوی عمومی؛ هر محصول خودش روشن/خاموش می‌کند)
+M3D_ROLE_CHOICES = [
+    ('auto', 'خودکار'),
+    ('shelf', 'طبقه'),
+    ('panel_v', 'پنل عمودی'),
+    ('back', 'پشت'),
+    ('post', 'پایه'),
+    ('hide', 'بدون نمایش'),
+]
+
+# نگاشت نقش → برچسب فارسی (برای legend نمای سه‌بعدی)
+M3D_ROLE_CODES = {code: label for code, label in M3D_ROLE_CHOICES if code not in ('auto', 'hide')}
+
+
 class Product(models.Model):
     category = models.ForeignKey(ProductCategory,on_delete=models.PROTECT,related_name='products',verbose_name="دسته")
     name = models.CharField(max_length=200, verbose_name="نام محصول")
@@ -482,6 +496,7 @@ class Product(models.Model):
     price_increment_per_cm = models.DecimalField(max_digits=5,decimal_places=2,default=0,verbose_name="درصد قیمت هر سانتی‌متر",)
     image = models.ImageField(upload_to='product_images/', blank=True, null=True, verbose_name="عکس محصول")
     is_active = models.BooleanField(default=True, verbose_name="فعال")
+    model3d_enabled = models.BooleanField(default=False, verbose_name="نمایش سه‌بعدی")
 
     # ---- ابعاد سفارشی و قیمت‌گذاری فروشگاه ----
     # قیمت‌گذاری سه‌محوره جایگزینِ تک‌درصدیِ `price_increment_per_cm` می‌شود.
@@ -947,6 +962,15 @@ class ProductBOM(models.Model):
         blank=True,
         verbose_name="قانون تغییر اندازه",
     )
+
+    # نقش قطعه در نمای سه‌بعدی
+    model3d_role = models.CharField(
+        max_length=12,
+        choices=M3D_ROLE_CHOICES,
+        default='auto',
+        verbose_name="نقش سه‌بعدی",
+    )
+
     def __str__(self):
         return f"{self.product.name}: {self.quantity}x {self.part.name}"
 

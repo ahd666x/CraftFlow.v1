@@ -29,6 +29,13 @@ DUMMY_ARGS = {
     'product_id': 1, 'process_id': 1, 'stage_id': 1, 'process_material_id': 1,
     'part_id': 1, 'unit_id': 1, 'barcode': 'BAR', 'filename': 'f.cnc',
     'archive_type': 'cnc', 'plate': 'PLATE', 'date': '1400-01-01',
+    'slug': 'dummy-slug',
+}
+
+# — خواندنی‌های عمومی فروشگاه داخل product.urls (فقط نمایش، بدون داده حساس؛
+#   با اسلاگ دمویی طبیعی 404 می‌دهند)
+PUBLIC_READ_OK = {
+    'product_model3d_json',
 }
 
 # — گروه ۱ مجاز نیست (ثبت/ویرایش فقط superuser؛ پنل نماینده فقط نماینده)
@@ -126,6 +133,18 @@ class AccessMatrixTests(TestCase):
             self.client.logout()
 
     def _phases(self, name, url):
+        if name in PUBLIC_READ_OK:
+            # عمومیِ فقط‌خواندنی: نتیجه 200 (محصول فعال و روشن) یا 404 (اسلاگ دمویی)
+            for _user in (None, 'mx_plain', 'mx_admin', 'mx_g1', 'mx_rep'):
+                self.client.logout()
+                if _user:
+                    self.client.login(username=_user, password='testpass')
+                r = self.client.get(url)
+                self.assertIn(r.status_code, (200, 404),
+                              f'{name}: کاربر {_user or "ناشناس"} باید 200/404 بگیرد،Got {r.status_code}')
+            self.client.logout()
+            return
+
         # ناشناس → همیشه بلاک (لاگین‌ردایرکت یا گارد متد)
         r = self.client.get(url)
         self.assertIn(

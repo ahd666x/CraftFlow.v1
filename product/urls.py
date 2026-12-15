@@ -1,9 +1,12 @@
 # urls.py
-from django.urls import path
+from django.urls import path, register_converter
 from . import views
 from django.contrib import admin
 from django.urls import path, include
 from django.contrib.auth import views as auth_views
+from storefront.converters import UnicodeSlugConverter
+
+register_converter(UnicodeSlugConverter, 'pslug')
 from .views import painting_holidays_view  
 
 
@@ -200,6 +203,10 @@ path('orders/<int:order_id>/combined-print/', views.order_combined_print, name='
 
     path('delivery/', views.delivery_list, name='delivery_list'),
     path('delivery/confirm/<int:item_id>/', views.delivery_confirm, name='delivery_confirm'),
+
+    # نمای سه‌بعدی محصول
+    path('product/<pslug:slug>/model3d.json', views.product_model3d_json, name='product_model3d_json'),
+    path('product/<int:product_id>/model3d/toggle/', views.product_model3d_toggle, name='product_model3d_toggle'),
 
 ]
 

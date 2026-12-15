@@ -2693,3 +2693,99 @@ def auto_create_material_issues(tasks, requested_by=None, purpose='production'):
         'deferred_to_daily_queue': len(task_list),
         'total_raw': None,
     }
+
+
+# ------------------------------------------------------------------
+# نمای سه‌بعدی محصول (الگوی عمومی بر پایهٔ فرمول ساخت)
+# ------------------------------------------------------------------
+
+def build_model3d_payload(product):
+    """دادهٔ JSON نمای سه‌بعدی: قطعات فرمول ساخت در سایز پیش‌فرض.
+
+    نقش هر قطعه یا صریح است (model3d_role) یا با «خودکار» از نسبت ابعاد
+    و ابعاد تایپ‌شدهٔ محصول حدس زده می‌شود. خروجی فقط مخصوص نمایش است:
+    نام/نقش/ابعاد/تعداد — بدون قیمت و بارکد.
+    """
+    from .models import M3D_ROLE_CODES
+
+    rows = list(
+        product.bom.select_related('part', 'part__material').order_by('id')
+    )
+    if not rows:
+        return None
+
+    def mm(v):
+        return float(Decimal(str(v)).quantize(Decimal('0.1')))
+
+    # ابعاد کلی (mm): طولِ جلو = W، عمق = D، ارتفاع = H
+    W = float(product.length) * 10 if product.length else None
+    D = float(product.width) * 10 if product.width else None
+    H = float(product.height) * 10 if product.height else None
+
+    parts = []
+    for row in rows:
+        role = row.model3d_role
+        if role == 'hide':
+            continue
+        l, w = mm(row.part.length), mm(row.part.width)
+        thickness = getattr(row.part.material, 'thickness', None)
+        t = mm(thickness) if thickness else 16.0
+
+        if role == 'auto':
+            if W and H and D:
+                def near(a, b):
+                    # تلورانس نسبت به هر مقایسه؛ نه به بزرگ‌ترین بعد قطعه
+                    return abs(a - b) <= max(0.06 * max(a, b), 5.0)
+                if (near(l, H) and near(w, D)) or (near(l, D) and near(w, H)):
+                    role = 'panel_v'
+                elif (near(l, W) and near(w, H)) or (near(l, H) and near(w, W)):
+                    role = 'back'
+                elif (near(l, W) and near(w, D)) or (near(l, D) and near(w, W)):
+                    role = 'shelf'
+                else:
+                    role = 'shelf' if l >= w else 'panel_v'
+            else:
+                role = 'shelf' if l >= w else 'panel_v'
+        parts.append({
+            'name': row.part.name,
+            'role': role,
+            'l': l, 'w': w, 't': t,
+            'qty': int(row.quantity),
+            '_auto': row.model3d_role == 'auto',
+        })
+
+    # بدون ابعاد محصول: بزرگ‌ترین صفحهٔ عمودیِ خودکار = پشت
+    if not (W and H and D):
+        vert = [p for p in parts if p['_auto'] and p['role'] == 'panel_v' and p['w'] > p['l']]
+        if vert:
+            big = max(vert, key=lambda p: p['l'] * p['w'])
+            big['role'] = 'back'
+
+    # ابعاد کلی نامشخص ← از خود قطعات (پهن‌ترین/بلندترین/باریک‌ترین)
+    if not (W and H and D):
+        longs = [max(p['l'], p['w']) for p in parts] or [300.0]
+        # عمق از پنل/طبقه؛ میانه تا یک قطعهٔ پرت جواب را خراب نکند
+        depth_src = [min(p['l'], p['w']) for p in parts if p['role'] in ('panel_v', 'shelf')]
+        shorts = depth_src or [min(p['l'], p['w']) for p in parts] or [200.0]
+        srt = sorted(shorts)
+        mid = len(srt) // 2
+        med = srt[mid] if len(srt) % 2 else (srt[mid - 1] + srt[mid]) / 2
+        W = W or max(longs)
+        H = H or max(longs)
+        D = D or med
+    for p in parts:
+        p.pop('_auto', None)
+    W, H, D = max(W, 50.0), max(H, 50.0), max(D, 50.0)
+
+    return {
+        'ok': True,
+        'units': 'mm',
+        'product': {
+            'name': product.name,
+            'code': product.code or '',
+            'default_size': product.default_size_display or '',
+        },
+        'bounds': {'w': W, 'h': H, 'd': D},
+        'parts': parts,
+        'roles': dict(M3D_ROLE_CODES),
+    }

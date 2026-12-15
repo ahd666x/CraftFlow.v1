@@ -159,6 +159,7 @@ class ProductBOMInline(admin.TabularInline):
         'color_material_map',
         'size_affected',
         'size_adjustment_rule',
+        'model3d_role',
         'get_barcode',
         'get_material',
         'get_name',
@@ -223,6 +224,9 @@ class ProductAdmin(admin.ModelAdmin):
                 'base_price',
                 'price_increment_per_cm'
             ),
+        }),
+        ('نمای سه‌بعدی', {
+            'fields': ('model3d_enabled',),
         }),
     )
 

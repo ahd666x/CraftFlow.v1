@@ -90,8 +90,14 @@
         </div>
 
         <div class="card card-modern mb-4">
-            <div class="card-header bg-primary text-white">
+            <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
                 <h5 class="mb-0">۲. تنظیمات BOM (فرمول ساخت)</h5>
+                <button type="button" id="m3d-toggle-btn"
+                        data-url="{% url 'product_model3d_toggle' product.id %}"
+                        data-on="{% if product.model3d_enabled %}1{% else %}0{% endif %}"
+                        class="btn btn-sm {% if product.model3d_enabled %}btn-light{% else %}btn-outline-light{% endif %}">
+                    {% if product.model3d_enabled %}نمایش سه‌بعدی: روشن{% else %}نمایش سه‌بعدی: خاموش{% endif %}
+                </button>
             </div>
             <div class="card-body p-0">
                 {{ bom_formset.management_form }}
@@ -106,13 +112,14 @@
                                 <th>نگاشت رنگ به متریال</th>
                                 <th>تأثیر اندازه</th>
                                 <th>قانون تغییر اندازه</th>
+                                <th>نقش سه‌بعدی</th>
                                 <th>حذف</th>
                             </tr>
                         </thead>
                         <tbody id="bom-rows">
                             {% for bom_form in bom_formset %}
                                 {% if bom_form.errors %}
-                                    <tr><td colspan="8" class="errorlist">{{ bom_form.errors }}</td></tr>
+                                    <tr><td colspan="9" class="errorlist">{{ bom_form.errors }}</td></tr>
                                 {% endif %}
                                 <tr class="bom-row" data-part-id="{{ bom_form.instance.part_id|default:'' }}">
                                     {{ bom_form.id }}
@@ -144,6 +151,7 @@
                                     <td>{{ bom_form.color_material_map }}</td>
                                     <td class="text-center">{{ bom_form.size_affected }}</td>
                                     <td>{{ bom_form.size_adjustment_rule }}</td>
+                                    <td>{{ bom_form.model3d_role }}</td>
                                     <td class="text-center">
                                         {% if bom_form.instance.pk %}
                                             {{ bom_form.DELETE }}
@@ -151,7 +159,7 @@
                                     </td>
                                 </tr>
                             {% empty %}
-                                <tr><td colspan="8" class="text-center text-muted">هیچ آیتمی در BOM وجود ندارد.</td></tr>
+                                <tr><td colspan="9" class="text-center text-muted">هیچ آیتمی در BOM وجود ندارد.</td></tr>
                             {% endfor %}
                         </tbody>
                     </table>
@@ -177,4 +185,23 @@
 
 {% block extra_js %}
     <script src="{% static 'selvi/js/bom-editor.js' %}?v=27"></script>
+    <script>
+        (function () {
+            var btn = document.getElementById('m3d-toggle-btn');
+            if (!btn) return;
+            btn.addEventListener('click', function () {
+                btn.disabled = true;
+                fetch(btn.dataset.url, {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': (document.cookie.match(/(?:^|; )csrftoken=([^;]*)/) || ['', ''])[1],
+                        'X-Requested-With': 'XMLHttpRequest'
+                    }
+                }).then(function (r) {
+                    if (r.ok) window.location.reload();
+                    else btn.disabled = false;
+                }).catch(function () { btn.disabled = false; });
+            });
+        })();
+    </script>
 {% endblock %}

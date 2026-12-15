@@ -3452,6 +3452,7 @@ def product_bom_edit(request, product_id):
             'part', 'quantity', 'color_part',
             'allow_material_override', 'color_material_map',
             'size_affected', 'size_adjustment_rule',
+            'model3d_role',
         ],
         widgets={
             'color_material_map': forms.Textarea(attrs={'rows': 2, 'class': 'form-control form-control-sm'}),
@@ -7048,3 +7049,36 @@ def painting_holidays_view(request):
         **painting_nav_context(),
     }
     return render(request, 'painting_management/holidays.html', context)
+
+
+# ------------------------------------------------------------------
+# نمای سه‌بعدی محصول (فروشگاه + سند دستورالعمل)
+# ------------------------------------------------------------------
+
+def product_model3d_json(request, slug):
+    """دادهٔ JSON نمای سه‌بعدی؛ عمومی فقط برای محصول فعال و روشن‌شده."""
+    from .utils import build_model3d_payload
+
+    qs = Product.objects.all() if request.user.is_staff else Product.active_objects.all()
+    product = get_object_or_404(qs.select_related('category'), slug=slug)
+    if not product.model3d_enabled:
+        raise Http404
+    payload = build_model3d_payload(product)
+    if not payload:
+        raise Http404
+    return JsonResponse(payload)
+
+
+@login_required
+@admin_required
+def product_model3d_toggle(request, product_id):
+    """روشن/خاموش کردن نمایش سه‌بعدی از صفحهٔ فرمول ساخت."""
+    if request.method == 'POST':
+        product = get_object_or_404(Product, pk=product_id)
+        product.model3d_enabled = not product.model3d_enabled
+        product.save(update_fields=['model3d_enabled'])
+        if product.model3d_enabled:
+            messages.success(request, 'نمایش سه‌بعدی روشن شد.')
+        else:
+            messages.success(request, 'نمایش سه‌بعدی خاموش شد.')
+    return redirect('product_bom_edit', product_id=product_id)
