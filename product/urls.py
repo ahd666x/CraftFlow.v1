@@ -208,6 +208,8 @@ path('orders/<int:order_id>/combined-print/', views.order_combined_print, name='
     path('product/<pslug:slug>/model3d.json', views.product_model3d_json, name='product_model3d_json'),
     path('product/<int:product_id>/model3d/toggle/', views.product_model3d_toggle, name='product_model3d_toggle'),
     path('product/<int:product_id>/model3d/family/', views.product_model3d_family_set, name='product_model3d_family_set'),
+    path('product/<int:product_id>/assemble/', views.product_assemble_studio, name='product_assemble_studio'),
+    path('product/<int:product_id>/assemble/preview/', views.product_assemble_preview, name='product_assemble_preview'),
 
 ]
 

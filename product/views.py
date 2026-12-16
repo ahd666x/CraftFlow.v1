@@ -7059,13 +7059,16 @@ def painting_holidays_view(request):
 
 def product_model3d_json(request, slug):
     """دادهٔ JSON نمای سه‌بعدی؛ عمومی فقط برای محصول فعال و روشن‌شده.
-    اگر محصول رسپی داشته باشد، حالت پارامتریک برمی‌گردد وگرنه حالت فرمول ساخت."""
-    from .utils import build_model3d_payload, build_recipe_payload
+    اولویت: رسپی استودیو اسمبل → خانوادهٔ رسپی → حالت فرمول ساخت."""
+    from .utils import build_model3d_payload, build_recipe_payload, build_studio_payload
 
     qs = Product.objects.all() if request.user.is_staff else Product.active_objects.all()
     product = get_object_or_404(qs.select_related('category'), slug=slug)
     if not product.model3d_enabled:
         raise Http404
+    payload = build_studio_payload(product, request.GET)
+    if payload:
+        return JsonResponse(payload)
     if product.model3d_family:
         payload = build_recipe_payload(product, request.GET)
         if payload:
@@ -7106,3 +7109,84 @@ def product_model3d_family_set(request, product_id):
         else:
             messages.success(request, 'رسپی سه‌بعدی برداشته شد.')
     return redirect('product_bom_edit', product_id=product_id)
+
+
+# ------------------------------------------------------------------
+# استودیو اسمبل — رسپی پارامتریک قابل‌ویرایشِ طراح (r33)
+# ------------------------------------------------------------------
+
+def _studio_recipe_from_request(request):
+    """خواندن JSON بدنهٔ درخواست استودیو؛ خروجی (recipe, params, None) یا
+    (None, None, JsonResponse خطا)."""
+    import json
+    try:
+        body = json.loads(request.body.decode('utf-8') or '{}')
+    except (ValueError, UnicodeDecodeError):
+        return None, None, JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'بدنهٔ درخواست JSON معتبر نیست'}]}, status=400)
+    if not isinstance(body, dict):
+        return None, None, JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'بدنهٔ درخواست JSON معتبر نیست'}]}, status=400)
+    return body.get('recipe'), body.get('params') or {}, None
+
+
+@login_required
+@admin_required
+def product_assemble_studio(request, product_id):
+    """محیط اسمبل پارامتریک: طراح پارامترها و قطعه‌ها را با عبارت تعریف می‌کند،
+    پیش‌نمایش زنده می‌بیند و ذخیره می‌کند. GET صفحه؛ POST ذخیرهٔ رسپی."""
+    product = get_object_or_404(Product, pk=product_id)
+    if request.method == 'POST':
+        from .model3d_recipes import validate_studio_recipe, check_recipe_at_extremes
+        recipe, _params, err = _studio_recipe_from_request(request)
+        if err:
+            return err
+        normalized, errors = validate_studio_recipe(recipe or {})
+        if not errors:
+            errors = check_recipe_at_extremes(normalized)
+        if errors:
+            return JsonResponse({'ok': False, 'errors': errors}, status=400)
+        if not normalized['parts']:
+            # رسپی خالی = برداشتن رسپی؛ خانوادهٔ قبلی دوباره فعال می‌شود
+            product.model3d_recipe = None
+        else:
+            product.model3d_recipe = normalized
+            product.model3d_family = ''
+        product.save(update_fields=['model3d_recipe', 'model3d_family'])
+        return JsonResponse({'ok': True, 'recipe': product.model3d_recipe})
+
+    from .model3d_recipes import WALL_SHELF_RECIPE_TEMPLATE, STARTER_RECIPE, STUDIO_KINDS
+    initial = product.model3d_recipe
+    if not isinstance(initial, dict) or not initial.get('parts'):
+        # اگر خانواده دارد، استودیو با قالب همان خانواده شروع می‌شود
+        initial = WALL_SHELF_RECIPE_TEMPLATE if product.model3d_family == 'wall_shelf' else STARTER_RECIPE
+    context = {
+        'product': product,
+        'initial_recipe': initial,
+        'wall_shelf_template': WALL_SHELF_RECIPE_TEMPLATE,
+        'starter_template': STARTER_RECIPE,
+        'studio_kinds': STUDIO_KINDS,
+    }
+    return render(request, 'product_studio_assemble.html', context)
+
+
+@login_required
+@admin_required
+def product_assemble_preview(request, product_id):
+    """محاسبهٔ زندهٔ رسپیِ در حال ویرایش (بدون ذخیره) — همان خروجی صفحهٔ مشتری
+    به‌علاوهٔ خطاها و همهٔ پارامترها، تا پیش‌نمایش با فروشگاه یکی باشد."""
+    from .utils import build_studio_payload
+    product = get_object_or_404(Product, pk=product_id)
+    recipe, params, err = _studio_recipe_from_request(request)
+    if err:
+        return err
+    old = product.model3d_recipe
+    product.model3d_recipe = recipe if isinstance(recipe, dict) else None
+    try:
+        payload = build_studio_payload(product, params, studio=True)
+    finally:
+        product.model3d_recipe = old
+    if payload is None:
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'رسپی قطعه‌ای ندارد یا هنوز کامل نیست'}]}, status=200)
+    return JsonResponse(payload)

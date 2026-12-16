@@ -93,6 +93,10 @@
             <div class="card-header bg-primary text-white d-flex justify-content-between align-items-center">
                 <h5 class="mb-0">۲. تنظیمات BOM (فرمول ساخت)</h5>
                 <div class="d-flex align-items-center gap-2">
+                    <a href="{% url 'product_assemble_studio' product.id %}"
+                       class="btn btn-sm {% if product.model3d_recipe %}btn-light{% else %}btn-outline-light{% endif %}">
+                        {% if product.model3d_recipe %}استودیو اسمبل: فعال{% else %}استودیو اسمبل{% endif %}
+                    </a>
                     <select id="m3d-family-select"
                             data-url="{% url 'product_model3d_family_set' product.id %}"
                             class="btn btn-sm {% if product.model3d_family %}btn-light{% else %}btn-outline-light{% endif %}">

@@ -48,6 +48,7 @@ GROUP1_BLOCKED = {
     'delete_all_paint_tasks_for_order', 'order_generate_tasks',
     # محصول و قطعه
     'product_create', 'product_edit', 'product_bom_edit',
+    'product_assemble_studio', 'product_assemble_preview',
     'product_toggle_active', 'ajax_create_part', 'ajax_get_part',
     'ajax_edit_part', 'ajax_load_customers',
     # آپلود/حذف آرشیو

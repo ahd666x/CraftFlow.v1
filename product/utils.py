@@ -2851,3 +2851,80 @@ def build_recipe_payload(product, get_params):
         'area_m2': round(res['area_mm2'] / 1e6, 2),
         'price': price,
     }
+
+
+def build_studio_payload(product, given_params=None, studio=False):
+    """دادهٔ JSON حالت «رسپی استودیو» — هندسه از رسپیِ قابل‌ویرایشِ طراح
+    (Product.model3d_recipe) با عبارت‌های امن محاسبه می‌شود.
+    given_params: مقادیر پارامتر از query فروشگاه یا POST استودیو.
+    studio=True → همهٔ پارامترها (حتی پنهان) و فهرست خطاها برمی‌گردد.
+    خروجی همان شکل build_recipe_payload است تا model3d.js بدون تغییر رندر کند."""
+    from .model3d_recipes import (
+        STUDIO_KINDS, KIND_FA, validate_studio_recipe, resolve_studio_params,
+        compute_studio_recipe,
+    )
+    from storefront.pricing import calculate_dimension_price
+
+    recipe = product.model3d_recipe
+    if not isinstance(recipe, dict) or not recipe.get('parts'):
+        return None
+    normalized, struct_errors = validate_studio_recipe(recipe)
+    if not normalized['params'] and not normalized['parts']:
+        return None
+    values = resolve_studio_params(normalized['params'], given_params)
+    res = compute_studio_recipe(normalized, values)
+    if not res['parts'] and (struct_errors or res['errors']) and not studio:
+        # رسپی خراب روی فروشگاه چیزی نشان نمی‌دهد — در استودیو خطاها دیده می‌شوند
+        return None
+    W, H, D = res['bounds']['w'], res['bounds']['h'], res['bounds']['d']
+
+    price = None
+    if product.base_price and W > 0:
+        price = calculate_dimension_price(
+            product.base_price,
+            product.length, product.width, product.height,
+            product.length_price_percent, product.width_price_percent,
+            product.height_price_percent,
+            product.length_editable, product.width_editable, product.height_editable,
+            length=max(1, round(W / 10)), width=max(1, round(D / 10)),
+            height=max(1, round(H / 10)),
+        )
+
+    legend = {}
+    for pt in res['parts']:
+        legend[pt['kind']] = legend.get(pt['kind'], 0) + pt['qty']
+    kind_label = dict(STUDIO_KINDS)
+
+    defs_out = []
+    for d in normalized['params']:
+        if not studio and not d.get('visible', True):
+            continue
+        d2 = dict(d)
+        d2['value'] = values.get(d['key'], d['default'])
+        defs_out.append(d2)
+
+    payload = {
+        'ok': True,
+        'units': 'mm',
+        'mode': 'recipe',
+        'source': 'studio',
+        'family': product.model3d_family or '',
+        'product': {
+            'name': product.name,
+            'code': product.code or '',
+            'default_size': product.default_size_display or '',
+        },
+        'bounds': res['bounds'],
+        'params': res['applied'],
+        'param_defs': defs_out,
+        'parts': res['parts'],
+        'legend': [
+            {'kind': k, 'label': KIND_FA.get(k, kind_label.get(k, k)), 'count': v}
+            for k, v in legend.items()
+        ],
+        'area_m2': round(res['area_mm2'] / 1e6, 2),
+        'price': price,
+    }
+    if studio:
+        payload['errors'] = struct_errors + res['errors']
+    return payload

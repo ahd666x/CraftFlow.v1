@@ -1,16 +1,22 @@
 /* model3d.js — نمای سه‌بعدی پارامتریک سلوی (الگوی unfnshed: ۲بعدی همیشه + ۳بعدی تنبل‌وار)
-   دو حالت: «فرمول ساخت» (r31 — چینش عمومی از روی نقش‌ها) و «رسپی» (r32 — مکان هر
-   قطعه از سرور می‌آید و اسلایدرها با fetch زنده صحنه را بازمی‌سازند). */
+   سه مسیر: «فرمول ساخت» (r31 — چینش عمومی از روی نقش‌ها)، «رسپی» (r32 — مکان هر
+   قطعه از سرور می‌آید و اسلایدرها با fetch زنده صحنه را بازمی‌سازند) و حالت
+   استودیو اسمبل (r33 — همان مسیر رسپی ولی با POST و رسپیِ در حال ویرایش). */
 
 const FA = '۰۱۲۳۴۵۶۷۸۹';
 const toFa = (n) => String(n).replace(/\d/g, (d) => FA[+d]);
 const cm = (mm) => Math.round(mm / 10);
 const fmt = (n) => toFa(Math.round(n).toLocaleString('en-US')).replace(/,/g, '٬');
 
+const getCookie = (name) => {
+  const row = document.cookie ? document.cookie.split('; ').find((r) => r.startsWith(name + '=')) : null;
+  return row ? decodeURIComponent(row.split('=').slice(1).join('=')) : '';
+};
+
 const ROLE_FA = { shelf: 'طبقه', panel_v: 'پنل عمودی', back: 'پشت', post: 'پایه' };
 const KIND_FA = {
   side: 'کنار', stretcher: 'پاخور', backboard: 'تختهٔ پشتی', shelf: 'طبقه',
-  box_top: 'سطح باکس', box_bottom: 'کف باکس', box_side: 'دیوارهٔ باکس',
+  box_top: 'سطح باکس', box_bottom: 'کف باکس', box_side: 'دیوارهٔ باکس', part: 'قطعه',
 };
 
 /* ── چینش قطعات حالت فرمول ساخت (mm) — مختصات: X پهنای جلو، Y ارتفاع، Z عمق ── */
@@ -229,6 +235,7 @@ async function start3D(root, data, model) {
     return {
       pos: new THREE.Vector3(dist * 0.9, u(h) * 0.72 + dist * 0.42, dist * 0.95),
       tgt: new THREE.Vector3(0, u(h) / 2, 0),
+      dist,
     };
   };
   let CAM0 = cam0(W, H, D);
@@ -358,19 +365,29 @@ async function start3D(root, data, model) {
     sc.updateProjectionMatrix();
     sun.position.set(u(d) * 2.2, u(h) * 2.6, u(d) * 2.4);
     CAM0 = cam0(w, h, d);
-    if (controls) controls.target.y = u(h) / 2;
+    if (controls) {
+      controls.target.y = u(h) / 2;
+      controls.minDistance = CAM0.dist * 0.35;
+      controls.maxDistance = CAM0.dist * 3.2;
+    }
     needsRender = true;
   };
   applyModel(model);
 
   controls = new OrbitControls(camera, renderer.domElement);
   controls.target.copy(CAM0.tgt);
-  controls.enableZoom = false;
+  controls.enableZoom = true;
+  controls.minDistance = CAM0.dist * 0.35;
+  controls.maxDistance = CAM0.dist * 3.2;
   controls.enablePan = false;
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.minPolarAngle = 0.3;
   controls.maxPolarAngle = 1.45;
+  /* باگ r31/r32: رندر روی‌موردی بود ولی حرکت دوربین «needsRender» را روشن نمی‌کرد؛
+     نتیجه: اولین فریم می‌ماند و درگِ orbit هیچ اثری روی تصویر نداشت.
+     رویداد change هر جابه‌جایی دوربین را به حلقهٔ رندر وصل می‌کند. */
+  controls.addEventListener('change', () => { needsRender = true; });
   let interacted = false;
   controls.addEventListener('start', () => {
     if (interacted) return;
@@ -430,7 +447,9 @@ async function start3D(root, data, model) {
 
 /* ── حالت رسپی: کنترل‌ها + به‌روزرسانی زنده ─────────────────────────── */
 function fmtVal(d, v) {
-  return d.unit === 'cm' ? `${toFa(Math.round(v / 10))} cm` : toFa(v);
+  if (d.unit === 'cm') return `${toFa(Math.round(v / 10))} cm`;
+  if (d.unit === 'mm') return `${toFa(Math.round(v))} mm`;
+  return toFa(v);
 }
 
 function buildControls(root, data) {
@@ -452,7 +471,8 @@ function buildControls(root, data) {
       row.classList.add('m3d-ctl-bool');
       const seg = document.createElement('div');
       seg.className = 'm3d-ctl-seg';
-      const opts = d.key === 'box' ? ['بدون باکس', 'با باکس'] : ['خاموش', 'روشن'];
+      const lbl = (d.label || '').trim();
+      const opts = lbl ? ['بدون ' + lbl, 'با ' + lbl] : ['خاموش', 'روشن'];
       opts.forEach((txt, i) => {
         const b = document.createElement('button');
         b.type = 'button';
@@ -512,17 +532,41 @@ function syncControls(root, data) {
 
 let _m3dAbort = null;
 async function refresh(root) {
-  const qs = new URLSearchParams(root._m3dVals).toString();
+  /* حالت فروشگاه: GET با پارامترهای query. حالت استودیو: POST با رسپیِ در حال
+     ویرایش + مقادیر اسلایدرها تا پیش‌نمایش دقیقاً با همان موتور سرور حساب شود. */
+  const postUrl = root.dataset.postUrl;
+  const qs = new URLSearchParams(root._m3dVals || {}).toString();
   try {
     if (_m3dAbort) _m3dAbort.abort();
     _m3dAbort = new AbortController();
-    const res = await fetch(`${root.dataset.url}?${qs}`, {
-      signal: _m3dAbort.signal,
-      headers: { 'X-Requested-With': 'XMLHttpRequest' },
-    });
-    if (!res.ok) return;
+    const opts = { signal: _m3dAbort.signal, headers: { 'X-Requested-With': 'XMLHttpRequest' } };
+    if (postUrl) {
+      const body = { params: root._m3dVals || {} };
+      if (typeof root._m3dRecipe === 'function') body.recipe = root._m3dRecipe();
+      opts.method = 'POST';
+      opts.headers['Content-Type'] = 'application/json';
+      opts.headers['X-CSRFToken'] = getCookie('csrftoken');
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(postUrl || `${root.dataset.url}?${qs}`, opts);
+    if (!res.ok) {
+      if (res.status === 400 && typeof root._m3dOnErrors === 'function') {
+        const err = await res.json().catch(() => null);
+        if (err && err.errors) root._m3dOnErrors(err.errors);
+      }
+      return;
+    }
     const data = await res.json();
-    if (!data.ok || data.mode !== 'recipe') return;
+    if (!data.ok) {
+      if (typeof root._m3dOnErrors === 'function') root._m3dOnErrors(data.errors || []);
+      return;
+    }
+    if (data.mode !== 'recipe') return;
+    root._m3dLoaded = true;
+    root._m3dData = data;
+    const empty = root.querySelector('.m3d-stage .m3d-empty');
+    if (empty) empty.remove();
+    if (typeof root._m3dOnErrors === 'function') root._m3dOnErrors(data.errors || []);
     const model = modelFromRecipe(data);
     draw2D(root, data, flipFor2D(model));
     drawLegendRecipe(root, data);
@@ -569,6 +613,21 @@ async function initRecipe(root, data) {
 
 /* ── راه‌اندازی همهٔ ریشه‌ها ─────────────────────────────────────── */
 async function init(root) {
+  /* استودیو: بار اول هم با POST تا رسپیِ در حال ویرایش (نه ذخیره‌شده) رندر شود */
+  if (root.dataset.postUrl) {
+    await refresh(root);
+    const data = root._m3dData;
+    if (data && (data.parts || []).length) {
+      initRecipe(root, data);
+    } else {
+      const stage = root.querySelector('.m3d-stage');
+      if (stage && !stage.querySelector('.m3d-empty')) {
+        stage.insertAdjacentHTML('beforeend',
+          '<div class="m3d-empty">پیش‌نمایش هنوز آماده نیست — عبارت‌ها را کامل کنید</div>');
+      }
+    }
+    return;
+  }
   let data;
   try {
     const res = await fetch(root.dataset.url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
@@ -611,3 +670,6 @@ async function init(root) {
 }
 
 document.querySelectorAll('.m3d').forEach(init);
+
+/* برای صفحاتی که رندر را از بیرون (مثل استودیو اسمبل) تازه می‌خواهند */
+window.m3dScheduleRefresh = (root) => scheduleRefresh(root);

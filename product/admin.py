@@ -226,7 +226,7 @@ class ProductAdmin(admin.ModelAdmin):
             ),
         }),
         ('نمای سه‌بعدی', {
-            'fields': ('model3d_enabled', 'model3d_family', 'model3d_params'),
+            'fields': ('model3d_enabled', 'model3d_family', 'model3d_params', 'model3d_recipe'),
         }),
     )
 

@@ -1,0 +1,314 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block title %}استودیو اسمبل — {{ product.name }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{% static 'model3d/m3d.css' %}?v=1">
+<style>
+  .asu { direction: rtl; }
+  .asu-intro { background: #fffdf7; border-color: #e5e0d6; color: #5d5240; line-height: 2; }
+  .asu-table { background: #fff; }
+  .asu-table th { font-size: 12px; white-space: nowrap; background: #f6f2e9; }
+  .asu-table td { vertical-align: middle; }
+  .asu-table input, .asu-table select { min-width: 74px; font-size: 13px; }
+  .asu-table input.expr { font-family: monospace; direction: ltr; text-align: left; min-width: 120px; }
+  .asu-part { background: #fff; border: 1px solid #e5e0d6; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+  .asu-part.has-err { border-color: #dc3545; background: #fff5f5; }
+  .asu-part-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .asu-part-head input[type="text"] { font-size: 14px; }
+  .asu-grp { display: flex; align-items: flex-end; gap: 6px; flex-wrap: wrap; padding: 6px 8px; background: #faf7f0; border-radius: 8px; margin-top: 6px; }
+  .asu-grp > label { font-size: 11px; font-weight: 700; color: #8a6d3b; display: block; margin-bottom: 2px; }
+  .asu-grp input { font-family: monospace; direction: ltr; text-align: left; width: 110px; font-size: 13px; }
+  .asu-err { border: 1px solid #f1b0b7; background: #fdf3f4; border-radius: 10px; padding: 10px 14px; font-size: 13px; color: #842029; }
+  .asu-err:empty { display: none; }
+  .asu-ok { color: #0f5132; }
+  @media (max-width: 1200px) { .asu-table input, .asu-table select { min-width: 56px; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4 asu">
+  <div class="d-flex align-items-center gap-2 mb-3 flex-wrap">
+    <h2 class="mb-0"><i class="bi bi-boxes"></i> استودیو اسمبل «{{ product.name }}»</h2>
+    <span id="save-state" class="badge bg-secondary">—</span>
+    <div class="ms-auto d-flex gap-2">
+      <a class="btn btn-sm btn-outline-secondary" href="{% url 'product_bom_edit' product.id %}">بازگشت به فرمول ساخت</a>
+      <button type="button" id="btn-save" class="btn btn-sm btn-primary">ذخیره رسپی</button>
+    </div>
+  </div>
+
+  <div class="alert alert-light border small asu-intro">
+    مبدأ گوشهٔ پایین-چپ-عقب محصول است؛ <b>x</b> به راست، <b>y</b> به بالا، <b>z</b> به جلو.
+    همهٔ عبارت‌ها بر حسب <b>میلی‌متر</b> و مکان هر قطعه، مختصات <b>مرکز</b> آن است.
+    در قطعه‌های چندتایی <b>i</b> شمارهٔ قطعه از صفر و <b>n</b> تعداد کل همان قطعه است.
+    پارامتر بدون «نمایش به مشتری» فقط داخل عبارت‌ها به‌کار می‌رود.
+    عبارت‌ها چهار عمل، پرانتز، مقایسه، «اگر … وگرنه …» و توابع min/max/abs/floor/ceil/round را می‌پذیرند.
+  </div>
+
+  <div class="row g-3">
+    <div class="col-xl-7">
+      <div class="card card-modern mb-3">
+        <div class="card-header bg-dark text-white d-flex align-items-center">
+          <h5 class="mb-0">پارامترها</h5>
+          <button type="button" id="add-param" class="btn btn-sm btn-light ms-auto">افزودن پارامتر</button>
+        </div>
+        <div class="card-body p-2 table-responsive">
+          <table class="table table-sm asu-table mb-0">
+            <thead>
+              <tr>
+                <th>نام کلید</th><th>برچسب</th><th>کمینه</th><th>بیشینه</th>
+                <th>گام</th><th>پیش‌فرض</th><th>واحد</th><th>نمایش به مشتری</th><th></th>
+              </tr>
+            </thead>
+            <tbody id="params-host"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card card-modern">
+        <div class="card-header bg-dark text-white d-flex align-items-center">
+          <h5 class="mb-0">قطعه‌ها</h5>
+          <button type="button" id="add-part" class="btn btn-sm btn-light ms-auto">افزودن قطعه</button>
+        </div>
+        <div class="card-body p-2" id="parts-host"></div>
+      </div>
+    </div>
+
+    <div class="col-xl-5">
+      <div class="card card-modern">
+        <div class="card-header bg-dark text-white d-flex align-items-center flex-wrap gap-2">
+          <h5 class="mb-0">پیش‌نمایش زنده</h5>
+          <div class="ms-auto d-flex gap-2">
+            <button type="button" id="tpl-wall" class="btn btn-sm btn-outline-light">قالب شلف دیواری</button>
+            <button type="button" id="tpl-empty" class="btn btn-sm btn-outline-light">شروع خالی</button>
+          </div>
+        </div>
+        <div class="card-body p-3">
+          <div class="m3d" id="asu-m3d" data-post-url="{% url 'product_assemble_preview' product.id %}">
+            <div class="m3d-head">
+              <span class="m3d-title">نمای سه‌بعدی</span>
+              <span class="m3d-price" hidden></span>
+              <div class="m3d-chips">
+                <button type="button" class="m3d-chip" data-m3d="dims" aria-pressed="true">اندازه‌ها</button>
+                <button type="button" class="m3d-chip" data-m3d="reset" hidden>ریست</button>
+              </div>
+            </div>
+            <div class="m3d-controls" hidden></div>
+            <div class="m3d-stage">
+              <div class="m3d-2d"></div>
+              <div class="m3d-3d" hidden></div>
+              <span class="m3d-hint" hidden>برای چرخش بکشید</span>
+            </div>
+            <div class="m3d-legend" hidden></div>
+          </div>
+        </div>
+      </div>
+      <div id="err-panel" class="asu-err mt-3"></div>
+    </div>
+  </div>
+</div>
+
+{{ initial_recipe|json_script:"id-initial-recipe" }}
+{{ wall_shelf_template|json_script:"id-wall-template" }}
+{{ starter_template|json_script:"id-starter-template" }}
+{% endblock %}
+
+{% block extra_js %}
+<script type="importmap">
+{ "imports": { "three": "/static/model3d/three.module.min.js", "three/addons/": "/static/model3d/addons/" } }
+</script>
+<script type="module" src="{% static 'model3d/model3d.js' %}?v=35"></script>
+<script>
+(function () {
+  'use strict';
+  const j = (id) => JSON.parse(document.getElementById(id).textContent);
+  let params = JSON.parse(JSON.stringify(j('id-initial-recipe').params || []));
+  let parts = JSON.parse(JSON.stringify(j('id-initial-recipe').parts || []));
+  const root = document.getElementById('asu-m3d');
+  const errPanel = document.getElementById('err-panel');
+  const saveState = document.getElementById('save-state');
+  const UNITS = [['', 'عدد'], ['mm', 'mm'], ['cm', 'cm']];
+  const KINDS = [['side', 'کنار'], ['shelf', 'طبقه'], ['backboard', 'تختهٔ پشتی'],
+    ['stretcher', 'پاخور'], ['box_top', 'سطح باکس'], ['box_bottom', 'کف باکس'],
+    ['box_side', 'دیوارهٔ باکس'], ['part', 'قطعه']];
+  const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value ||
+    (document.cookie.split('; ').find((r) => r.startsWith('csrftoken=')) || '').split('=')[1];
+
+  /* ── ساخت ردیف‌ها ─────────────────────────────────────────── */
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
+    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  function renderParams() {
+    const host = document.getElementById('params-host');
+    host.innerHTML = '';
+    params.forEach((p, j) => {
+      const tr = document.createElement('tr');
+      tr.dataset.pidx = j;
+      tr.innerHTML = `
+        <td><input class="form-control form-control-sm" data-f="key" value="${esc(p.key)}"></td>
+        <td><input class="form-control form-control-sm" data-f="label" value="${esc(p.label)}"></td>
+        <td><input type="number" step="any" class="form-control form-control-sm" data-f="min" value="${esc(p.min)}"></td>
+        <td><input type="number" step="any" class="form-control form-control-sm" data-f="max" value="${esc(p.max)}"></td>
+        <td><input type="number" step="any" class="form-control form-control-sm" data-f="step" value="${esc(p.step)}"></td>
+        <td><input type="number" step="any" class="form-control form-control-sm" data-f="default" value="${esc(p.default)}"></td>
+        <td><select class="form-select form-select-sm" data-f="unit">
+          ${UNITS.map(([v, l]) => `<option value="${v}" ${p.unit === v ? 'selected' : ''}>${l}</option>`).join('')}
+        </select></td>
+        <td class="text-center"><input type="checkbox" class="form-check-input" data-f="visible" ${p.visible !== false ? 'checked' : ''}></td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" data-del>✕</button></td>`;
+      host.appendChild(tr);
+    });
+  }
+
+  function renderParts() {
+    const host = document.getElementById('parts-host');
+    host.innerHTML = '';
+    parts.forEach((q, j) => {
+      const div = document.createElement('div');
+      div.className = 'asu-part';
+      div.dataset.pidx = j;
+      const triple = (base, labels, vals) => labels.map((l, k) => `
+        <span><label>${l}</label>
+        <input class="form-control form-control-sm" data-f="${base}${k}" value="${esc(vals[k])}"></span>`).join('');
+      div.innerHTML = `
+        <div class="asu-part-head">
+          <input type="text" class="form-control form-control-sm" style="width:150px" data-f="name" value="${esc(q.name)}">
+          <select class="form-select form-select-sm" style="width:140px" data-f="kind">
+            ${KINDS.map(([v, l]) => `<option value="${v}" ${q.kind === v ? 'selected' : ''}>${l}</option>`).join('')}
+          </select>
+          <span class="small text-muted">تعداد:</span>
+          <input type="text" class="form-control form-control-sm expr" style="width:110px" data-f="count" value="${esc(q.count)}">
+          <button type="button" class="btn btn-sm btn-outline-danger ms-auto" data-del>حذف قطعه</button>
+        </div>
+        <div class="asu-grp"><label>اندازه (طول x، ارتفاع y، عمق z)</label>${triple('s', ['x', 'y', 'z'], q.size)}</div>
+        <div class="asu-grp"><label>مکان مرکز (x به راست، y به بالا، z به جلو)</label>${triple('p', ['x', 'y', 'z'], q.pos)}</div>
+        <div class="asu-grp"><label>چرخش (درجه)</label>${triple('r', ['x', 'y', 'z'], q.rot)}</div>`;
+      host.appendChild(div);
+    });
+  }
+
+  /* ── خواندن فرم به state ─────────────────────────────────── */
+  function collect() {
+    document.querySelectorAll('#params-host tr').forEach((tr) => {
+      const j = Number(tr.dataset.pidx);
+      if (!params[j]) return;
+      tr.querySelectorAll('[data-f]').forEach((inp) => {
+        const f = inp.dataset.f;
+        if (f === 'visible') params[j].visible = inp.checked;
+        else if (f === 'key' || f === 'label' || f === 'unit') params[j][f] = inp.value.trim();
+        else params[j][f] = parseFloat(inp.value);
+      });
+    });
+    document.querySelectorAll('.asu-part').forEach((div) => {
+      const j = Number(div.dataset.pidx);
+      if (!parts[j]) return;
+      parts[j].size = [0, 0, 0]; parts[j].pos = [0, 0, 0]; parts[j].rot = [0, 0, 0];
+      div.querySelectorAll('[data-f]').forEach((inp) => {
+        const f = inp.dataset.f;
+        if (f === 'name') parts[j].name = inp.value.trim();
+        else if (f === 'kind') parts[j].kind = inp.value;
+        else if (f === 'count') parts[j].count = inp.value.trim();
+        else {
+          const which = f[0], k = Number(f[1]);
+          const v = inp.value.trim();
+          parts[j][which === 's' ? 'size' : which === 'p' ? 'pos' : 'rot'][k] = v === '' ? 0 : (isNaN(Number(v)) ? v : Number(v));
+        }
+      });
+    });
+  }
+
+  /* ── پیش‌نمایش زنده ──────────────────────────────────────── */
+  const serialize = () => ({ params: JSON.parse(JSON.stringify(params)), parts: JSON.parse(JSON.stringify(parts)) });
+  root._m3dRecipe = () => serialize();
+  root._m3dOnErrors = (errs) => {
+    document.querySelectorAll('.asu-part').forEach((d) => d.classList.remove('has-err'));
+    if (!errs || !errs.length) { errPanel.textContent = ''; return; }
+    errPanel.innerHTML = errs.map((e) => {
+      const m = (e.where || '').match(/^parts\[(\d+)\]/);
+      if (m) {
+        const row = document.querySelector(`.asu-part[data-pidx="${m[1]}"]`);
+        if (row) row.classList.add('has-err');
+      }
+      return `<div>• ${esc(e.name || '')} <b>${esc(e.where || '')}</b>: ${esc(e.message || '')}</div>`;
+    }).join('');
+  };
+
+  const refresh = () => window.m3dScheduleRefresh && window.m3dScheduleRefresh(root);
+  const debounce = (fn, ms) => {
+    let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); };
+  };
+  const liveRefresh = debounce(refresh, 160);
+
+  document.getElementById('params-host').addEventListener('input', () => { collect(); liveRefresh(); });
+  document.getElementById('parts-host').addEventListener('input', () => { collect(); liveRefresh(); });
+  document.getElementById('params-host').addEventListener('change', () => { collect(); liveRefresh(); });
+  document.getElementById('parts-host').addEventListener('change', () => { collect(); liveRefresh(); });
+
+  document.getElementById('params-host').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-del]')) return;
+    collect();
+    params.splice(Number(e.target.closest('tr').dataset.pidx), 1);
+    renderParams(); collect(); liveRefresh();
+  });
+  document.getElementById('parts-host').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-del]')) return;
+    collect();
+    parts.splice(Number(e.target.closest('.asu-part').dataset.pidx), 1);
+    renderParts(); collect(); liveRefresh();
+  });
+  document.getElementById('add-param').addEventListener('click', () => {
+    collect();
+    params.push({ key: 'p' + (params.length + 1), label: 'پارامتر تازه', min: 0, max: 100, step: 1, default: 50, unit: '', visible: true });
+    renderParams(); collect(); liveRefresh();
+  });
+  document.getElementById('add-part').addEventListener('click', () => {
+    collect();
+    parts.push({ name: 'قطعهٔ تازه', kind: 'part', count: '1', size: ['100', '100', '18'], pos: ['50', '50', '9'], rot: [0, 0, 0] });
+    renderParts(); collect(); liveRefresh();
+  });
+
+  const loadTemplate = (id) => {
+    const r = j(id);
+    params = JSON.parse(JSON.stringify(r.params || []));
+    parts = JSON.parse(JSON.stringify(r.parts || []));
+    renderParams(); renderParts(); collect(); saveState.textContent = 'ویرایش نشده'; saveState.className = 'badge bg-secondary';
+    refresh();
+  };
+  document.getElementById('tpl-wall').addEventListener('click', () => loadTemplate('id-wall-template'));
+  document.getElementById('tpl-empty').addEventListener('click', () => loadTemplate('id-starter-template'));
+
+  /* ── ذخیره ───────────────────────────────────────────────── */
+  document.getElementById('btn-save').addEventListener('click', async () => {
+    collect();
+    saveState.textContent = 'در حال ذخیره…'; saveState.className = 'badge bg-secondary';
+    try {
+      const res = await fetch('{% url "product_assemble_studio" product.id %}', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' },
+        body: JSON.stringify({ recipe: serialize() }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.ok) {
+        if (data.recipe && data.recipe.params) {
+          params = data.recipe.params;
+          parts = data.recipe.parts;
+          renderParams(); renderParts(); collect();
+        }
+        saveState.textContent = 'ذخیره شد ✓'; saveState.className = 'badge bg-success asu-ok';
+        errPanel.textContent = '';
+        refresh();
+      } else {
+        saveState.textContent = 'ذخیره نشد'; saveState.className = 'badge bg-danger';
+        if (data && data.errors) root._m3dOnErrors(data.errors);
+        else errPanel.textContent = 'ذخیره انجام نشد — دوباره تلاش کنید';
+      }
+    } catch {
+      saveState.textContent = 'خطای شبکه'; saveState.className = 'badge bg-danger';
+    }
+  });
+
+  renderParams(); renderParts(); collect();
+})();
+</script>
+{% endblock %}

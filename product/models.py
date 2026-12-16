@@ -503,6 +503,9 @@ class Product(models.Model):
         verbose_name="رسپی سه‌بعدی",
     )
     model3d_params = models.JSONField(default=dict, blank=True, verbose_name="پارامترهای رسپی")
+    model3d_recipe = models.JSONField(
+        null=True, blank=True, verbose_name="رسپی استودیو اسمبل",
+    )
 
     # ---- ابعاد سفارشی و قیمت‌گذاری فروشگاه ----
     # قیمت‌گذاری سه‌محوره جایگزینِ تک‌درصدیِ `price_increment_per_cm` می‌شود.
