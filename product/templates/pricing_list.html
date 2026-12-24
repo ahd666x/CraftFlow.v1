@@ -1,0 +1,111 @@
+{% extends 'base.html' %}
+{% load static %}
+{% load product_filters %}
+
+{% block title %}قیمت تولید محصولات{% endblock %}
+
+{% block extra_css %}
+<style>
+    .cost-cell { white-space: nowrap; }
+    .cost-cell .num { font-variant-numeric: tabular-nums; }
+    .missing-badge { font-size: .7rem; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <h4 class="mb-0"><i class="bi bi-calculator me-2"></i>قیمت تولید محصولات</h4>
+        <a class="btn btn-outline-secondary btn-sm" href="{% url 'pricing_material_prices' %}">
+            <i class="bi bi-tags me-1"></i> قیمت مواد اولیه
+        </a>
+    </div>
+
+    <p class="text-muted small">
+        هزینهٔ هر محصول از جمع سه گروه به‌دست می‌آید: ورق MDF + مواد نقاشی + یراق‌آلات.
+        برای دیدن تفکیک کامل روی نام محصول کلیک کنید.
+    </p>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-body py-2">
+            <form method="get" class="row g-2 align-items-end">
+                <div class="col-md-4">
+                    <label class="form-label small mb-1">جستجوی نام محصول</label>
+                    <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="مثلاً کمد">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label small mb-1">دسته‌بندی</label>
+                    <select name="category" class="form-select form-select-sm">
+                        <option value="">همهٔ دسته‌ها</option>
+                        {% for cat in category_choices %}
+                            <option value="{{ cat.id }}" {% if selected_category == cat.id|stringformat:"s" %}selected{% endif %}>{{ cat.name }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <button type="submit" class="btn btn-primary btn-sm w-100">اعمال</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div class="card shadow-sm">
+        <div class="table-responsive">
+            <table class="table table-hover align-middle mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>محصول</th>
+                        <th>دسته</th>
+                        <th class="text-center">ورق</th>
+                        <th class="text-center">رنگ</th>
+                        <th class="text-center">یراق</th>
+                        <th class="text-center">جمع هزینهٔ مواد</th>
+                        <th class="text-center">قیمت فروش</th>
+                        <th class="text-center">حاشیه</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in rows %}
+                    <tr class="clickable-row" data-href="{% url 'pricing_product_detail' row.product.id %}">
+                        <td>
+                            {{ row.product.name }}
+                            {% if row.missing_count %}
+                                <span class="badge bg-warning text-dark missing-badge" title="{{ row.missing_count }} ردیف بدون قیمت">
+                                    {{ row.missing_count }} ردیف بدون قیمت
+                                </span>
+                            {% endif %}
+                        </td>
+                        <td>{{ row.product.category.name }}</td>
+                        <td class="text-center cost-cell"><span class="num">{{ row.sheets_total|intcomma }}</span></td>
+                        <td class="text-center cost-cell"><span class="num">{{ row.paint_total|intcomma }}</span></td>
+                        <td class="text-center cost-cell"><span class="num">{{ row.hardware_total|intcomma }}</span></td>
+                        <td class="text-center cost-cell fw-bold"><span class="num">{{ row.total_cost|intcomma }}</span></td>
+                        <td class="text-center cost-cell"><span class="num">{{ row.sale_price|intcomma }}</span></td>
+                        <td class="text-center cost-cell {% if row.margin < 0 %}text-danger{% else %}text-success{% endif %}">
+                            <span class="num">{{ row.margin|intcomma }}</span>
+                            {% if row.margin_percent %}<span class="small text-muted">({{ row.margin_percent }}٪)</span>{% endif %}
+                        </td>
+                        <td><a class="btn btn-sm btn-outline-primary" href="{% url 'pricing_product_detail' row.product.id %}">جزئیات</a></td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="9" class="text-center text-muted py-4">محصولی یافت نشد.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    document.querySelectorAll('.clickable-row').forEach(function (row) {
+        row.addEventListener('click', function (e) {
+            if (e.target.closest('a')) return;
+            window.location = row.dataset.href;
+        });
+    });
+</script>
+{% endblock %}

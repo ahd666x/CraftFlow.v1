@@ -66,6 +66,11 @@
               <div class="form-text">صفر = بدون بسته‌بندی</div>
             </div>
             <div class="col-6 mb-3">
+              <label class="form-label" for="f_manual_unit_price">قیمت واحد دستی (ریال)</label>
+              <input type="number" name="manual_unit_price" id="f_manual_unit_price" class="form-control" step="1" min="0">
+              <div class="form-text">خالی = میانگین خریدها ملاک است</div>
+            </div>
+            <div class="col-6 mb-3">
               <label class="form-label" for="f_min_stock_alert">حد هشدار موجودی</label>
               <input type="number" name="min_stock_alert" id="f_min_stock_alert" class="form-control" step="0.01" min="0" value="0">
             </div>
@@ -132,6 +137,7 @@
       document.getElementById('f_code').value = data.code || '';
       document.getElementById('f_barcode').value = data.barcode || '';
       document.getElementById('f_pack_size').value = data.pack_size || '0';
+      document.getElementById('f_manual_unit_price').value = data.manual_unit_price || '';
       document.getElementById('f_min_stock_alert').value = data.min_stock_alert || '0';
       document.getElementById('f_unit').value = data.unit;
       document.getElementById('f_category').value = data.category || '';

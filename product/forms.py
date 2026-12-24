@@ -484,7 +484,7 @@ class ProductCreateForm(forms.ModelForm):
             'category', 'name', 'code', 'base_price',
             'length', 'width', 'height',
             'length_editable', 'width_editable', 'height_editable',
-            'dimension_fee',
+            'dimension_fee', 'image',
         ]
         widgets = {
             'category': forms.Select(attrs={'class': 'form-select', 'id': 'id_category'}),
@@ -498,6 +498,7 @@ class ProductCreateForm(forms.ModelForm):
             'width_editable': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'height_editable': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'dimension_fee': forms.NumberInput(attrs={'class': 'form-control', 'step': '1', 'min': 0}),
+            'image': forms.ClearableFileInput(attrs={'class': 'form-control'}),
         }
         labels = {
             'category': 'دسته‌بندی',
@@ -511,7 +512,9 @@ class ProductCreateForm(forms.ModelForm):
             'width_editable': 'عرض قابل تغییر',
             'height_editable': 'ارتفاع قابل تغییر',
             'dimension_fee': 'مبلغ ثابت ابعاد بزرگ‌تر (ریال)',
+            'image': 'عکس محصول',
         }
+        # r38 — بدون help text طبق قاعدهٔ ثابت پروژه
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -29,7 +29,7 @@ DUMMY_ARGS = {
     'product_id': 1, 'process_id': 1, 'stage_id': 1, 'process_material_id': 1,
     'part_id': 1, 'unit_id': 1, 'barcode': 'BAR', 'filename': 'f.cnc',
     'archive_type': 'cnc', 'plate': 'PLATE', 'date': '1400-01-01',
-    'slug': 'dummy-slug',
+    'slug': 'dummy-slug', 'image_id': 1,
 }
 
 # — خواندنی‌های عمومی فروشگاه داخل product.urls (فقط نمایش، بدون داده حساس؛

@@ -36,7 +36,7 @@ class RawMaterialForm(forms.ModelForm):
         model = RawMaterial
         fields = [
             'category', 'name', 'code', 'barcode', 'unit',
-            'min_stock_alert', 'pack_size', 'is_active',
+            'min_stock_alert', 'pack_size', 'manual_unit_price', 'is_active',
         ]
         widgets = {
             'category': forms.Select(attrs={'class': 'form-select'}),
@@ -59,6 +59,10 @@ class RawMaterialForm(forms.ModelForm):
             'pack_size': forms.NumberInput(attrs={
                 'class': 'form-control', 'step': '0.01', 'min': '0',
                 'placeholder': 'مقدار هر بسته — مثلاً ۴ برای قوطی ۴ لیتری',
+            }),
+            'manual_unit_price': forms.NumberInput(attrs={
+                'class': 'form-control', 'step': '1', 'min': '0',
+                'placeholder': 'قیمت واحد به ریال — خالی یعنی میانگین خریدها',
             }),
             'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }

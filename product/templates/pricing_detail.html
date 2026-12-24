@@ -1,0 +1,141 @@
+{% extends 'base.html' %}
+{% load static %}
+{% load product_filters %}
+
+{% block title %}هزینهٔ مواد — {{ product.name }}{% endblock %}
+
+{% block extra_css %}
+<style>
+    .cost-table th, .cost-table td { vertical-align: middle; }
+    .cost-table .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .summary-card { border-radius: 14px; }
+    .src-manual { background: #e7f5ee; color: #146c43; }
+    .src-avg { background: #eef2f7; color: #33415c; }
+    .src-none { background: #fff3cd; color: #664d03; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container-fluid py-4">
+
+    <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+        <div>
+            <a href="{% url 'pricing_product_list' %}" class="btn btn-sm btn-outline-secondary mb-2">
+                <i class="bi bi-arrow-right"></i> بازگشت به لیست
+            </a>
+            <h4 class="mb-0"><i class="bi bi-calculator me-2"></i>هزینهٔ مواد: {{ product.name }}</h4>
+            <span class="text-muted small">دسته: {{ product.category.name }} — قیمت فروش: {{ b.sale_price|intcomma }} ریال</span>
+        </div>
+        <form method="get" class="d-flex gap-2 align-items-center">
+            <label class="form-label small mb-0">تعداد واحد:</label>
+            <input type="number" name="qty" value="{{ qty|floatformat:0 }}" min="1" class="form-control form-control-sm" style="width:90px;">
+            <button type="submit" class="btn btn-sm btn-primary">محاسبه</button>
+        </form>
+    </div>
+
+    {% if b.warnings %}
+        <div class="alert alert-warning py-2">
+            <i class="bi bi-exclamation-triangle me-1"></i>
+            <ul class="mb-0 ps-3">
+                {% for w in b.warnings %}<li>{{ w }}</li>{% endfor %}
+            </ul>
+        </div>
+    {% endif %}
+
+    {% if b.missing_count %}
+        <div class="alert alert-danger py-2">
+            <i class="bi bi-tag me-1"></i> {{ b.missing_count }} ردیف هنوز قیمت ندارد.
+            <a href="{% url 'pricing_material_prices' %}">ثبت قیمت در صفحهٔ «قیمت مواد اولیه»</a>
+        </div>
+    {% endif %}
+
+    <div class="row g-3 mb-4">
+        <div class="col-md-3">
+            <div class="card summary-card shadow-sm h-100">
+                <div class="card-body text-center">
+                    <div class="text-muted small mb-1">جمع هزینهٔ مواد</div>
+                    <div class="fs-4 fw-bold">{{ b.total_cost|intcomma }}</div>
+                    <div class="text-muted small">ریال برای {{ qty }} واحد</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card summary-card shadow-sm h-100">
+                <div class="card-body text-center">
+                    <div class="text-muted small mb-1">قیمت فروش</div>
+                    <div class="fs-5 fw-bold">{{ b.sale_price|intcomma }}</div>
+                    <div class="text-muted small">ریال برای {{ qty }} واحد</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card summary-card shadow-sm h-100 {% if b.margin < 0 %}border-danger{% endif %}">
+                <div class="card-body text-center">
+                    <div class="text-muted small mb-1">حاشیه (فروش − مواد)</div>
+                    <div class="fs-5 fw-bold {% if b.margin < 0 %}text-danger{% else %}text-success{% endif %}">{{ b.margin|intcomma }}</div>
+                    <div class="text-muted small">{% if b.margin_percent %}{{ b.margin_percent }}٪ از فروش{% endif %}</div>
+                </div>
+            </div>
+        </div>
+        <div class="col-md-3">
+            <div class="card summary-card shadow-sm h-100">
+                <div class="card-body text-center">
+                    <div class="text-muted small mb-1">هزینهٔ هر واحد محصول</div>
+                    <div class="fs-5 fw-bold">{{ b.unit_cost_total|intcomma }}</div>
+                    <div class="text-muted small">ورق {{ b.sheets_total|intcomma }} + رنگ {{ b.paint_total|intcomma }} + یراق {{ b.hardware_total|intcomma }}</div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {% for group in groups %}
+    <div class="card shadow-sm mb-4">
+        <div class="card-header bg-white d-flex justify-content-between align-items-center">
+            <h6 class="mb-0"><i class="bi {{ group.icon }} me-2"></i>{{ group.title }}</h6>
+            <span class="fw-bold num">{{ group.total|intcomma }} ریال</span>
+        </div>
+        {% if group.rows %}
+        <div class="table-responsive">
+            <table class="table table-sm cost-table mb-0">
+                <thead class="table-light">
+                    <tr>
+                        <th>ماده</th>
+                        <th>واحد</th>
+                        <th class="text-center">مقدار مصرف</th>
+                        <th class="text-center">قیمت واحد</th>
+                        <th class="text-center">هزینه</th>
+                        <th>منبع قیمت</th>
+                        <th>توضیح</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for line in group.rows %}
+                    <tr>
+                        <td>{{ line.raw_material.name|default:line.note }}</td>
+                        <td>{{ line.unit }}</td>
+                        <td class="text-center num">{{ line.consumption|floatformat:2 }}</td>
+                        <td class="text-center num">
+                            {% if line.unit_cost %}{{ line.unit_cost|intcomma }}{% else %}<span class="badge bg-warning text-dark">بدون قیمت</span>{% endif %}
+                        </td>
+                        <td class="text-center num fw-bold">
+                            {% if line.line_cost is not None %}{{ line.line_cost|intcomma }}{% else %}—{% endif %}
+                        </td>
+                        <td>
+                            {% if line.source == 'manual' %}<span class="badge src-manual">قیمت دستی</span>
+                            {% elif line.source == 'purchase_avg' %}<span class="badge src-avg">میانگین خرید</span>
+                            {% else %}<span class="badge src-none">تعیین نشده</span>{% endif %}
+                        </td>
+                        <td class="text-muted small">{{ line.note }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="card-body text-muted small py-3">{{ group.empty }}</div>
+        {% endif %}
+    </div>
+    {% endfor %}
+
+</div>
+{% endblock %}

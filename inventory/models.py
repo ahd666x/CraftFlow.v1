@@ -42,6 +42,14 @@ class RawMaterial(models.Model):
         help_text="مثلاً قوطی ۴ لیتری = 4. صفر یعنی بسته‌بندی ثابت ندارد و مقدار دقیق تحویل داده می‌شود.",
     )
     is_active = models.BooleanField(default=True, verbose_name="فعال")
+    # r38 — قیمت‌گذاری حسابدار: اگر حسابدار این قیمت را پر کند، ملاک محاسبهٔ
+    # هزینهٔ مواد همان است؛ اگر خالی باشد از میانگین موزون حواله‌های خریدِ
+    # قیمت‌دار (StockMovement.unit_price) گرفته می‌شود.
+    manual_unit_price = models.DecimalField(
+        max_digits=12, decimal_places=0, null=True, blank=True,
+        verbose_name="قیمت واحد دستی (ریال)",
+        help_text="اگر پر شود ملاک قیمت‌گذاری است؛ در غیر این صورت میانگین حواله‌های خریدِ قیمت‌دار استفاده می‌شود.",
+    )
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="تاریخ ثبت")
 
     @property

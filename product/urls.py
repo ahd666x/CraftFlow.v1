@@ -1,6 +1,8 @@
 # urls.py
 from django.urls import path, register_converter
 from . import views
+from . import views_pricing
+from . import views_gallery
 from django.contrib import admin
 from django.urls import path, include
 from django.contrib.auth import views as auth_views
@@ -152,6 +154,16 @@ path('orders/<int:order_id>/combined-print/', views.order_combined_print, name='
     path('ajax/load-product-colors/<int:product_id>/', views.ajax_load_product_colors, name='ajax_load_product_colors'),
     path('products/create/', views.product_create, name='product_create'),
     path('products/<int:product_id>/edit/', views.product_edit, name='product_edit'),
+
+    # ---- قیمت‌گذاری (r38) — صفحات حسابدار ----
+    path('pricing/materials/', views_pricing.pricing_material_prices, name='pricing_material_prices'),
+    path('pricing/', views_pricing.pricing_product_list, name='pricing_product_list'),
+    path('pricing/<int:product_id>/', views_pricing.pricing_product_detail, name='pricing_product_detail'),
+
+    # ---- گالری محصول (r38) ----
+    path('products/<int:product_id>/gallery/upload/', views_gallery.gallery_upload, name="gallery_upload"),
+    path('products/<int:product_id>/gallery/<int:image_id>/update/', views_gallery.gallery_update, name="gallery_update"),
+    path('products/<int:product_id>/gallery/<int:image_id>/delete/', views_gallery.gallery_delete, name="gallery_delete"),
     path('ajax/create-part/', views.ajax_create_part, name='ajax_create_part'),
     path('ajax/get-part/<int:part_id>/', views.ajax_get_part, name='ajax_get_part'),
     path('ajax/edit-part/<int:part_id>/', views.ajax_edit_part, name='ajax_edit_part'),

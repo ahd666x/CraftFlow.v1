@@ -1160,6 +1160,7 @@ def material_detail_api(request, material_id):
         'unit': material.unit,
         'min_stock_alert': str(material.min_stock_alert),
         'pack_size': str(material.pack_size or 0),
+        'manual_unit_price': str(material.manual_unit_price or ''),
         'stock': str(material.current_stock),
         'is_active': material.is_active,
     })

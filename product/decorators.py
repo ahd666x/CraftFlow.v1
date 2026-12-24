@@ -130,6 +130,22 @@ def admin_required(view_func=None, redirect_url='/orderlist/',
     return _optional(apply)(view_func) if view_func else _optional(apply)
 
 
+def pricing_panel_required(view_func=None, redirect_url='/orderlist/',
+                           error='دسترسی غیرمجاز. این بخش مخصوص حسابدار/مدیریت است.'):
+    """صفحات قیمت‌گذاری (r38): superuser + حساب staff پنل.
+
+    حسابدار با «همان حساب staff» وارد می‌شود و فقط این صفحات را می‌بیند؛
+    بنابراین شرط اینجا is_staff است نه عضویت گروه.
+    """
+    def apply(vf):
+        return _gate(
+            lambda user, request: getattr(user, 'is_authenticated', False)
+            and (user.is_superuser or user.is_staff),
+            redirect_url, error,
+        )(vf)
+    return _optional(apply)(view_func) if view_func else _optional(apply)
+
+
 def internal_read_admin_write(view_func=None, redirect_url='/orderlist/',
                               error='دسترسی غیرمجاز. ثبت تغییرات فقط برای ادمین مجاز است.'):
     """ویوهای مخلوط (مثل صفحات نقاشی GET+POST): متد امن برای superuser+گروه «1»؛

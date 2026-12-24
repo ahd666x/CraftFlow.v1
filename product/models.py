@@ -1001,6 +1001,46 @@ STATION_CHOICES = [
 ]
 
 
+class ProductMaterialRequirement(models.Model):
+    """
+    مواد مصرفی غیرورقی یک محصول — یراق‌آلات و ملزومات نجاری/مونتاژ.
+
+    فرمول ساخت (ProductBOM) فقط قطعات ورقی را می‌شناسد؛ ریل، لولا، پیچ،
+    چسب و امثال آن هیچ‌جا به محصول وصل نبودند. این مدل همان حلقهٔ گمشده است:
+    برای هر محصول مشخص می‌کند «از هر مادهٔ اولیهٔ انبار چقدر در هر واحد
+    محصول مصرف می‌شود» تا موتور قیمت‌گذاری (product.costing) بتواند هزینهٔ
+    یراق‌آلات را کنار هزینهٔ ورق و رنگ در یک صفحه نشان دهد.
+
+    این مدل فقط تعریفِ مقدار است؛ انبار را دستکاری نمی‌کند و به صف روزانهٔ
+    مواد کاری ندارد — مصرف واقعی انبار از همان مسیرهای قبلی ثبت می‌شود.
+    """
+
+    product = models.ForeignKey(
+        Product, on_delete=models.CASCADE,
+        related_name='material_requirements',
+        verbose_name="محصول",
+    )
+    raw_material = models.ForeignKey(
+        'inventory.RawMaterial', on_delete=models.PROTECT,
+        related_name='product_requirements',
+        verbose_name="مادهٔ اولیه",
+    )
+    consumption_per_unit = models.DecimalField(
+        max_digits=10, decimal_places=3, default=1,
+        verbose_name="مقدار مصرف به ازای هر واحد محصول",
+    )
+    note = models.CharField(max_length=200, blank=True, verbose_name="توضیح")
+
+    def __str__(self):
+        return f"{self.product.name} ← {self.raw_material.name} ({self.consumption_per_unit})"
+
+    class Meta:
+        verbose_name = "مادهٔ مصرفی محصول"
+        verbose_name_plural = "مواد مصرفی محصولات"
+        unique_together = ('product', 'raw_material')
+        ordering = ['product__name', 'raw_material__name']
+
+
 class ProductionTaskQuerySet(models.QuerySet):
     """
     queryset که مسیرهای دسته‌ایِ تغییر برنامهٔ نقاشی را هم به صف مواد روزانه وصل می‌کند.

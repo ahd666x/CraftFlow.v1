@@ -45,8 +45,9 @@
         </div>
     </div>
 
-    <form method="post" id="main-form">
+    <form method="post" id="main-form" enctype="multipart/form-data">
         {% csrf_token %}
+        <input type="hidden" name="consumables_json" id="consumables-json-input" value='[]'>
 
         {% if product_form.errors or formset.total_error_count %}
             <div class="alert alert-danger py-2 mb-4">
@@ -120,6 +121,11 @@
                         {{ product_form.dimension_fee.label_tag }}
                         {{ product_form.dimension_fee }}
                         {{ product_form.dimension_fee.errors }}
+                    </div>
+                    <div class="col-md-4">
+                        {{ product_form.image.label_tag }}
+                        {{ product_form.image }}
+                        {{ product_form.image.errors }}
                     </div>
                 </div>
 
@@ -225,6 +231,86 @@
             </div>
             </div>
         </div>
+
+        <!-- کارت مواد مصرفی (یراق‌آلات) — r38: ریل، لولا، پیچ، چسب و… -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-secondary text-white d-flex justify-content-between align-items-center p-0">
+                <button type="button" class="sec-toggle btn btn-link text-white text-decoration-none flex-grow-1 d-flex justify-content-between align-items-center px-3 py-2"
+                        data-bs-toggle="collapse" data-bs-target="#sec-consumables" aria-expanded="false" aria-controls="sec-consumables">
+                    <span><i class="bi bi-screwdriver"></i> مواد مصرفی (یراق‌آلات) <span class="badge bg-light text-dark ms-1" id="consumables-count-badge">۰ ردیف</span></span>
+                    <i class="bi bi-chevron-down chev"></i>
+                </button>
+                <button type="button" class="btn btn-light btn-sm me-2" id="add-consumable-row">
+                    <i class="bi bi-plus"></i> افزودن ردیف
+                </button>
+            </div>
+            <div class="collapse" id="sec-consumables">
+            <div class="card-body p-0">
+                <div class="px-3 pt-3 small text-muted">
+                    هر مادهٔ اولیهٔ انبار که برای یک واحد محصول مصرف می‌شود (به‌جز ورق و مواد نقاشی) اینجا مقدار مصرفش ثبت می‌شود.
+                </div>
+                <div class="table-responsive px-3 pb-3 pt-2">
+                    <table class="table table-bordered align-middle mb-0" id="consumables-table">
+                        <thead class="table-light">
+                            <tr>
+                                <th style="min-width:260px;">مادهٔ اولیه</th>
+                                <th style="width:170px;">مقدار مصرف هر واحد</th>
+                                <th>توضیح</th>
+                                <th style="width:70px;" class="text-center">حذف</th>
+                            </tr>
+                        </thead>
+                        <tbody id="consumables-rows"></tbody>
+                    </table>
+                </div>
+            </div>
+            </div>
+        </div>
+
+        {% if product %}
+        <!-- کارت تصاویر گالری — r38 -->
+        <div class="card shadow-sm mb-4">
+            <div class="card-header bg-dark text-white p-0">
+                <button type="button" class="sec-toggle btn btn-link text-white text-decoration-none w-100 d-flex justify-content-between align-items-center px-3 py-2"
+                        data-bs-toggle="collapse" data-bs-target="#sec-gallery" aria-expanded="false" aria-controls="sec-gallery">
+                    <span><i class="bi bi-images"></i> تصاویر گالری <span class="badge bg-light text-dark ms-1" id="gallery-count-badge">{{ gallery_images|length }}</span></span>
+                    <i class="bi bi-chevron-down chev"></i>
+                </button>
+            </div>
+            <div class="collapse" id="sec-gallery">
+            <div class="card-body">
+                <div class="d-flex gap-2 align-items-center mb-3">
+                    <input type="file" id="gallery-file-input" multiple accept="image/*" class="form-control" style="max-width:380px;">
+                    <button type="button" class="btn btn-primary btn-sm" id="gallery-upload-btn"><i class="bi bi-upload me-1"></i> بارگذاری</button>
+                    <div class="spinner-border spinner-border-sm text-primary d-none" id="gallery-spinner"></div>
+                </div>
+                <div class="row g-3" id="gallery-grid">
+                    {% for img in gallery_images %}
+                    <div class="col-md-3 col-sm-4 col-6 gallery-item" data-image-id="{{ img.id }}">
+                        <div class="card h-100">
+                            <img src="{{ img.image.url }}" class="card-img-top" style="height:140px;object-fit:cover;" alt="{{ img.alt_text }}">
+                            <div class="card-body p-2">
+                                <input type="text" class="form-control form-control-sm mb-1 gallery-alt" value="{{ img.alt_text }}">
+                                <div class="d-flex gap-1 align-items-center justify-content-between">
+                                    <div class="form-check form-switch mb-0">
+                                        <input class="form-check-input gallery-active" type="checkbox" {% if img.is_active %}checked{% endif %}>
+                                        <label class="form-check-label small">فعال</label>
+                                    </div>
+                                    <div class="d-flex align-items-center gap-1">
+                                        <input type="number" class="form-control form-control-sm gallery-sort" value="{{ img.sort_order }}" style="width:64px;" title="ترتیب نمایش">
+                                        <button type="button" class="btn btn-sm btn-outline-danger gallery-delete"><i class="bi bi-trash"></i></button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    {% empty %}
+                    <div class="col-12 text-muted small" id="gallery-empty">هنوز تصویری در گالری نیست.</div>
+                    {% endfor %}
+                </div>
+            </div>
+            </div>
+        </div>
+        {% endif %}
 
         <!-- کارت BOM — باز به‌صورت پیش‌فرض -->
         <div class="card shadow-sm mb-4">
@@ -598,4 +684,202 @@ const PAINTING_MATERIALS_API = "{% url 'product_color_part_materials_api' %}";
         });
     });
     </script>
+
+    {# ---- r38: مواد مصرفی (یراق‌آلات) ---- #}
+    {{ raw_materials|json_script:"consumables-data" }}
+    {{ consumables_initial|json_script:"consumables-initial-data" }}
+    <script>
+    (function () {
+        const RAW_MATERIALS = JSON.parse(document.getElementById('consumables-data').textContent || '[]');
+        const tbody = document.getElementById('consumables-rows');
+        const jsonInput = document.getElementById('consumables-json-input');
+        const countBadge = document.getElementById('consumables-count-badge');
+        if (!tbody || !jsonInput) return;
+
+        function toFa(n) {
+            return String(n).replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[d]);
+        }
+
+        function materialOptions(selectedId) {
+            let html = '<option value="">— انتخاب ماده —</option>';
+            RAW_MATERIALS.forEach(m => {
+                const sel = (selectedId && String(m.id) === String(selectedId)) ? ' selected' : '';
+                html += `<option value="${m.id}"${sel}>${m.name} — ${m.unit}</option>`;
+            });
+            return html;
+        }
+
+        function addRow(row) {
+            const tr = document.createElement('tr');
+            tr.className = 'consumable-row';
+            tr.innerHTML = `
+                <td><select class="form-select form-select-sm consumable-material">${materialOptions(row && row.raw_material_id)}</select></td>
+                <td><input type="number" min="0" step="0.001" class="form-control form-control-sm consumable-qty" value="${row && row.consumption_per_unit ? row.consumption_per_unit : '1'}"></td>
+                <td><input type="text" class="form-control form-control-sm consumable-note" value="${row && row.note ? row.note : ''}" maxlength="200"></td>
+                <td class="text-center">
+                    <button type="button" class="btn btn-sm btn-outline-danger consumable-delete"><i class="bi bi-trash"></i></button>
+                </td>`;
+            tbody.appendChild(tr);
+            tr.querySelector('.consumable-delete').addEventListener('click', function () {
+                tr.remove();
+                sync();
+            });
+        }
+
+        function sync() {
+            const rows = [];
+            tbody.querySelectorAll('.consumable-row').forEach(tr => {
+                const mid = tr.querySelector('.consumable-material').value;
+                if (!mid) return;
+                rows.push({
+                    raw_material_id: parseInt(mid, 10),
+                    consumption_per_unit: tr.querySelector('.consumable-qty').value || '0',
+                    note: tr.querySelector('.consumable-note').value || ''
+                });
+            });
+            jsonInput.value = JSON.stringify(rows);
+            if (countBadge) countBadge.textContent = toFa(rows.length) + ' ردیف';
+        }
+
+        tbody.addEventListener('input', sync);
+        tbody.addEventListener('change', sync);
+        document.getElementById('add-consumable-row').addEventListener('click', function () {
+            addRow(null);
+            sync();
+            const sec = document.getElementById('sec-consumables');
+            if (!sec.classList.contains('show')) {
+                bootstrap.Collapse.getOrCreateInstance(sec).show();
+            }
+        });
+
+        (JSON.parse(document.getElementById('consumables-initial-data').textContent || '[]')).forEach(addRow);
+        sync();
+    })();
+    </script>
+
+    {% if product %}
+    {# ---- r38: گالری تصاویر ---- #}
+    <script>
+    (function () {
+        const productId = {{ product.id }};
+        const csrf = App.getCSRFToken();
+        const grid = document.getElementById('gallery-grid');
+        const spinner = document.getElementById('gallery-spinner');
+        if (!grid) return;
+
+        function emptyEl() { return document.getElementById('gallery-empty'); }
+
+        function notify(message, type) {
+            if (typeof App !== 'undefined' && App.showToast) {
+                App.showToast(message, type);
+            }
+        }
+
+        function itemHtml(img) {
+            return `
+                <img src="${img.url}" class="card-img-top" style="height:140px;object-fit:cover;" alt="${img.alt_text || ''}">
+                <div class="card-body p-2">
+                    <input type="text" class="form-control form-control-sm mb-1 gallery-alt" value="${img.alt_text || ''}">
+                    <div class="d-flex gap-1 align-items-center justify-content-between">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input gallery-active" type="checkbox" ${img.is_active ? 'checked' : ''}>
+                            <label class="form-check-label small">فعال</label>
+                        </div>
+                        <div class="d-flex align-items-center gap-1">
+                            <input type="number" class="form-control form-control-sm gallery-sort" value="${img.sort_order ?? 0}" style="width:64px;" title="ترتیب نمایش">
+                            <button type="button" class="btn btn-sm btn-outline-danger gallery-delete"><i class="bi bi-trash"></i></button>
+                        </div>
+                    </div>
+                </div>`;
+        }
+
+        function bindItem(item) {
+            const id = item.dataset.imageId;
+            const alt = item.querySelector('.gallery-alt');
+            const active = item.querySelector('.gallery-active');
+            const sort = item.querySelector('.gallery-sort');
+
+            let t = null;
+            function pushUpdate() {
+                clearTimeout(t);
+                t = setTimeout(() => {
+                    fetch(`/products/${productId}/gallery/${id}/update/`, {
+                        method: 'POST',
+                        headers: { 'X-CSRFToken': csrf },
+                        body: new URLSearchParams({
+                            alt_text: alt.value,
+                            is_active: active.checked ? 'true' : 'false',
+                            sort_order: sort.value || '0'
+                        })
+                    });
+                }, 400);
+            }
+            alt.addEventListener('input', pushUpdate);
+            active.addEventListener('change', pushUpdate);
+            sort.addEventListener('input', pushUpdate);
+
+            item.querySelector('.gallery-delete').addEventListener('click', function () {
+                fetch(`/products/${productId}/gallery/${id}/delete/`, {
+                    method: 'POST',
+                    headers: { 'X-CSRFToken': csrf }
+                }).then(() => {
+                    item.remove();
+                    if (!grid.querySelector('.gallery-item')) {
+                        grid.innerHTML = '<div class="col-12 text-muted small" id="gallery-empty">هنوز تصویری در گالری نیست.</div>';
+                    }
+                    refreshCount();
+                    notify('تصویر حذف شد.', 'success');
+                });
+            });
+        }
+
+        function refreshCount() {
+            const badge = document.getElementById('gallery-count-badge');
+            if (badge) badge.textContent = grid.querySelectorAll('.gallery-item').length;
+        }
+
+        function addItem(img) {
+            const empty = emptyEl();
+            if (empty) empty.remove();
+            const col = document.createElement('div');
+            col.className = 'col-md-3 col-sm-4 col-6 gallery-item';
+            col.dataset.imageId = img.id;
+            const card = document.createElement('div');
+            card.className = 'card h-100';
+            card.innerHTML = itemHtml(img);
+            col.appendChild(card);
+            grid.appendChild(col);
+            bindItem(col);
+            refreshCount();
+        }
+
+        document.querySelectorAll('#gallery-grid .gallery-item').forEach(bindItem);
+
+        document.getElementById('gallery-upload-btn').addEventListener('click', function () {
+            const input = document.getElementById('gallery-file-input');
+            if (!input.files.length) {
+                notify('اول تصویر انتخاب کنید.', 'warning');
+                return;
+            }
+            const fd = new FormData();
+            Array.from(input.files).forEach(f => fd.append('images', f));
+            spinner.classList.remove('d-none');
+            fetch(`/products/${productId}/gallery/upload/`, {
+                method: 'POST',
+                headers: { 'X-CSRFToken': csrf },
+                body: fd
+            }).then(r => r.json()).then(data => {
+                spinner.classList.add('d-none');
+                if (data.ok) {
+                    data.created.forEach(addItem);
+                    input.value = '';
+                    notify('تصاویر بارگذاری شد.', 'success');
+                } else {
+                    notify(data.error || 'بارگذاری ناموفق بود.', 'danger');
+                }
+            }).catch(() => spinner.classList.add('d-none'));
+        });
+    })();
+    </script>
+    {% endif %}
 {% endblock %}

@@ -31,6 +31,8 @@ from django.contrib import messages
 from django.db import transaction
 
 from instructions.utils import collect_item_instructions
+from inventory.models import RawMaterial
+from .consumables import apply_consumables, consumables_initial, parse_consumables_json
 from .models import Order, Customer, OrderItem, Color, Product, ProductCategory
 from .model3d_recipes import FAMILY_CHOICES
 from .forms import CustomerInfoForm, OrderItemForm, ColorSelectionForm
@@ -4777,6 +4779,14 @@ from .forms import ProductCreateForm, PartForm, BOMRowForm
 # -------------------------------------------------------------------
 # ویوهای محصول
 # -------------------------------------------------------------------
+def _raw_materials():
+    """فهرست ماده‌های اولیهٔ فعال برای منوی انتخاب بخش «مواد مصرفی» فرم محصول (r38)."""
+    return [
+        {'id': m.id, 'name': str(m), 'unit': m.get_unit_display()}
+        for m in RawMaterial.objects.filter(is_active=True).order_by('name')
+    ]
+
+
 @login_required
 @admin_required
 def product_create(request):
@@ -4793,8 +4803,12 @@ def product_create(request):
     )
 
     if request.method == 'POST':
-        product_form = ProductCreateForm(request.POST)
+        product_form = ProductCreateForm(request.POST, request.FILES)
         formset = BOMFormSet(request.POST, prefix='bom')
+        consumables_rows, consumables_error = parse_consumables_json(request.POST.get('consumables_json'))
+
+        if consumables_error:
+            product_form.add_error(None, consumables_error)
 
         if product_form.is_valid() and formset.is_valid():
             with transaction.atomic():
@@ -4822,6 +4836,9 @@ def product_create(request):
                 # خودترمیمی بارکد: قطعات بدون بارکد، الگوی «کد محصول.طولxعرض» می‌گیرند
                 fill_missing_barcodes(product)
 
+                # r38 — ذخیرهٔ مواد مصرفی (یراق‌آلات) محصول
+                apply_consumables(product, consumables_rows)
+
                 messages.success(request, '✅ محصول و قطعات با موفقیت ذخیره شدند.')
                 return redirect('admin_product_list')
     else:
@@ -4834,6 +4851,8 @@ def product_create(request):
         'product': None,
         'materials': Material.objects.all(),      
         'all_parts': Part.objects.all(),          
+        'raw_materials': _raw_materials(),
+        'consumables_initial': [],
     }
     return render(request, 'product_create.html', context)
 
@@ -4855,8 +4874,12 @@ def product_edit(request, product_id):
     )
 
     if request.method == 'POST':
-        product_form = ProductCreateForm(request.POST, instance=product)
+        product_form = ProductCreateForm(request.POST, request.FILES, instance=product)
         formset = BOMFormSet(request.POST, prefix='bom', instance=product)
+        consumables_rows, consumables_error = parse_consumables_json(request.POST.get('consumables_json'))
+
+        if consumables_error:
+            product_form.add_error(None, consumables_error)
 
         if product_form.is_valid() and formset.is_valid():
             with transaction.atomic():
@@ -4884,6 +4907,9 @@ def product_edit(request, product_id):
                 # خودترمیمی بارکد: قطعات بدون بارکد، الگوی «کد محصول.طولxعرض» می‌گیرند
                 fill_missing_barcodes(product)
 
+                # r38 — ذخیرهٔ مواد مصرفی (یراق‌آلات) محصول
+                apply_consumables(product, consumables_rows)
+
                 messages.success(request, '✅ محصول با موفقیت ویرایش شد.')
                 return redirect('admin_product_list')
     else:
@@ -4903,6 +4929,9 @@ def product_edit(request, product_id):
         'paint_parts_count': paint_parts_count,
         'materials': Material.objects.all(),      
         'all_parts': Part.objects.all(),          
+        'raw_materials': _raw_materials(),
+        'consumables_initial': consumables_initial(product),
+        'gallery_images': product.gallery_images.all(),
     }
     return render(request, 'product_create.html', context)
 
