@@ -21,30 +21,24 @@
             {% csrf_token %}
 
             <div class="space-y-3">
+                {# روش‌ها از پنل ادمین (پرداخت‌ها > روش‌های پرداخت) مدیریت می‌شوند؛ ردیفی تعریف نشده باشد، درگاه پیش‌فرض تنظیمات نمایش داده می‌شود #}
+                {% for m in methods %}
                 <div class="relative">
-                    <input type="radio" id="gateway-zarinpal" name="gateway" value="zarinpal" checked
-                           class="peer sr-only">
-                    <label for="gateway-zarinpal"
+                    <input type="radio" id="method-{{ m.id }}" name="method_id" value="{{ m.id }}"
+                           {% if forloop.first %}checked{% endif %} class="peer sr-only">
+                    <label for="method-{{ m.id }}"
                            class="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-stone-200 p-4 transition-colors peer-checked:border-primary-600 peer-checked:bg-primary-50 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-600 peer-focus-visible:ring-offset-2">
                         <div>
-                            <p class="font-semibold">پرداخت آنلاین (زرین‌پال)</p>
-                            <p class="text-sm text-stone-500">پرداخت امن با کارت بانکی</p>
+                            <p class="font-semibold">{{ m.name }}</p>
+                            {% if m.description %}<p class="text-sm text-stone-500">{{ m.description }}</p>{% endif %}
                         </div>
                     </label>
                 </div>
-
-                <div class="relative">
-                    <input type="radio" id="gateway-cod" name="gateway" value="cash_on_delivery"
-                           class="peer sr-only">
-                    {# radio بدون label نامرئی ولی از نظر کیبورد قابل انتخاب بود — لیبل کامل #}
-                    <label for="gateway-cod"
-                           class="flex cursor-pointer items-center gap-3 rounded-xl border-2 border-stone-200 p-4 transition-colors peer-checked:border-primary-600 peer-checked:bg-primary-50 peer-focus-visible:ring-2 peer-focus-visible:ring-primary-600 peer-focus-visible:ring-offset-2">
-                        <div>
-                            <p class="font-semibold">پرداخت درب منزل</p>
-                            <p class="text-sm text-stone-500">پرداخت نقدی هنگام تحویل</p>
-                        </div>
-                    </label>
-                </div>
+                {% empty %}
+                <p class="rounded-lg bg-amber-50 p-4 text-sm text-amber-800">
+                    در حال حاضر روش پرداختی فعال نیست؛ لطفاً با پشتیبانی تماس بگیرید.
+                </p>
+                {% endfor %}
             </div>
 
             <button type="submit" class="btn-primary w-full py-3 text-base" :disabled="submitting" :class="{'opacity-50 cursor-wait': submitting}">

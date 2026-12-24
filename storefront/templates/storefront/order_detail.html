@@ -14,7 +14,8 @@
 
     <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 class="text-2xl font-bold">سفارش {{ order.id|fa_number }}</h1>
-        <span class="badge-status {{ order.status }}">{{ order.get_status_display }}</span>
+        {# وضعیت‌های داخلی تولید (مثل «برنامه‌ریزی شده») نباید به مشتری نمایش داده شود — timeline بالای صفحه وضعیت واقعی را نشان می‌دهد #}
+        {% if order.status != 'planned' %}<span class="badge-status {{ order.status }}">{{ order.get_status_display }}</span>{% endif %}
     </div>
 
     {% if is_cancelled %}
@@ -150,15 +151,7 @@
                     {% if can_see_prices %}<p class="text-xs text-stone-500">ریال</p>{% endif %}
                 </div>
 
-                {# Estimated delivery #}
-                <div class="mt-4 p-3 rounded-lg bg-primary-50 border border-primary-100">
-                    <div class="flex items-center gap-2 text-sm text-primary-800">
-                        <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-                        </svg>
-                        <span>زمان تحویل تقریبی: {{ site_settings.estimated_delivery_min }} تا {{ site_settings.estimated_delivery_max }} روز کاری</span>
-                    </div>
-                </div>
+                {# برچسب «زمان تحویل تقریبی» طبق درخواست مالک حذف شد #}
 
                 {% if not is_locked %}
                 <div class="mt-4">

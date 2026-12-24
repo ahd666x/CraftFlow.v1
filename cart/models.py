@@ -78,19 +78,10 @@ class Cart(TimeStampedModel):
     def final_price(self):
         return max(self.total_price - self.discount_amount + self.shipping_cost + self.tax_amount, 0)
 
-    @cached_property
-    def estimated_delivery_min(self):
-        return self._site_settings.estimated_delivery_min
-
-    @cached_property
-    def estimated_delivery_max(self):
-        return self._site_settings.estimated_delivery_max
-
     def _clear_cached_properties(self):
         """Clear cached properties when cart items change."""
         for attr in ['total_items', 'total_price', 'discount_amount', 'shipping_cost',
-                     'tax_amount', 'final_price', 'estimated_delivery_min',
-                     'estimated_delivery_max', '_site_settings', '_cached_items']:
+                     'tax_amount', 'final_price', '_site_settings', '_cached_items']:
             self.__dict__.pop(attr, None)
 
 

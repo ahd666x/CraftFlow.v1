@@ -15,7 +15,7 @@ class CartAdmin(admin.ModelAdmin):
     list_display = ['id', 'user', 'session_key', 'total_items', 'total_price', 'discount', 'final_price', 'created_at']
     list_filter = ['created_at', 'discount']
     search_fields = ['user__username', 'session_key']
-    readonly_fields = ['total_items', 'total_price', 'discount_amount', 'shipping_cost', 'tax_amount', 'final_price', 'estimated_delivery_min', 'estimated_delivery_max']
+    readonly_fields = ['total_items', 'total_price', 'discount_amount', 'shipping_cost', 'tax_amount', 'final_price']
     inlines = [CartItemInline]
 
     def has_add_permission(self, request):

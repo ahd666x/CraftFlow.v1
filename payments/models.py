@@ -5,6 +5,7 @@
 `Order` ارجاع می‌دهیم. `Payment` یک رکورد یک‌تایی برای هر سفارش ایجاد می‌کند
 و `Transaction` رکورد هر تلاش پرداخت (مثلاً verify قراردادی زرین‌پال) است.
 """
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from storefront.base import TimeStampedModel
@@ -52,3 +53,41 @@ class Transaction(TimeStampedModel):
 
     def __str__(self):
         return f"تراکنش {self.ref_id or self.id}"
+
+
+class PaymentMethod(TimeStampedModel):
+    """
+    روش‌های پرداخت فروشگاه — کاملاً از پنل ادمین قابل افزودن/ویرایش/غیرفعال‌سازی.
+
+    `gateway_code` باید یکی از کلیدهای ثبت‌شده در PaymentGatewayFactory باشد
+    (فعلاً: zarinpal / cash_on_delivery). نام و توضیحِ نمایشی و ترتیبِ ارائه به
+    مشتری همین‌جا اداره می‌شود؛ منطق پرداخت هر درگاه دست‌نخورده می‌ماند.
+    """
+
+    name = models.CharField(max_length=100, verbose_name="نام نمایشی")
+    gateway_code = models.CharField(max_length=50, verbose_name="کد درگاه")
+    description = models.CharField(max_length=200, blank=True, verbose_name="توضیح برای مشتری")
+    is_active = models.BooleanField(default=True, verbose_name="فعال")
+    sort_order = models.PositiveIntegerField(default=0, verbose_name="ترتیب نمایش")
+
+    class Meta:
+        verbose_name = "روش پرداخت"
+        verbose_name_plural = "روش‌های پرداخت"
+        ordering = ['sort_order', 'id']
+
+    def __str__(self):
+        return f"{self.name} ({self.gateway_code})"
+
+    def clean(self):
+        from .gateways import PaymentGatewayFactory
+        allowed = getattr(PaymentGatewayFactory, '_gateways', {}) or {}
+        if self.gateway_code not in allowed:
+            raise ValidationError({
+                'gateway_code': 'کد درگاه در سیستم ثبت نشده است؛ مقادیر معتبر: '
+                                + '، '.join(sorted(allowed)),
+            })
+
+    @classmethod
+    def active_methods(cls):
+        """روش‌های فعال به ترتیب نمایش — برای صفحه انتخاب روش پرداخت."""
+        return list(cls.objects.filter(is_active=True).order_by('sort_order', 'id'))

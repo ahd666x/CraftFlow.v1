@@ -16,7 +16,8 @@
                 <div>
                     <span class="font-semibold">سفارش {{ order.id }}</span>
                     <span class="mr-3 text-sm text-stone-500">{{ order.created_at|persian_date:'%d %B %Y'|fa_number }}</span>
-                    <span class="badge bg-stone-100 text-stone-700">{{ order.get_status_display }}</span>
+                    {# وضعیت داخلی تولید «برنامه‌ریزی شده» به مشتری نمایش داده نمی‌شود #}
+                    {% if order.status != 'planned' %}<span class="badge bg-stone-100 text-stone-700">{{ order.get_status_display }}</span>{% endif %}
                 </div>
                 <div class="text-left">
                     <span class="block text-xs text-stone-500">{{ order.items.all|length }} آیتم</span>

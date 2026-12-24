@@ -62,16 +62,10 @@
     </div>
     <p class="mt-1 text-xs text-stone-500">ریال</p>
 
-    {# Estimated delivery #}
+    {# یادداشت ارسال رایگان — برچسب «زمان تحویل تقریبی» طبق درخواست مالک حذف شد #}
     <div class="mt-4 p-3 rounded-lg bg-primary-50 border border-primary-100">
-        <div class="flex items-center gap-2 text-sm text-primary-800">
-            <svg class="h-5 w-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/>
-            </svg>
-            <span>زمان تحویل تقریبی: {{ cart.estimated_delivery_min|fa_number }} تا {{ cart.estimated_delivery_max|fa_number }} روز کاری</span>
-        </div>
         {% if can_see_prices and cart.shipping_cost > 0 %}
-        <p class="mt-1 text-xs text-primary-700">سفارش‌های بالای {{ site_settings.free_shipping_threshold|fa_price }} ریال، ارسال رایگان دارند.</p>
+        <p class="text-xs text-primary-700">سفارش‌های بالای {{ site_settings.free_shipping_threshold|fa_price }} ریال، ارسال رایگان دارند.</p>
         {% endif %}
     </div>
 

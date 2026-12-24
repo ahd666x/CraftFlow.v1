@@ -14,8 +14,25 @@ from django.utils import timezone
 from django.contrib import messages
 
 from product.models import Order
-from .models import Payment, Transaction
+from .models import Payment, PaymentMethod, Transaction
 from .gateways import PaymentGatewayFactory
+
+
+def _display_methods():
+    """
+    روش‌های پرداخت قابل‌نمایش به مشتری.
+
+    ردیف‌های فعال PaymentMethod (مدیریت از پنل ادمین) ملاک‌اند؛ اگر ادمین هنوز
+    هیچ ردیفی نساخته باشد، با درگاه پیش‌فرضِ تنظیمات رفتار قدیمی حفظ می‌شود تا
+    تسویه هیچ‌وقت خالی نماند.
+    """
+    methods = PaymentMethod.active_methods()
+    if methods:
+        return methods
+    default = getattr(settings, 'DEFAULT_PAYMENT_GATEWAY', 'zarinpal')
+    if default in (PaymentGatewayFactory._gateways or {}):
+        return [PaymentMethod(name='پرداخت آنلاین', gateway_code=default)]
+    return []
 
 
 def _finish_payment(request, payment, result):
@@ -87,7 +104,19 @@ def payment_create(request, order_id):
         payment.save(update_fields=['amount', 'authority', 'status'])
 
     if request.method == 'POST':
-        gateway_name = request.POST.get('gateway', payment.gateway)
+        # انتخاب روش پرداخت: اولویت با method_id (روش‌های تعریف‌شده در پنل)؛
+        # پارامتر قدیمی gateway فقط برای سازگاری و حالت بدون ردیفِ ادمین است.
+        method = None
+        method_id = request.POST.get('method_id')
+        if method_id:
+            method = PaymentMethod.objects.filter(id=method_id, is_active=True).first()
+            if method is None:
+                return render(request, 'payments/payment_error.html',
+                              {'error': 'روش پرداخت انتخاب‌شده معتبر یا فعال نیست.', 'order': order})
+            gateway_name = method.gateway_code
+        else:
+            gateway_name = request.POST.get('gateway', payment.gateway)
+
         allowed_gateways = getattr(PaymentGatewayFactory, '_gateways', {}) or {}
         if gateway_name not in allowed_gateways:
             return render(request, 'payments/payment_error.html',
@@ -104,7 +133,8 @@ def payment_create(request, order_id):
                       {'error': result.get('error'), 'order': order})
 
     # GET request - show payment method selection
-    return render(request, 'payments/payment_create.html', {'order': order, 'payment': payment})
+    return render(request, 'payments/payment_create.html',
+                  {'order': order, 'payment': payment, 'methods': _display_methods()})
 
 
 @login_required

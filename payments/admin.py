@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Payment, Transaction
+from .models import Payment, PaymentMethod, Transaction
 
 
 class TransactionInline(admin.TabularInline):
@@ -37,3 +37,14 @@ class TransactionAdmin(admin.ModelAdmin):
 
     def has_change_permission(self, request, obj=None):
         return False
+
+
+@admin.register(PaymentMethod)
+class PaymentMethodAdmin(admin.ModelAdmin):
+    """روش‌های پرداخت فروشگاه — افزودن/ویرایش/فعال‌وغیرفعال‌سازی از پنل ادمین."""
+
+    list_display = ['name', 'gateway_code', 'description', 'is_active', 'sort_order']
+    list_editable = ['is_active', 'sort_order']
+    list_filter = ['is_active', 'gateway_code']
+    search_fields = ['name', 'description']
+    ordering = ['sort_order', 'id']
