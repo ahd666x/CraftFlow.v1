@@ -1,10 +1,10 @@
 """
-صفحات قیمت‌گذاری — حسابدار-پسند (r38).
+صفحات قیمت‌گذاری — حسابدار-پسند (r38 + مصرف ابعادی).
 
 سه صفحهٔ ساده بدون هیچ اصطلاح تخصصی برش/انبار:
     * لیست قیمت تولید محصولات     → ``pricing_product_list``
     * جزئیات هزینهٔ یک محصول      → ``pricing_product_detail``
-      (ورق MDF + مواد نقاشی + یراق‌آلات همه در یک صفحه)
+      (ورق MDF + چوب + مواد نقاشی + یراق‌آلات همه در یک صفحه)
     * قیمت مواد اولیه             → ``pricing_material_prices``
 
 دسترسی: همان حساب staff پنل (``@pricing_panel_required``).
@@ -44,6 +44,7 @@ def pricing_product_list(request):
         rows.append({
             'product': product,
             'sheets_total': breakdown['sheets_total'],
+            'woods_total': breakdown['woods_total'],
             'paint_total': breakdown['paint_total'],
             'hardware_total': breakdown['hardware_total'],
             'total_cost': breakdown['total_cost'],
@@ -90,25 +91,40 @@ def pricing_product_detail(request, product_id):
 
     groups = [
         {
-            'title': 'ورق MDF',
+            'key': 'sheets',
+            'title': 'ورق‌های MDF',
             'icon': 'bi-layers',
             'rows': breakdown['sheets'],
             'total': breakdown['sheets_total'],
+            'has_pieces': True,
             'empty': 'برای این محصول هنوز قطعه/ورقی در فرمول ساخت تعریف نشده است.',
         },
         {
-            'title': 'مواد نقاشی',
-            'icon': 'bi-brush',
-            'rows': breakdown['paint'],
-            'total': breakdown['paint_total'],
-            'empty': 'فرمول مصرف مواد نقاشی برای این محصول ثبت نشده است.',
+            'key': 'woods',
+            'title': 'چوب‌ها',
+            'icon': 'bi-tree',
+            'rows': breakdown['woods'],
+            'total': breakdown['woods_total'],
+            'has_pieces': True,
+            'empty': 'قطعهٔ چوبی (مادهٔ اولیهٔ متر مکعبی) در فرمول ساخت این محصول تعریف نشده است.',
         },
         {
+            'key': 'hardware',
             'title': 'یراق‌آلات و ملزومات مونتاژ',
             'icon': 'bi-screwdriver',
             'rows': breakdown['hardware'],
             'total': breakdown['hardware_total'],
+            'has_pieces': False,
             'empty': 'مواد مصرفی (ریل، لولا، پیچ، چسب و…) برای این محصول ثبت نشده است — از صفحهٔ ویرایش محصول، بخش «مواد مصرفی».',
+        },
+        {
+            'key': 'paint',
+            'title': 'مواد نقاشی',
+            'icon': 'bi-brush',
+            'rows': breakdown['paint'],
+            'total': breakdown['paint_total'],
+            'has_pieces': False,
+            'empty': 'فرمول مصرف مواد نقاشی برای این محصول ثبت نشده است.',
         },
     ]
 

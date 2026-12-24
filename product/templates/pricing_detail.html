@@ -12,6 +12,22 @@
     .src-manual { background: #e7f5ee; color: #146c43; }
     .src-avg { background: #eef2f7; color: #33415c; }
     .src-none { background: #fff3cd; color: #664d03; }
+
+    /* ردیف متریالِ دارای قطعه: کلیک‌پذیر */
+    tr.material-toggle { cursor: pointer; }
+    tr.material-toggle:hover { background: #f8f9ff; }
+    tr.material-toggle .chev { transition: transform .15s ease; }
+    tr.material-toggle.open .chev { transform: rotate(180deg); }
+    tr.pieces-row { display: none; background: #fbfcff; }
+    tr.pieces-row.open { display: table-row; }
+    .pieces-title {
+        font-size: .78rem;
+        color: #5b6478;
+        background: #eef1f8;
+        border-radius: 8px;
+        padding: .35rem .6rem;
+        display: inline-block;
+    }
 </style>
 {% endblock %}
 
@@ -49,40 +65,50 @@
         </div>
     {% endif %}
 
+    {# ── کارت‌های جمع هزینهٔ مواد — فقط هزینه‌ها، تفکیک‌شده به چهار بخش ── #}
     <div class="row g-3 mb-4">
-        <div class="col-md-3">
-            <div class="card summary-card shadow-sm h-100">
+        <div class="col">
+            <div class="card summary-card shadow-sm h-100 border-0 border-top border-primary border-3">
                 <div class="card-body text-center">
-                    <div class="text-muted small mb-1">جمع هزینهٔ مواد</div>
+                    <div class="text-muted small mb-1"><i class="bi bi-layers me-1"></i>جمع ورق‌ها</div>
+                    <div class="fs-5 fw-bold">{{ b.sheets_total|intcomma }}</div>
+                    <div class="text-muted small">MDF — متر مربع</div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card summary-card shadow-sm h-100 border-0 border-top border-success border-3">
+                <div class="card-body text-center">
+                    <div class="text-muted small mb-1"><i class="bi bi-tree me-1"></i>جمع چوب‌ها</div>
+                    <div class="fs-5 fw-bold">{{ b.woods_total|intcomma }}</div>
+                    <div class="text-muted small">متر مکعب</div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card summary-card shadow-sm h-100 border-0 border-top border-warning border-3">
+                <div class="card-body text-center">
+                    <div class="text-muted small mb-1"><i class="bi bi-screwdriver me-1"></i>جمع یراق</div>
+                    <div class="fs-5 fw-bold">{{ b.hardware_total|intcomma }}</div>
+                    <div class="text-muted small">یراق‌آلات و مونتاژ</div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card summary-card shadow-sm h-100 border-0 border-top border-info border-3">
+                <div class="card-body text-center">
+                    <div class="text-muted small mb-1"><i class="bi bi-brush me-1"></i>جمع مواد نقاشی</div>
+                    <div class="fs-5 fw-bold">{{ b.paint_total|intcomma }}</div>
+                    <div class="text-muted small">رنگ و پوشش</div>
+                </div>
+            </div>
+        </div>
+        <div class="col">
+            <div class="card summary-card shadow-sm h-100 bg-dark text-white">
+                <div class="card-body text-center">
+                    <div class="small mb-1 opacity-75">جمع کل هزینهٔ مواد</div>
                     <div class="fs-4 fw-bold">{{ b.total_cost|intcomma }}</div>
-                    <div class="text-muted small">ریال برای {{ qty }} واحد</div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card summary-card shadow-sm h-100">
-                <div class="card-body text-center">
-                    <div class="text-muted small mb-1">قیمت فروش</div>
-                    <div class="fs-5 fw-bold">{{ b.sale_price|intcomma }}</div>
-                    <div class="text-muted small">ریال برای {{ qty }} واحد</div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card summary-card shadow-sm h-100 {% if b.margin < 0 %}border-danger{% endif %}">
-                <div class="card-body text-center">
-                    <div class="text-muted small mb-1">حاشیه (فروش − مواد)</div>
-                    <div class="fs-5 fw-bold {% if b.margin < 0 %}text-danger{% else %}text-success{% endif %}">{{ b.margin|intcomma }}</div>
-                    <div class="text-muted small">{% if b.margin_percent %}{{ b.margin_percent }}٪ از فروش{% endif %}</div>
-                </div>
-            </div>
-        </div>
-        <div class="col-md-3">
-            <div class="card summary-card shadow-sm h-100">
-                <div class="card-body text-center">
-                    <div class="text-muted small mb-1">هزینهٔ هر واحد محصول</div>
-                    <div class="fs-5 fw-bold">{{ b.unit_cost_total|intcomma }}</div>
-                    <div class="text-muted small">ورق {{ b.sheets_total|intcomma }} + رنگ {{ b.paint_total|intcomma }} + یراق {{ b.hardware_total|intcomma }}</div>
+                    <div class="small opacity-75">ریال برای {{ qty|floatformat:0 }} واحد</div>
                 </div>
             </div>
         </div>
@@ -91,7 +117,12 @@
     {% for group in groups %}
     <div class="card shadow-sm mb-4">
         <div class="card-header bg-white d-flex justify-content-between align-items-center">
-            <h6 class="mb-0"><i class="bi {{ group.icon }} me-2"></i>{{ group.title }}</h6>
+            <h6 class="mb-0">
+                <i class="bi {{ group.icon }} me-2"></i>{{ group.title }}
+                {% if group.has_pieces %}
+                    <span class="text-muted small fw-normal">(برای دیدن جزئیات قطعات، روی هر متریال کلیک کنید)</span>
+                {% endif %}
+            </h6>
             <span class="fw-bold num">{{ group.total|intcomma }} ریال</span>
         </div>
         {% if group.rows %}
@@ -99,7 +130,7 @@
             <table class="table table-sm cost-table mb-0">
                 <thead class="table-light">
                     <tr>
-                        <th>ماده</th>
+                        <th>متریال</th>
                         <th>واحد</th>
                         <th class="text-center">مقدار مصرف</th>
                         <th class="text-center">قیمت واحد</th>
@@ -110,10 +141,15 @@
                 </thead>
                 <tbody>
                     {% for line in group.rows %}
-                    <tr>
-                        <td>{{ line.raw_material.name|default:line.note }}</td>
+                    <tr {% if group.has_pieces %}class="material-toggle" data-pieces="pieces-{{ group.key }}-{{ forloop.counter }}"{% endif %}>
+                        <td>
+                            {% if group.has_pieces %}
+                                <i class="bi bi-chevron-down chev ms-1 small text-muted"></i>
+                            {% endif %}
+                            {{ line.raw_material.name|default:line.note }}
+                        </td>
                         <td>{{ line.unit }}</td>
-                        <td class="text-center num">{{ line.consumption|floatformat:2 }}</td>
+                        <td class="text-center num">{{ line.consumption|floatformat:3 }}</td>
                         <td class="text-center num">
                             {% if line.unit_cost %}{{ line.unit_cost|intcomma }}{% else %}<span class="badge bg-warning text-dark">بدون قیمت</span>{% endif %}
                         </td>
@@ -127,6 +163,58 @@
                         </td>
                         <td class="text-muted small">{{ line.note }}</td>
                     </tr>
+                    {% if group.has_pieces %}
+                    <tr class="pieces-row" id="pieces-{{ group.key }}-{{ forloop.counter }}">
+                        <td colspan="7" class="px-4 pb-3">
+                            <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                                <span class="pieces-title">
+                                    <i class="bi bi-diagram-3 me-1"></i>
+                                    جزئیات قطعات «{{ line.raw_material.name|default:line.note }}»
+                                    — مصرف بر اساس
+                                    {% if group.key == 'woods' %}حجم (طول × عرض × ضخامت){% else %}مساحت (طول × عرض){% endif %}
+                                </span>
+                                <span class="small text-muted">
+                                    مجموع: {{ line.consumption|floatformat:3 }} {{ line.measure_label }}
+                                    {% if line.line_cost is not None %}— {{ line.line_cost|intcomma }} ریال{% endif %}
+                                </span>
+                            </div>
+                            <div class="table-responsive bg-white rounded border">
+                                <table class="table table-sm table-striped align-middle mb-0">
+                                    <thead class="table-light">
+                                        <tr>
+                                            <th>قطعه</th>
+                                            <th class="text-center">طول (میلی‌متر)</th>
+                                            <th class="text-center">عرض (میلی‌متر)</th>
+                                            {% if group.key == 'woods' %}<th class="text-center">ضخامت (میلی‌متر)</th>{% endif %}
+                                            <th class="text-center">تعداد</th>
+                                            <th class="text-center">
+                                                {% if group.key == 'woods' %}حجم کل (متر مکعب){% else %}مساحت کل (متر مربع){% endif %}
+                                            </th>
+                                            <th class="text-center">قیمت محاسبه‌شده (ریال)</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        {% for piece in line.pieces %}
+                                        <tr>
+                                            <td>{{ piece.name }}</td>
+                                            <td class="text-center num">{{ piece.length|floatformat:0 }}</td>
+                                            <td class="text-center num">{{ piece.width|floatformat:0 }}</td>
+                                            {% if group.key == 'woods' %}<td class="text-center num">{{ piece.thickness|floatformat:1 }}</td>{% endif %}
+                                            <td class="text-center num">{{ piece.qty_total|floatformat:0 }}</td>
+                                            <td class="text-center num">
+                                                {% if group.key == 'woods' %}{{ piece.measure|floatformat:4 }}{% else %}{{ piece.measure|floatformat:3 }}{% endif %}
+                                            </td>
+                                            <td class="text-center num fw-bold">
+                                                {% if piece.line_cost is not None %}{{ piece.line_cost|intcomma }}{% else %}—{% endif %}
+                                            </td>
+                                        </tr>
+                                        {% endfor %}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endif %}
                     {% endfor %}
                 </tbody>
             </table>
@@ -138,4 +226,22 @@
     {% endfor %}
 
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+    (function () {
+        'use strict';
+        // باز/بسته شدن جزئیات قطعات هر متریال با کلیک روی ردیف آن
+        document.querySelectorAll('tr.material-toggle').forEach(function (row) {
+            row.addEventListener('click', function () {
+                var targetId = row.getAttribute('data-pieces');
+                var detail = document.getElementById(targetId);
+                if (!detail) return;
+                var open = detail.classList.toggle('open');
+                row.classList.toggle('open', open);
+            });
+        });
+    })();
+</script>
 {% endblock %}

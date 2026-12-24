@@ -57,7 +57,7 @@ def _make_image(name='g.png'):
 
 
 class CostingDataMixin:
-    """دادهٔ مشترک: دستهٔ انبار، ماده‌ها، دسته/محصول/ورق/فرمول ساخت."""
+    """دادهٔ مشترک: دستهٔ انبار، ماده‌ها، دسته/محصول/ورق/چوب/فرمول ساخت."""
 
     @classmethod
     def setUpTestData(cls):
@@ -70,15 +70,18 @@ class CostingDataMixin:
         cls.sheet_cat = RawMaterialCategory.objects.create(name='ورق MDF')
         cls.paint_cat = RawMaterialCategory.objects.create(name='رنگ')
         cls.hw_cat = RawMaterialCategory.objects.create(name='یراق‌آلات')
+        cls.wood_cat = RawMaterialCategory.objects.create(name='چوب')
 
         cls.sheet_raw = RawMaterial.objects.create(
-            category=cls.sheet_cat, name='ورق ۱۶میل سفید', unit='pcs')
+            category=cls.sheet_cat, name='ورق ۱۶میل سفید', unit='m2')
         cls.paint_raw = RawMaterial.objects.create(
             category=cls.paint_cat, name='رنگ سفید', unit='lit')
         cls.hinge_raw = RawMaterial.objects.create(
             category=cls.hw_cat, name='لولا', unit='pcs')
         cls.rail_raw = RawMaterial.objects.create(
             category=cls.hw_cat, name='ریل کشو', unit='pcs')
+        cls.wood_raw = RawMaterial.objects.create(
+            category=cls.wood_cat, name='چوب راش', unit='m3')
 
         cls.category = ProductCategory.objects.create(name='کمد')
         cls.product = Product.objects.create(
@@ -90,8 +93,15 @@ class CostingDataMixin:
             width=Decimal('400'), pname='کمد دو در')
         ProductBOM.objects.create(
             product=cls.product, part=cls.part, quantity=2)
-        Material.objects.filter(pk=cls.sheet.pk).update(
-            consumption_per_unit=Decimal('0.5'))
+
+        # چوب: مادهٔ اولیهٔ متر مکعبی — حجم قطعه = طول × عرض × ضخامت
+        cls.wood = Material.objects.create(
+            name='راش ۵۰', thickness=Decimal('50.0'), raw_material=cls.wood_raw)
+        cls.wood_part = Part.objects.create(
+            material=cls.wood, name='تاج چوبی', length=Decimal('1000'),
+            width=Decimal('200'), pname='کمد دو در')
+        ProductBOM.objects.create(
+            product=cls.product, part=cls.wood_part, quantity=3)
 
         cls.paint_process = PaintingProcess.objects.create(name='روند رنگ سفید')
         cls.stage = PaintingStage.objects.create(
@@ -146,23 +156,28 @@ class ProductBreakdownTests(CostingDataMixin, TestCase):
             consumption_per_unit=Decimal('4'), note='درِ بالا')
 
     def test_breakdown_groups_and_totals(self):
-        # قیمت‌گذاری ترکیبی: ورق با میانگین خرید، رنگ و لولا با قیمت دستی
+        # قیمت‌گذاری ترکیبی: ورق با میانگین خرید، چوب/رنگ و لولا با قیمت دستی
         StockMovement.objects.create(
             raw_material=self.sheet_raw, movement_type='purchase',
             quantity=Decimal('10'), unit_price=Decimal('900000'))
         self.paint_raw.manual_unit_price = Decimal('250000')
         self.hinge_raw.manual_unit_price = Decimal('35000')
+        self.wood_raw.manual_unit_price = Decimal('200000000')
         self.paint_raw.save(update_fields=['manual_unit_price'])
         self.hinge_raw.save(update_fields=['manual_unit_price'])
+        self.wood_raw.save(update_fields=['manual_unit_price'])
 
         b = product_cost_breakdown(self.product)
-        self.assertEqual(b['sheets_total'], Decimal('900000'))  # 2 قطعه × 0.5 ورق × ۹۰۰هزار
+        # ورق: ۲ قطعهٔ ۱٫۸م × ۰٫۴م = ۱٫۴۴ متر مربع × ۹۰۰هزار
+        self.assertEqual(b['sheets_total'], Decimal('1296000'))
+        # چوب: ۳ قطعهٔ ۱م × ۰٫۲م × ۰٫۰۵م = ۰٫۰۳ متر مکعب × ۲۰۰میلیون
+        self.assertEqual(b['woods_total'], Decimal('6000000'))
         self.assertEqual(b['paint_total'], Decimal('100000'))   # 0.4 لیتر × ۲۵۰هزار
         self.assertEqual(b['hardware_total'], Decimal('140000'))  # 4 لولا × ۳۵هزار
-        self.assertEqual(b['total_cost'], Decimal('1140000'))
+        self.assertEqual(b['total_cost'], Decimal('7536000'))
         self.assertEqual(b['missing_count'], 0)
         self.assertEqual(b['sale_price'], Decimal('100000000'))
-        self.assertEqual(b['margin'], Decimal('98860000'))
+        self.assertEqual(b['margin'], Decimal('92464000'))
 
     def test_sheet_line_without_warehouse_link_warns(self):
         self.sheet.raw_material = None
@@ -173,19 +188,73 @@ class ProductBreakdownTests(CostingDataMixin, TestCase):
 
     def test_missing_prices_count(self):
         b = product_cost_breakdown(self.product)
-        self.assertEqual(b['missing_count'], 3)  # ورق + رنگ + لولا بدون قیمت
+        self.assertEqual(b['missing_count'], 4)  # ورق + چوب + رنگ + لولا بدون قیمت
 
     def test_quantity_multiplier(self):
         self.paint_raw.manual_unit_price = Decimal('250000')
+        self.wood_raw.manual_unit_price = Decimal('200000000')
         self.paint_raw.save(update_fields=['manual_unit_price'])
+        self.wood_raw.save(update_fields=['manual_unit_price'])
         b = product_cost_breakdown(self.product, quantity=3)
         self.assertEqual(b['paint_total'], Decimal('300000'))
+        self.assertEqual(b['woods_total'], Decimal('18000000'))  # ۰٫۰۹ متر مکعب × ۲۰۰میلیون
         self.assertEqual(b['sale_price'], Decimal('300000000'))
 
     def test_product_material_cost_helper(self):
         self.hinge_raw.manual_unit_price = Decimal('35000')
         self.hinge_raw.save(update_fields=['manual_unit_price'])
         self.assertEqual(product_material_cost(self.product), Decimal('140000'))
+
+    def test_sheet_pieces_detail(self):
+        """جزئیات قطعات هر نوع ورق: ابعاد، تعداد، مساحت و قیمت هر قطعه."""
+        self.sheet_raw.manual_unit_price = Decimal('900000')
+        self.sheet_raw.save(update_fields=['manual_unit_price'])
+        b = product_cost_breakdown(self.product)
+
+        self.assertEqual(len(b['sheets']), 1)
+        line = b['sheets'][0]
+        self.assertEqual(line['measure_label'], 'متر مربع')
+        self.assertEqual(line['consumption'], Decimal('1.44'))
+        piece = line['pieces'][0]
+        self.assertEqual(piece['name'], 'طاق کمد')
+        self.assertEqual(piece['length'], Decimal('1800'))
+        self.assertEqual(piece['width'], Decimal('400'))
+        self.assertEqual(piece['qty'], Decimal('2'))
+        # مساحت کل قطعه: ۱٫۸م × ۰٫۴م × ۲ = ۱٫۴۴ متر مربع
+        self.assertEqual(piece['measure'], Decimal('1.44'))
+        self.assertEqual(piece['line_cost'], Decimal('1296000'))
+
+    def test_wood_volume_grouping(self):
+        """مادهٔ اولیهٔ متر مکعبی → گروه چوب، با حجم = طول × عرض × ضخامت."""
+        self.wood_raw.manual_unit_price = Decimal('200000000')
+        self.wood_raw.save(update_fields=['manual_unit_price'])
+        b = product_cost_breakdown(self.product)
+
+        self.assertEqual(len(b['woods']), 1)
+        self.assertEqual(len(b['sheets']), 1)  # ورق MDF جدا از چوب
+        line = b['woods'][0]
+        self.assertEqual(line['measure_label'], 'متر مکعب')
+        # ۱م × ۰٫۲م × ۰٫۰۵م × ۳ قطعه = ۰٫۰۳ متر مکعب
+        self.assertEqual(line['consumption'], Decimal('0.03'))
+        piece = line['pieces'][0]
+        self.assertEqual(piece['thickness'], Decimal('50.0'))
+        self.assertEqual(piece['measure'], Decimal('0.03'))
+        self.assertEqual(piece['line_cost'], Decimal('6000000'))
+
+    def test_wood_pieces_scale_with_quantity(self):
+        self.wood_raw.manual_unit_price = Decimal('200000000')
+        self.wood_raw.save(update_fields=['manual_unit_price'])
+        b = product_cost_breakdown(self.product, quantity=2)
+        piece = b['woods'][0]['pieces'][0]
+        self.assertEqual(piece['qty_total'], Decimal('6'))
+        self.assertEqual(piece['measure'], Decimal('0.06'))
+        self.assertEqual(piece['line_cost'], Decimal('12000000'))
+
+    def test_non_m2_unit_on_sheet_warns(self):
+        self.sheet_raw.unit = 'pcs'
+        self.sheet_raw.save(update_fields=['unit'])
+        b = product_cost_breakdown(self.product)
+        self.assertTrue(any('متر مربع' in w and 'تغییر دهید' in w for w in b['warnings']))
 
 
 class ConsumablesParsingTests(TestCase):
@@ -315,7 +384,7 @@ class PricingPagesTests(CostingDataMixin, TestCase):
         resp = self.client.get(reverse('pricing_product_list'), {'q': 'میز'})
         self.assertNotContains(resp, 'کمد دو در')
 
-    def test_detail_page_shows_all_three_groups(self):
+    def test_detail_page_shows_all_four_groups(self):
         ProductMaterialRequirement.objects.create(
             product=self.product, raw_material=self.hinge_raw,
             consumption_per_unit=Decimal('4'), note='لولا درِ بالا')
@@ -324,11 +393,36 @@ class PricingPagesTests(CostingDataMixin, TestCase):
 
         resp = self.client.get(reverse('pricing_product_detail', args=[self.product.id]))
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, 'ورق MDF')
-        self.assertContains(resp, 'مواد نقاشی')
+        self.assertContains(resp, 'ورق‌های MDF')
+        self.assertContains(resp, 'چوب‌ها')
         self.assertContains(resp, 'یراق‌آلات')
+        self.assertContains(resp, 'مواد نقاشی')
         self.assertContains(resp, 'لولا')
         self.assertContains(resp, 'قیمت دستی')
+
+    def test_detail_page_cards_and_piece_details(self):
+        """کارت‌های بالای صفحه فقط جمع هزینهٔ چهار بخش + جزئیات قطعات."""
+        StockMovement.objects.create(
+            raw_material=self.sheet_raw, movement_type='purchase',
+            quantity=Decimal('10'), unit_price=Decimal('900000'))
+
+        resp = self.client.get(reverse('pricing_product_detail', args=[self.product.id]))
+        self.assertEqual(resp.status_code, 200)
+        # کارت‌های جمع هزینهٔ هر بخش
+        self.assertContains(resp, 'جمع ورق‌ها')
+        self.assertContains(resp, 'جمع چوب‌ها')
+        self.assertContains(resp, 'جمع یراق')
+        self.assertContains(resp, 'جمع مواد نقاشی')
+        self.assertContains(resp, 'جمع کل هزینهٔ مواد')
+        # هیچ کارت قیمت فروش/حاشیه در بالای صفحه نیست
+        self.assertNotContains(resp, 'حاشیه (فروش − مواد)')
+        # جزئیات قطعات: نام قطعه و ستون‌های ابعاد در جدول قابل‌باز شدن
+        self.assertContains(resp, 'طاق کمد')
+        self.assertContains(resp, 'تاج چوبی')
+        self.assertContains(resp, 'طول (میلی‌متر)')
+        self.assertContains(resp, 'مساحت کل (متر مربع)')
+        self.assertContains(resp, 'حجم کل (متر مکعب)')
+        self.assertContains(resp, 'material-toggle')
 
     def test_detail_page_without_price_shows_warning(self):
         resp = self.client.get(reverse('pricing_product_detail', args=[self.product.id]))

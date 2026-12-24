@@ -23,8 +23,8 @@
     </div>
 
     <p class="text-muted small">
-        هزینهٔ هر محصول از جمع سه گروه به‌دست می‌آید: ورق MDF + مواد نقاشی + یراق‌آلات.
-        برای دیدن تفکیک کامل روی نام محصول کلیک کنید.
+        هزینهٔ هر محصول از جمع چهار گروه به‌دست می‌آید: ورق MDF (متر مربع) + چوب (متر مکعب) + یراق‌آلات + مواد نقاشی.
+        برای دیدن تفکیک کامل و جزئیات قطعات روی نام محصول کلیک کنید.
     </p>
 
     <div class="card shadow-sm mb-3">
@@ -58,8 +58,9 @@
                         <th>محصول</th>
                         <th>دسته</th>
                         <th class="text-center">ورق</th>
-                        <th class="text-center">رنگ</th>
+                        <th class="text-center">چوب</th>
                         <th class="text-center">یراق</th>
+                        <th class="text-center">نقاشی</th>
                         <th class="text-center">جمع هزینهٔ مواد</th>
                         <th class="text-center">قیمت فروش</th>
                         <th class="text-center">حاشیه</th>
@@ -79,8 +80,9 @@
                         </td>
                         <td>{{ row.product.category.name }}</td>
                         <td class="text-center cost-cell"><span class="num">{{ row.sheets_total|intcomma }}</span></td>
-                        <td class="text-center cost-cell"><span class="num">{{ row.paint_total|intcomma }}</span></td>
+                        <td class="text-center cost-cell"><span class="num">{{ row.woods_total|intcomma }}</span></td>
                         <td class="text-center cost-cell"><span class="num">{{ row.hardware_total|intcomma }}</span></td>
+                        <td class="text-center cost-cell"><span class="num">{{ row.paint_total|intcomma }}</span></td>
                         <td class="text-center cost-cell fw-bold"><span class="num">{{ row.total_cost|intcomma }}</span></td>
                         <td class="text-center cost-cell"><span class="num">{{ row.sale_price|intcomma }}</span></td>
                         <td class="text-center cost-cell {% if row.margin < 0 %}text-danger{% else %}text-success{% endif %}">
@@ -90,7 +92,7 @@
                         <td><a class="btn btn-sm btn-outline-primary" href="{% url 'pricing_product_detail' row.product.id %}">جزئیات</a></td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="9" class="text-center text-muted py-4">محصولی یافت نشد.</td></tr>
+                    <tr><td colspan="10" class="text-center text-muted py-4">محصولی یافت نشد.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>
