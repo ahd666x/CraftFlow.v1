@@ -2813,11 +2813,10 @@ def build_recipe_payload(product, get_params):
         price = calculate_dimension_price(
             product.base_price,
             product.length, product.width, product.height,
-            product.length_price_percent, product.width_price_percent,
-            product.height_price_percent,
             product.length_editable, product.width_editable, product.height_editable,
             length=max(1, round(W / 10)), width=max(1, round(D / 10)),
             height=max(1, round(H / 10)),
+            dimension_fee=product.dimension_fee,
         )
 
     legend = {}
@@ -2883,11 +2882,10 @@ def build_studio_payload(product, given_params=None, studio=False):
         price = calculate_dimension_price(
             product.base_price,
             product.length, product.width, product.height,
-            product.length_price_percent, product.width_price_percent,
-            product.height_price_percent,
             product.length_editable, product.width_editable, product.height_editable,
             length=max(1, round(W / 10)), width=max(1, round(D / 10)),
             height=max(1, round(H / 10)),
+            dimension_fee=product.dimension_fee,
         )
 
     legend = {}

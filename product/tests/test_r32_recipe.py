@@ -104,7 +104,7 @@ class RecipePayloadTests(TestCase):
             base_price=Decimal('2500000'), model3d_enabled=True,
             model3d_family='wall_shelf',
             length=60, width=30, height=90,
-            length_price_percent=Decimal('1.0'),
+            dimension_fee=Decimal('500000'),
         )
 
     def test_recipe_payload_structure(self):
@@ -120,11 +120,12 @@ class RecipePayloadTests(TestCase):
         self.assertEqual(data['params']['width'], 600)
         self.assertEqual(data['bounds']['w'], 600)
 
-    def test_price_with_dimension_percent(self):
+    def test_price_with_dimension_fee(self):
+        # r37: بزرگ‌شدن عرض → یک‌بار مبلغ ثابت؛ کوچک/پیش‌فرض → قیمت پایه
         data = build_recipe_payload(self.product, {})
         self.assertEqual(data['price'], 2500000)  # ابعاد پیش‌فرض → قیمت پایه
         data = build_recipe_payload(self.product, {'width': '1200'})
-        self.assertEqual(data['price'], 2500000 + 2500000 * 0.6)  # +۶۰cm در ۱٪/cm
+        self.assertEqual(data['price'], 2500000 + 500000)  # عرض بزرگ‌تر → یک‌بار مبلغ ثابت
 
     def test_price_none_without_base_price(self):
         self.product.base_price = 0

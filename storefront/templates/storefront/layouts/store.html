@@ -143,12 +143,15 @@
                         value: def,
                         def: def,
                         editable: !!spec.editable,
-                        percent: Number(spec.percent || 0),
                     };
                 }
 
                 return {
                     basePrice: Number(config.basePrice || 0),
+                    // r37: مبلغ ثابت (ریال) که فقط وقتی حداقل یک محورِ قابل‌ویرایش
+                    // بزرگ‌تر از پیش‌فرض محصول شود، یک‌بار به قیمت اضافه می‌شود؛
+                    // کوچک‌کردن ابعاد قیمت را تغییر نمی‌دهد.
+                    dimensionFee: Number(config.dimensionFee || 0),
                     dims: {
                         length: toAxis(config.dims.length),
                         width:  toAxis(config.dims.width),
@@ -176,25 +179,21 @@
                         return true;
                     },
 
-                    diffFor: function (axis) {
-                        var d = this.dims[axis];
-                        if (!d.editable || d.def === null || d.value === null || d.value === '') return 0;
-                        if (this.errorFor(axis)) return 0;
-                        return Number(d.value) - d.def;
+                    // آیا حداقل یک محورِ قابل‌ویرایش بزرگ‌تر از پیش‌فرض شده است؟
+                    // مقدار نامعتبر فقط خطا نشان می‌دهد و در قیمت اثری ندارد.
+                    increased: function () {
+                        for (var i = 0; i < AXES.length; i++) {
+                            var d = this.dims[AXES[i]];
+                            if (!d.editable || d.def === null || d.value === null || d.value === '') continue;
+                            if (this.errorFor(AXES[i])) continue;
+                            if (Number(d.value) > d.def) return true;
+                        }
+                        return false;
                     },
 
                     unitPrice: function () {
-                        var diffs = 0;
-                        for (var i = 0; i < AXES.length; i++) {
-                            diffs += this.diffFor(AXES[i]) * this.dims[AXES[i]].percent;
-                        }
-                        var p = this.basePrice + this.basePrice * (diffs / 100);
+                        var p = this.basePrice + (this.increased() ? this.dimensionFee : 0);
                         return p < 0 ? 0 : Math.round(p);
-                    },
-
-                    increasePercent: function () {
-                        if (!this.basePrice) return 0;
-                        return Math.round(((this.unitPrice() - this.basePrice) / this.basePrice) * 100);
                     },
 
                     total: function () {

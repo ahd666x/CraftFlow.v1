@@ -131,7 +131,7 @@ class SelfHealBarcodeTests(TestCase):
         payload = {
             'category': self.category.pk, 'name': 'فیدان', 'code': 'k.33',
             'base_price': '1000', 'length': '190', 'width': '45', 'height': '40',
-            'length_price_percent': '0', 'width_price_percent': '0', 'height_price_percent': '0',
+            'dimension_fee': '0',
             'bom-TOTAL_FORMS': '1', 'bom-INITIAL_FORMS': '1', 'bom-MIN_NUM_FORMS': '0',
             'bom-MAX_NUM_FORMS': '1000',
             'bom-0-id': str(bom.pk), 'bom-0-part': str(part.pk), 'bom-0-quantity': '1',

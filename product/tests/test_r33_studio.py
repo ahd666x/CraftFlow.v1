@@ -181,7 +181,7 @@ class StudioPayloadTests(TestCase):
             model3d_family='wall_shelf',
             model3d_recipe=WALL_SHELF_RECIPE_TEMPLATE,
             length=60, width=30, height=90,
-            length_price_percent=Decimal('1.0'),
+            dimension_fee=Decimal('500000'),
         )
 
     def test_studio_wins_over_family(self):
@@ -212,8 +212,9 @@ class StudioPayloadTests(TestCase):
         self.assertEqual(leg.get('box_side'), 2)
 
     def test_price_follows_width(self):
+        # r37: عرض بزرگ‌تر از پیش‌فرض → یک‌بار مبلغ ثابت به قیمت پایه اضافه می‌شود
         data = build_studio_payload(self.product, {'width': '1200'})
-        self.assertEqual(data['price'], 2500000 + 2500000 * 0.6)
+        self.assertEqual(data['price'], 2500000 + 500000)
 
     def test_empty_recipe_returns_none(self):
         self.product.model3d_recipe = {'params': [], 'parts': []}

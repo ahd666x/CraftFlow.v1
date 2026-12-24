@@ -211,11 +211,7 @@
                     <dl class="grid grid-cols-2 gap-4 text-sm">
                         <div class="font-medium text-stone-500">دسته‌بندی</div>
                         <div class="text-stone-900">{{ product.category.name }}</div>
-                        {% if can_see_prices %}
-                        <div class="font-medium text-stone-500">قیمت پایه</div>
-                        <div class="text-stone-900">{{ product.base_price|fa_price }} ریال</div>
-                        {% endif %}
-                        
+
                         {% if product.length or product.width or product.height %}
                         <div class="font-medium text-stone-500">ابعاد</div>
                         <div class="text-stone-900">
@@ -241,19 +237,7 @@
                             </div>
                         </div>
                         {% endif %}
-                        
-                        {% comment %} {% if product.length_editable %}
-                        <div class="font-medium text-stone-500">طول قابل تنظیم</div>
-                        <div class="text-stone-900">بله (هر سانتی‌متر {{ product.length_price_percent }}٪ افزایش)</div>
-                        {% endif %}
-                        {% if product.width_editable %}
-                        <div class="font-medium text-stone-500">عرض قابل تنظیم</div>
-                        <div class="text-stone-900">بله (هر سانتی‌متر {{ product.width_price_percent }}٪ افزایش)</div>
-                        {% endif %}
-                        {% if product.height_editable %}
-                        <div class="font-medium text-stone-500">ارتفاع قابل تنظیم</div>
-                        <div class="text-stone-900">بله (هر سانتی‌متر {{ product.height_price_percent }}٪ افزایش)</div>
-                        {% endif %} {% endcomment %}
+
                         {% if default_colors %}
                         <div class="font-medium text-stone-500">رنگ‌های پیش‌فرض</div>
                         <div class="text-stone-900">
@@ -377,10 +361,11 @@
         {% if can_see_prices %}
         <div x-data="dimensionPrice({
                 basePrice: {{ product.base_price|js_number }},
+                dimensionFee: {{ product.dimension_fee|js_number }},
                 dims: {
-                    length: {def: {{ product.length|js_number }}, editable: {{ product.length_editable|yesno:'true,false' }}, percent: {{ product.length_price_percent|js_number }} },
-                    width:  {def: {{ product.width|js_number }},  editable: {{ product.width_editable|yesno:'true,false' }},  percent: {{ product.width_price_percent|js_number }} },
-                    height: {def: {{ product.height|js_number }}, editable: {{ product.height_editable|yesno:'true,false' }}, percent: {{ product.height_price_percent|js_number }} }
+                    length: {def: {{ product.length|js_number }}, editable: {{ product.length_editable|yesno:'true,false' }} },
+                    width:  {def: {{ product.width|js_number }},  editable: {{ product.width_editable|yesno:'true,false' }} },
+                    height: {def: {{ product.height|js_number }}, editable: {{ product.height_editable|yesno:'true,false' }} }
                 }
             })"
             class="lg:order-2 lg:sticky lg:top-20 lg:self-start">
@@ -388,21 +373,8 @@
             <div class="card p-5 space-y-4">
                 <h2 class="font-semibold text-lg">قیمت و خرید</h2>
 
-                {# ریزش قیمت: قیمت پایه + تغییر ابعاد + قیمت واحد — قبلاً کامنت بود و    کاربر فقط «قیمت کل» پایین را می‌دید و دلیل افزایش را نمی‌فهمید #}
-                <div class="space-y-2 text-sm">
-                    <div class="flex justify-between text-stone-600">
-                        <span>قیمت پایه</span>
-                        <span>{{ product.base_price|fa_price }} ریال</span>
-                    </div>
-                    <div x-show="unitPrice() !== basePrice" x-cloak class="flex justify-between text-primary-700">
-                        <span>تغییر ابعاد (<span x-text="increasePercent()"></span>٪)</span>
-                        <span dir="ltr" x-text="(unitPrice() - basePrice).toLocaleString('fa-IR') + ' ریال'"></span>
-                    </div>
-                    <div class="flex justify-between border-t border-stone-100 pt-2">
-                        <span class="font-semibold">قیمت واحد</span>
-                        <span class="font-bold" x-text="unitPrice().toLocaleString('fa-IR') + ' ریال'"></span>
-                    </div>
-                </div>
+                {# r37: فقط «قیمت کل» نمایش داده می‌شود؛ ریزش «قیمت پایه / تغییر ابعاد / قیمت واحد» #}
+                {# حذف شد تا مشتری یک عدد بیشتر نبیند و با تغییر ابعاد همان عدد به‌روزرسانی شود. #}
 
                 <form method="post" action="{% url 'cart:cart_add' product.id %}"
                       hx-post="{% url 'cart:cart_add' product.id %}"

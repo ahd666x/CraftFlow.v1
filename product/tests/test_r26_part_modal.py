@@ -98,7 +98,7 @@ class BOMQuantityDefaultTests(TestCase):
             'base_price': '100000',
             'length': '1900', 'width': '460', 'height': '',
             'length_editable': 'on', 'width_editable': 'on', 'height_editable': 'on',
-            'length_price_percent': '0', 'width_price_percent': '0', 'height_price_percent': '0',
+            'dimension_fee': '0',
             'bom-TOTAL_FORMS': '1', 'bom-INITIAL_FORMS': '0',
             'bom-MIN_NUM_FORMS': '0', 'bom-MAX_NUM_FORMS': '1000',
             'bom-0-part': str(self.part.pk),

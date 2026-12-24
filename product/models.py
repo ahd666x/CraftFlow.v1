@@ -508,19 +508,21 @@ class Product(models.Model):
     )
 
     # ---- ابعاد سفارشی و قیمت‌گذاری فروشگاه ----
-    # قیمت‌گذاری سه‌محوره جایگزینِ تک‌درصدیِ `price_increment_per_cm` می‌شود.
-    # فیلد بالا فعلاً نگه داشته می‌شود چون `OrderItem.calculate_price()` قدیمی
-    # هنوز از آن استفاده می‌کند؛ مهاجرت آن به `storefront.pricing` جداگانه و
-    # همراه با تست رگرسیون قیمت انجام می‌شود.
+    # از r37 قیمت‌گذاری فروشگاه «مبلغ ثابت» است: اگر مشتری هر محورِ قابل‌تغییر
+    # را بزرگ‌تر از پیش‌فرض کند، یک‌بار `dimension_fee` به قیمت پایه اضافه
+    # می‌شود؛ کوچک‌کردن ابعاد پولی ندارد. مکانیزم درصدیِ سابق (سه فیلد
+    # *_price_percent) حذف شده است. فیلد قدیمی `price_increment_per_cm`
+    # هنوز فقط در مسیر 1D قدیمیِ `OrderItem.calculate_price()` استفاده می‌شود.
     length = models.PositiveIntegerField(null=True, blank=True, verbose_name="طول پیش‌فرض (cm)")
     width = models.PositiveIntegerField(null=True, blank=True, verbose_name="عرض پیش‌فرض (cm)")
     height = models.PositiveIntegerField(null=True, blank=True, verbose_name="ارتفاع پیش‌فرض (cm)")
     length_editable = models.BooleanField(default=True, verbose_name="امکان تغییر طول توسط مشتری")
     width_editable = models.BooleanField(default=True, verbose_name="امکان تغییر عرض توسط مشتری")
     height_editable = models.BooleanField(default=True, verbose_name="امکان تغییر ارتفاع توسط مشتری")
-    length_price_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="درصد قیمت به طول")
-    width_price_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="درصد قیمت به عرض")
-    height_price_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="درصد قیمت به ارتفاع")
+    dimension_fee = models.DecimalField(
+        max_digits=12, decimal_places=0, default=0,
+        verbose_name="مبلغ ثابت افزایش قیمت برای ابعاد بزرگ‌تر (ریال)",
+    )
 
     objects = models.Manager()
     active_objects = ActiveManager()
@@ -726,7 +728,7 @@ class OrderItem(models.Model):
         """محاسبه قیمت بر اساس ابعاد سفارشی.
         
         سازگاری با هر دو مدل قیمت‌گذاری:
-        - جدید (3D): length/width/height با length_price_percent/width_price_percent/height_price_percent
+        - جدید (3D): length/width/height با مبلغ ثابت dimension_fee (r37)
         - قدیمی (1D): default_size با price_increment_per_cm (فقط برای length)
         """
         if not self.product:
@@ -737,11 +739,7 @@ class OrderItem(models.Model):
             self.product.length is not None or 
             self.product.width is not None or 
             self.product.height is not None
-        ) and (
-            self.product.length_price_percent or 
-            self.product.width_price_percent or 
-            self.product.height_price_percent
-        )
+        ) and self.product.dimension_fee
 
         if has_3d_pricing:
             from storefront.pricing import calculate_dimension_price
@@ -750,15 +748,13 @@ class OrderItem(models.Model):
                 default_length=self.product.length,
                 default_width=self.product.width,
                 default_height=self.product.height,
-                length_percent=self.product.length_price_percent,
-                width_percent=self.product.width_price_percent,
-                height_percent=self.product.height_price_percent,
                 length_editable=self.product.length_editable,
                 width_editable=self.product.width_editable,
                 height_editable=self.product.height_editable,
                 length=self.length,
                 width=self.width,
                 height=self.height,
+                dimension_fee=self.product.dimension_fee,
             )
         
         # Legacy 1D pricing fallback

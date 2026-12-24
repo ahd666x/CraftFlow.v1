@@ -20,66 +20,149 @@ from storefront.pricing import calculate_dimension_price
 
 
 class DimensionPricingTests(TestCase):
-    """قیمت باید از هر سه محور مستقل حساب شود، نه فقط از طول."""
+    """r37 — قیمت‌گذاری ابعاد سفارشی «مبلغ ثابت» است: اگر حداقل یک محورِ
+    قابل‌ویرایش بزرگ‌تر از پیش‌فرض محصول شود، یک‌بار ``dimension_fee`` به
+    قیمت پایه اضافه می‌شود؛ کوچک‌کردن ابعاد قیمت را تغییر نمی‌دهد و تعداد
+    محورهای بزرگ‌شده هم مؤثر نیست (یک مبلغ ثابت، نه به‌ازای هر سانتی‌متر)."""
 
     def test_no_dimensions_returns_base_price(self):
         self.assertEqual(calculate_dimension_price(
-            base_price=1000,
+            base_price=100_000_000,
             default_length=100, default_width=60, default_height=40,
-            length_percent=2, width_percent=2, height_percent=2,
             length_editable=True, width_editable=True, height_editable=True,
             length=None, width=None, height=None,
-        ), 1000)
+            dimension_fee=1000,
+        ), 100_000_000)
 
-    def test_length_diff_adds_increase(self):
-        # ۱۰ سانتی‌متر اختلاف × ۲٪ × ۱۰۰۰ = ۲۰۰
+    def test_larger_dimension_adds_fee_once(self):
+        # فقط طول بزرگ‌تر شده → یک‌بار +۱۰۰۰ (سناریوی نمونهٔ کمد۱)
         self.assertEqual(calculate_dimension_price(
-            base_price=1000,
+            base_price=100_000_000,
             default_length=100, default_width=60, default_height=40,
-            length_percent=2, width_percent=2, height_percent=2,
             length_editable=True, width_editable=True, height_editable=True,
             length=110, width=60, height=40,
-        ), 1200)
+            dimension_fee=1000,
+        ), 100_001_000)
 
-    def test_width_and_height_are_independent_axes(self):
-        # طول بدون تغییر، عرض ۱۰ و ارتفاع ۵ سانتی‌متر بیشتر
-        # ۱۰×۲ + ۵×۲ = ۳۰٪ → ۳۰۰
+    def test_fee_is_added_once_even_if_all_axes_grow(self):
+        # سه محور هم‌زمان بزرگ‌تر → همچنان فقط یک‌بار +۱۰۰۰
         self.assertEqual(calculate_dimension_price(
             base_price=1000,
             default_length=100, default_width=60, default_height=40,
-            length_percent=2, width_percent=2, height_percent=2,
             length_editable=True, width_editable=True, height_editable=True,
-            length=100, width=70, height=45,
-        ), 1300)
+            length=110, width=70, height=45,
+            dimension_fee=1000,
+        ), 2000)
+
+    def test_shrinking_dimensions_keep_base_price(self):
+        # کوچک‌کردن ابعاد نه هزینه دارد نه تخفیف
+        self.assertEqual(calculate_dimension_price(
+            base_price=1000,
+            default_length=100, default_width=60, default_height=40,
+            length_editable=True, width_editable=True, height_editable=True,
+            length=50, width=30, height=20,
+            dimension_fee=1000,
+        ), 1000)
 
     def test_non_editable_axis_is_ignored_entirely(self):
-        # عرض غیرقابل تغییر است، پس حتی با مقدار متفاوت هم اثری ندارد.
+        # عرض غیرقابل تغییر است؛ حتی با مقدار بزرگ‌تر هم هزینه اجرا نمی‌شود
         self.assertEqual(calculate_dimension_price(
             base_price=1000,
             default_length=100, default_width=60, default_height=40,
-            length_percent=2, width_percent=50, height_percent=2,
             length_editable=True, width_editable=False, height_editable=True,
-            length=110, width=200, height=40,
-        ), 1200)
+            length=100, width=200, height=40,
+            dimension_fee=1000,
+        ), 1000)
 
-    def test_shrinking_dimensions_never_goes_negative(self):
+    def test_zero_fee_means_no_price_change(self):
         self.assertEqual(calculate_dimension_price(
             base_price=1000,
             default_length=100, default_width=60, default_height=40,
-            length_percent=2, width_percent=2, height_percent=2,
             length_editable=True, width_editable=True, height_editable=True,
-            length=1, width=1, height=1,
-        ), 0)
+            length=150, width=80, height=60,
+            dimension_fee=0,
+        ), 1000)
 
-    def test_missing_default_dimension_yields_zero_diff(self):
-        # اگر بعدِ پیش‌فرض محصول تعریف نشده باشد، آن بعد قیمت را جابه‌جا نمی‌کند.
+    def test_missing_default_dimension_yields_no_fee(self):
+        # اگر بعدِ پیش‌فرض محصول تعریف نشده باشد، آن بعد هزینه را فعال نمی‌کند؛
+        # عرضِ بدون تغییر (۶۰) هم نباید هزینه را فعال کند — فقط محورهای
+        # بدونِ پیش‌فرض مقدار متفاوت دارند.
         self.assertEqual(calculate_dimension_price(
             base_price=1000,
             default_length=None, default_width=60, default_height=None,
-            length_percent=10, width_percent=2, height_percent=10,
             length_editable=True, width_editable=True, height_editable=True,
             length=500, width=60, height=900,
+            dimension_fee=1000,
         ), 1000)
+
+    def test_fee_applies_when_default_exists_and_value_is_larger(self):
+        # نمونهٔ متقارن تست بالا: عرضِ پیش‌فرض‌دار بزرگ‌تر شود → هزینه اجرا می‌شود
+        self.assertEqual(calculate_dimension_price(
+            base_price=1000,
+            default_length=None, default_width=60, default_height=None,
+            length_editable=True, width_editable=True, height_editable=True,
+            length=500, width=70, height=900,
+            dimension_fee=1000,
+        ), 2000)
+
+    def test_negative_result_is_clamped_to_zero(self):
+        self.assertEqual(calculate_dimension_price(
+            base_price=500,
+            default_length=100, default_width=60, default_height=40,
+            length_editable=True, width_editable=True, height_editable=True,
+            length=110, width=60, height=40,
+            dimension_fee=-1000,
+        ), 0)
+
+
+class DimensionFeeIntegrationTests(TestCase):
+    """r37 — مسیر کامل فروشگاه: هم سبد خرید (recalculate_price) و هم
+    سفارش (OrderItem.calculate_price) باید مبلغ ثابت را یکسان اعمال کنند."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="buyer3", password="pw")
+        self.customer = Customer.objects.create(name="خریدار ثابت")
+        self.category = ProductCategory.objects.create(name="دسته")
+        # سناریوی نمونهٔ کاربر: کمد با قیمت پایه ۱۰۰٬۰۰۰٬۰۰۰ و مبلغ ثابت ۱٬۰۰۰
+        self.product = Product.objects.create(
+            category=self.category, name="کمد", base_price=100_000_000,
+            length=32, width=60, height=199,
+            length_editable=True, width_editable=True, height_editable=True,
+            dimension_fee=1000,
+        )
+
+    def _cart_item(self, length):
+        from cart.models import Cart
+        from cart.services import CartService
+        cart = Cart.objects.create(user=self.user)
+        return CartService.add_item(
+            cart, self.product.id, quantity=1,
+            length=length, width=60, height=199,
+        )
+
+    def test_cart_unit_price_includes_fee_when_larger(self):
+        item = self._cart_item(35)
+        self.assertEqual(item.unit_price, 100_001_000)
+
+    def test_cart_unit_price_unchanged_when_smaller(self):
+        item = self._cart_item(30)
+        self.assertEqual(item.unit_price, 100_000_000)
+
+    def test_order_item_price_includes_fee_when_larger(self):
+        order = Order.objects.create(user=self.user, customer=self.customer)
+        item = OrderItem.objects.create(
+            order=order, product=self.product, quantity=1,
+            length=35, width=60, height=199,
+        )
+        self.assertEqual(item.calculate_price(), 100_001_000)
+
+    def test_order_item_price_unchanged_when_smaller(self):
+        order = Order.objects.create(user=self.user, customer=self.customer)
+        item = OrderItem.objects.create(
+            order=order, product=self.product, quantity=1,
+            length=30, width=60, height=199,
+        )
+        self.assertEqual(item.calculate_price(), 100_000_000)
 
 
 class ProductSlugTests(TestCase):
@@ -481,6 +564,40 @@ class CheckoutViewTests(TestCase):
         self.assertEqual(list(data.values())[0]['city'], 'تهران')
         self.assertEqual(list(data.values())[0]['recipient'], 'خریدار')
         self.assertContains(response, 'id="saved-addresses"')
+
+
+class ProductDetailPriceDisplayTests(TestCase):
+    """r37 — جعبهٔ خرید فقط «قیمت کل» را نشان می‌دهد؛ ریزش «قیمت پایه /
+    قیمت واحد» حذف شده تا مشتری یک عدد بیشتر نباید ببیند."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.category = ProductCategory.objects.create(name='دسته نمایش قیمت')
+        cls.product = Product.objects.create(
+            category=cls.category, name='کمد نمایشی', base_price=100_000_000,
+            length=32, width=60, height=199,
+            length_editable=True, width_editable=True, height_editable=True,
+            dimension_fee=1000,
+        )
+
+    def setUp(self):
+        from django.test import Client
+        self.user = User.objects.create_user(username="viewer", password="pw")
+        self.user.is_staff = True
+        self.user.save()
+        self.client = Client()
+        self.client.login(username="viewer", password="pw")
+
+    def test_buy_box_shows_only_total_price(self):
+        response = self.client.get(
+            reverse('storefront:product_detail', kwargs={'slug': self.product.slug}))
+        self.assertEqual(response.status_code, 200)
+        content = response.content.decode('utf-8')
+        self.assertIn('قیمت کل', content)
+        self.assertNotIn('قیمت پایه', content)
+        self.assertNotIn('قیمت واحد', content)
+        # مبلغ ثابت باید به کامپوننت JS پاس شده باشد
+        self.assertIn('dimensionFee: 1000', content)
 
 
 class TemplateCommentLeakTests(TestCase):

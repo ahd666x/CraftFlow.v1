@@ -45,7 +45,7 @@ class ProductSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'category', 'name', 'slug', 'color', 'description',
             'default_size', 'default_colors', 'base_price',
-            'length_price_percent', 'width_price_percent', 'height_price_percent',
+            'dimension_fee',
             'length_editable', 'width_editable', 'height_editable',
             'length', 'width', 'height',
             'images', 'reviews', 'average_rating', 'review_count',

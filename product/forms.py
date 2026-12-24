@@ -484,7 +484,7 @@ class ProductCreateForm(forms.ModelForm):
             'category', 'name', 'code', 'base_price',
             'length', 'width', 'height',
             'length_editable', 'width_editable', 'height_editable',
-            'length_price_percent', 'width_price_percent', 'height_price_percent',
+            'dimension_fee',
         ]
         widgets = {
             'category': forms.Select(attrs={'class': 'form-select', 'id': 'id_category'}),
@@ -497,9 +497,7 @@ class ProductCreateForm(forms.ModelForm):
             'length_editable': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'width_editable': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
             'height_editable': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
-            'length_price_percent': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': 0}),
-            'width_price_percent': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': 0}),
-            'height_price_percent': forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': 0}),
+            'dimension_fee': forms.NumberInput(attrs={'class': 'form-control', 'step': '1', 'min': 0}),
         }
         labels = {
             'category': 'دسته‌بندی',
@@ -512,9 +510,7 @@ class ProductCreateForm(forms.ModelForm):
             'length_editable': 'طول قابل تغییر',
             'width_editable': 'عرض قابل تغییر',
             'height_editable': 'ارتفاع قابل تغییر',
-            'length_price_percent': 'طول (٪)',
-            'width_price_percent': 'عرض (٪)',
-            'height_price_percent': 'ارتفاع (٪)',
+            'dimension_fee': 'مبلغ ثابت ابعاد بزرگ‌تر (ریال)',
         }
 
     def __init__(self, *args, **kwargs):

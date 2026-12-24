@@ -205,12 +205,12 @@ class ProductBOMInline(admin.TabularInline):
 class ProductAdmin(admin.ModelAdmin):
     list_display = [
         'name', 'code', 'category', 'color', 'dimensions_display',
-        'base_price', 'price_increment_per_cm', 'parts_list_key', 'is_active'
+        'base_price', 'dimension_fee', 'parts_list_key', 'is_active'
     ]
     list_filter = ['category', 'color', 'is_active']
     search_fields = ['name', 'code', 'parts_list_key']
     inlines = [ProductBOMInline]
-    list_editable = ['base_price', 'price_increment_per_cm', 'is_active']
+    list_editable = ['base_price', 'dimension_fee', 'is_active']
 
     fieldsets = (
         ('اطلاعات اصلی', {
@@ -220,8 +220,8 @@ class ProductAdmin(admin.ModelAdmin):
             'fields': (
                 'length', 'width', 'height',
                 'length_editable', 'width_editable', 'height_editable',
-                'length_price_percent', 'width_price_percent', 'height_price_percent',
                 'base_price',
+                'dimension_fee',
                 'price_increment_per_cm'
             ),
         }),

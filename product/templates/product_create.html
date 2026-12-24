@@ -114,29 +114,12 @@
                     </div>
                 </div>
 
-                <!-- درصد قیمت بر اساس ابعاد — جمع‌شده به‌صورت پیش‌فرض -->
-                <h6 class="mt-4 mb-0">
-                    <button type="button" class="btn btn-sm btn-outline-secondary sec-sub-btn" data-bs-toggle="collapse" data-bs-target="#sub-pricing" aria-expanded="false" aria-controls="sub-pricing">
-                        <i class="bi bi-chevron-down chev"></i> درصد قیمت بر اساس ابعاد
-                    </button>
-                </h6>
-                <div class="collapse" id="sub-pricing">
-                    <div class="row g-3 mt-2">
-                        <div class="col-md-4">
-                            {{ product_form.length_price_percent.label_tag }}
-                            {{ product_form.length_price_percent }}
-                            {{ product_form.length_price_percent.errors }}
-                        </div>
-                        <div class="col-md-4">
-                            {{ product_form.width_price_percent.label_tag }}
-                            {{ product_form.width_price_percent }}
-                            {{ product_form.width_price_percent.errors }}
-                        </div>
-                        <div class="col-md-4">
-                            {{ product_form.height_price_percent.label_tag }}
-                            {{ product_form.height_price_percent }}
-                            {{ product_form.height_price_percent.errors }}
-                        </div>
+                <!-- مبلغ ثابت ابعاد بزرگ‌تر — r37: به‌جای درصد هر سانتی‌متر، یک مبلغ ثابت -->
+                <div class="row g-3 mt-2">
+                    <div class="col-md-4">
+                        {{ product_form.dimension_fee.label_tag }}
+                        {{ product_form.dimension_fee }}
+                        {{ product_form.dimension_fee.errors }}
                     </div>
                 </div>
 
