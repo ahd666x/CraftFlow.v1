@@ -7,8 +7,7 @@
 {% block extra_css %}
 <style>
     /* =========================================================
-       SELVI CHOOB — PRODUCT CATALOG
-       Collection / Editorial / Mosaic
+       PRODUCT CATALOG — Collection / Editorial / Mosaic
        ========================================================= */
 
     :root {
@@ -1249,9 +1248,9 @@
 
             <div class="catalog-brand">
 
-                <span class="catalog-brand-mark">SC</span>
+                <span class="catalog-brand-mark">{{ site_settings.brand_name_en|default:'DEKARO'|slice:":2" }}</span>
 
-                <span>SELVI CHOOB</span>
+                <span>{{ site_settings.brand_name_en|default:'DEKARO' }}</span>
 
             </div>
 
@@ -1304,8 +1303,8 @@
 
 
                                 <h1 class="catalog-intro-title">
-                                    سلوی چوب
-                                    <strong>سلوی چوب</strong>
+                                    {{ site_settings.site_name|default:'دکارو' }}
+                                    <strong>{{ site_settings.site_name|default:'دکارو' }}</strong>
                                 </h1>
 
 
@@ -1656,7 +1655,7 @@
 
                 <div>
 
-                    <h3 class="catalog-bottom-title">سلوی چوب</h3>
+                    <h3 class="catalog-bottom-title">{{ site_settings.site_name|default:'دکارو' }}</h3>
 
                     <ul class="catalog-bottom-list">
 
@@ -1679,7 +1678,7 @@
 
         <footer class="catalog-footer">
 
-            <span>SELVI CHOOB / PRODUCT CATALOG</span>
+            <span>{{ site_settings.brand_name_en|default:'DEKARO' }} / PRODUCT CATALOG</span>
 
             <span>{{ today }}</span>
 

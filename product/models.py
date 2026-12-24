@@ -700,7 +700,7 @@ class OrderItem(models.Model):
 
         if target_count > current_count:
             # ایجاد واحدهای جدید
-            base_url = getattr(settings, 'SCAN_BASE_URL', 'https://selvichoob.ir')
+            base_url = settings.SCAN_BASE_URL
             for i in range(current_count + 1, target_count + 1):
                 unit = PackagingUnit.objects.create(
                     order_item=self,

@@ -6,7 +6,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token }}">
-    <title>{% block title %}سلوی چوب{% endblock %}</title>
+    <title>{% block title %}{{ site_settings.site_name|default:'دکارو' }}{% endblock %}</title>
 
     {# Bootstrap 5.3 RTL (local) #}
     <link rel="stylesheet" href="{% static 'selvi/css/bootstrap.rtl.min.css' %}">
@@ -22,6 +22,8 @@
     <link rel="stylesheet" href="{% static 'selvi/css/template-polish.css' %}">
     {# Shared print styles #}
     <link rel="stylesheet" href="{% static 'selvi/css/print-base.css' %}">
+    {# تم رنگی سایت از تنظیمات — پالت فروشگاه + رنگ تاکید پنل‌ها از رنگ اصلی سایت #}
+    {% if site_settings %}<style id="site-theme">:root{ {{ site_settings.theme_css|safe }} --brand-accent:var(--primary-600,#3b82f6);--brand-accent-hover:var(--primary-700,#2563eb);}</style>{% endif %}
     {# jQuery — loaded early so inline scripts on child pages can use it #}
     <script src="{% static 'selvi/js/jquery-3.6.4.min.js' %}"></script>
     {# CSRF & AJAX helpers (App.postJSON, showToast, showLoading) #}

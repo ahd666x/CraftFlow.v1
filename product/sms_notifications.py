@@ -40,6 +40,18 @@ MAX_ROWS = 20
 MAX_CHARS = 2500
 
 
+def sms_brand_header():
+    """سربرگ برند پیامک — از نام حقوقی/نام سایت در تنظیمات سایت."""
+    try:
+        from storefront.models import SiteSettings
+        s = SiteSettings.objects.first()
+        if s:
+            return f'{s.display_legal_name} — ارسال سفارش'
+    except Exception:
+        pass
+    return 'ارسال سفارش'
+
+
 def representative_phone(rep):
     """شمارهٔ موبایل نماینده از پروفایل؛ خالی یعنی ثبت نشده."""
     try:
@@ -74,7 +86,7 @@ def build_shipment_message(units, plate=''):
     shipped_at = first.shipped_at or timezone.now()
     jalali = jdatetime.date.fromgregorian(date=timezone.localtime(shipped_at).date())
 
-    lines = ['صنایع چوبی سلوی — ارسال سفارش',
+    lines = [sms_brand_header(),
              f'تاریخ: {jalali.strftime("%Y/%m/%d")}']
     plate_txt = (plate or '').strip()
     if plate_txt:

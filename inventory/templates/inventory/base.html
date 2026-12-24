@@ -6,7 +6,7 @@
 
 {% block extra_css %}
 <style>
-    :root { --brand-accent:#16a34a; --inventory-ink:#172033; --inventory-muted:#64748b; --inventory-border:#e5eaf1; --inventory-surface:#fff; }
+    :root { --brand-accent: var(--primary-600, #16a34a); --inventory-ink:#172033; --inventory-muted:#64748b; --inventory-border:#e5eaf1; --inventory-surface:#fff; }
     .inventory-panel .fade-in{color:var(--inventory-ink)}
     .inventory-panel h1,.inventory-panel h2,.inventory-panel h3{letter-spacing:-.015em}
     .inventory-panel .card-modern{border:1px solid var(--inventory-border);border-radius:14px;box-shadow:0 2px 9px rgba(15,23,42,.04);overflow:hidden}
@@ -42,7 +42,7 @@
 
 {% block nav %}
 <header class="header-nav">
-    <a href="{% url 'dashboard' %}" class="brand-link">سلوی چوب</a>
+    <a href="{% url 'dashboard' %}" class="brand-link">{{ site_settings.site_name|default:'دکارو' }}</a>
 
 
     <nav class="nav-links">

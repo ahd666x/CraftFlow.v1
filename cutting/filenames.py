@@ -1,10 +1,14 @@
-"""Unified Selvi output-file naming for CUT/CNC programs.
+"""Unified output-file naming for CUT/CNC programs.
 
 One shared logic for every download path (direct download, re-download,
 JSON filename payloads) so the same program always produces the same
 filename. Pattern:
 
-    Selvi_Order-{order_number}_Program-{program_number}_{type}.{extension}
+    {brand}_Order-{order_number}_Program-{program_number}_{type}.{extension}
+
+The ``{brand}`` prefix comes from SiteSettings.machine_file_prefix
+(تنظیمات سایت ← برند) so it can change without a deploy; when settings
+are missing it falls back to ``Selvi`` to keep the workshop's files stable.
 
 - Order number(s) come from real ``Order.number`` data (fallback: order pk
   when the number is blank). Plans covering several orders join the real
@@ -17,6 +21,9 @@ filename. Pattern:
   file content/format stay untouched. Windows-invalid characters are
   replaced with ``-``.
 """
+
+
+DEFAULT_PREFIX = 'Selvi'
 
 
 def sanitize_token(value):
@@ -45,10 +52,23 @@ def program_token(number):
         return sanitize_token(number)
 
 
+def brand_prefix():
+    """پیشوند برند فایل‌های ماشین — از تنظیمات سایت؛ خالی/خطا → Selvi."""
+    try:
+        from storefront.models import SiteSettings
+        s = SiteSettings.objects.first()
+        prefix = (getattr(s, 'machine_file_prefix', '') or '').strip()
+        if prefix:
+            return sanitize_token(prefix)
+    except Exception:
+        pass
+    return DEFAULT_PREFIX
+
+
 def output_filename(order_numbers, program_number, kind, extension):
-    """Selvi_Order-386_Program-01_CUT.CUT / Selvi_Order-386_Program-02_CNC.nc"""
+    """{brand}_Order-386_Program-01_CUT.CUT — برند از تنظیمات سایت."""
     return (
-        f'Selvi_Order-{order_token(order_numbers)}'
+        f'{brand_prefix()}_Order-{order_token(order_numbers)}'
         f'_Program-{program_token(program_number)}'
         f'_{sanitize_token(kind)}.{sanitize_token(extension)}'
     )

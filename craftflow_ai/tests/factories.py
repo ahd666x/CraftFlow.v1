@@ -69,7 +69,7 @@ def make_raw_material(name='رنگ', unit='lit', stock=Decimal('0'), min_alert=D
     return raw
 
 
-def make_product(name='مبل سلوی', with_bom=True):
+def make_product(name='مبل نمونه', with_bom=True):
     category, _ = ProductCategory.objects.get_or_create(name='مبلمان')
     product = Product.objects.create(category=category, name=name, base_price=1000)
     if with_bom:

@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ورود به سلوی چوب</title>
+    <title>ورود به {{ site_settings.site_name|default:'دکارو' }}</title>
 
     <!-- Bootstrap RTL CSS (local) -->
     <link rel="stylesheet" href="{% static 'selvi/css/bootstrap.rtl.min.css' %}">
@@ -60,7 +60,7 @@
     <div class="card login-card">
         <div class="card-header">
             <i class="bi bi-box-seam" style="font-size: 2.5rem;"></i>
-            <h3 class="mt-2 mb-0">ورود به سلوی چوب</h3>
+            <h3 class="mt-2 mb-0">ورود به {{ site_settings.site_name|default:'دکارو' }}</h3>
         </div>
         <div class="card-body p-4">
             {% if form.errors %}

@@ -6,13 +6,13 @@
 
 {% block extra_css %}
 <style>
-    :root { --brand-accent: #2563eb; }
+    :root { --brand-accent: var(--primary-600, #2563eb); }
 </style>
 {% endblock %}
 
 {% block nav %}
 <header class="header-nav">
-    <a href="{% url 'dashboard' %}" class="brand-link">سلوی چوب</a>
+    <a href="{% url 'dashboard' %}" class="brand-link">{{ site_settings.site_name|default:'دکارو' }}</a>
 
     <nav class="nav-links">
         {% comment %} <a href="{% url 'painting_dashboard' %}" class="nav-link {% if request.resolver_match.url_name == 'painting_dashboard' %}active{% endif %}">

@@ -1,4 +1,4 @@
-/* csrf.js — سلوی چوب
+/* csrf.js — دکارو
    CSRF token handling and AJAX helper for Django.
 
    Exposes:

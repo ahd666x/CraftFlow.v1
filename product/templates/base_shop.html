@@ -6,7 +6,7 @@
 {% block extra_css %}
 <style>
     :root {
-        --brand-accent: #3b82f6;
+        --brand-accent: var(--primary-600, #3b82f6);
     }
     body.shop-panel {
         font-family: 'Vazirmatn', Tahoma, sans-serif;
@@ -32,7 +32,7 @@
 <nav class="navbar navbar-expand-lg shop-navbar">
     <div class="container">
         <a class="navbar-brand fw-bold text-primary" href="{% url 'customer_order_list' %}">
-            <i class="bi bi-box-seam me-2"></i>سلوی چوب
+            <i class="bi bi-box-seam me-2"></i>{{ site_settings.site_name|default:'دکارو' }}
         </a>
         <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#shopNavbar">
             <span class="navbar-toggler-icon"></span>
@@ -84,7 +84,7 @@
 </main>
 <footer class="shop-footer mt-auto">
     <div class="container text-center">
-        <!-- <span>© ۱۴۰۴ سلوی چوب. تمامی حقوق محفوظ است.</span> -->
+        <!-- <span>© ۱۴۰۴ {{ site_settings.site_name|default:'دکارو' }}. تمامی حقوق محفوظ است.</span> -->
     </div>
 </footer>
 {% endblock %}

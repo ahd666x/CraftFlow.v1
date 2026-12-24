@@ -15,7 +15,7 @@
 </head>
 <body onload="window.print()">
     <div class="header">
-        <h2>صنایع چوبی سلوی</h2>
+        <h2>{{ site_settings.display_legal_name|default:'دکارو' }}</h2>
         <h4>لیست آماده بارگیری — نماینده: {{ representative_name }}</h4>
         <div>تاریخ: {{ today|persian_date }}</div>
     </div>

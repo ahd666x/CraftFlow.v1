@@ -13,8 +13,6 @@ from .models import OrderItem, PackagingUnit
 
 logger = logging.getLogger(__name__)
 
-barcodurl = 'https://selvichoob.ir'
-
 
 @receiver(post_save, sender=OrderItem)
 def generate_qr_code(sender, instance, created, **kwargs):
@@ -22,7 +20,7 @@ def generate_qr_code(sender, instance, created, **kwargs):
     if created and not instance.qr_code:
         try:
             relative_url = reverse('scan_qr', args=[instance.id])
-            base_url = getattr(settings, 'SCAN_BASE_URL', barcodurl)
+            base_url = settings.SCAN_BASE_URL
             full_url = f"{base_url.rstrip('/')}{relative_url}"
 
             qr = qrcode.QRCode(version=1, box_size=10, border=4)
@@ -44,7 +42,7 @@ def generate_qr_code(sender, instance, created, **kwargs):
 @receiver(post_save, sender=OrderItem)
 def generate_packaging_qr_codes(sender, instance, created, **kwargs):
     if created and instance.quantity > 0:
-        base_url = getattr(settings, 'SCAN_BASE_URL', barcodurl)
+        base_url = settings.SCAN_BASE_URL
         for i in range(1, instance.quantity + 1):
             unit = PackagingUnit.objects.create(
                 order_item=instance,

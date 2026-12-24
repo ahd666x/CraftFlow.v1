@@ -199,6 +199,9 @@ class SiteSettings(TimeStampedModel):
     # برند و PWA
     short_name = models.CharField(max_length=30, blank=True, verbose_name='نام کوتاه (برای آیکن نصب روی گوشی)')
     short_description = models.CharField(max_length=200, blank=True, verbose_name='توضیح کوتاه سایت')
+    legal_name = models.CharField(max_length=120, default='صنایع چوبی دکارو', verbose_name='نام حقوقی (سربرگ اسناد و پیامک)')
+    brand_name_en = models.CharField(max_length=60, default='DEKARO', verbose_name='نام لاتین برند (کاتالوگ و لوگو)')
+    machine_file_prefix = models.CharField(max_length=30, default='Selvi', verbose_name='پیشوند فایل‌های ماشین (CNC/CUT)')
     favicon = models.ImageField(upload_to='site/', blank=True, null=True, verbose_name='فاوآیکن')
     pwa_icon = models.ImageField(upload_to='site/', blank=True, null=True, verbose_name='آیکن نصب (PNG مربع ۵۱۲×۵۱۲)')
 
@@ -249,6 +252,11 @@ class SiteSettings(TimeStampedModel):
     def tax_percent(self):
         pct = self.tax_rate * 100
         return int(pct) if pct == int(pct) else float(pct)
+
+    @property
+    def display_legal_name(self):
+        """نام سربرگ اسناد: نام حقوقی اگر پر شده، وگرنه همان نام سایت."""
+        return (self.legal_name or '').strip() or self.site_name
 
     @property
     def theme_css(self):

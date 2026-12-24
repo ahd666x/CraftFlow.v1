@@ -1,4 +1,4 @@
-/* bom-editor.js — سلوی چوب
+/* bom-editor.js — دکارو
    BOM (Bill of Materials) editor: dynamic rows, part create/edit modal,
    conditional size-adjustment rule dropdowns.
 

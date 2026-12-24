@@ -74,6 +74,7 @@ class SiteSettingsAdmin(admin.ModelAdmin):
     list_filter = ['is_maintenance']
     fieldsets = [
         ('عمومی', {'fields': ['site_name', 'short_name', 'short_description', 'logo', 'favicon', 'pwa_icon', 'cover_image', 'is_maintenance']}),
+        ('برند', {'fields': ['legal_name', 'brand_name_en', 'machine_file_prefix']}),
         ('رنگ‌بندی', {'fields': ['primary_color', 'secondary_color', 'background_color']}),
         ('اطلاعات تماس', {'fields': ['contact_phone', 'contact_email', 'contact_address', 'working_hours']}),
         ('درباره ما', {'fields': ['about_text']}),
