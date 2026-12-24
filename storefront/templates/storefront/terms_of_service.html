@@ -5,7 +5,7 @@
 {% block meta_description %}شرایط و قوانین استفاده از سایت {{ site_settings.site_name }}{% endblock %}
 {% block og_title %}شرایط و قوانین استفاده{% endblock %}
 {% block og_description %}شرایط و قوانین استفاده از سایت {{ site_settings.site_name }}{% endblock %}
-{% block og_image %}{% if site_settings.cover_image %}{{ site_settings.cover_image.url }}{% endif %}{% endblock %}
+{% block og_image %}{% if site_settings.cover_image %}{{ site_settings.cover_image.url }}?v={{ site_settings.updated_at|date:"U" }}{% endif %}{% endblock %}
 
 {% block content %}
 <div class="mx-auto max-w-3xl px-4 py-12">

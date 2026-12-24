@@ -12,17 +12,18 @@
     <meta property="og:description" content="{% block og_description %}{% endblock %}">
     <meta property="og:type" content="{% block og_type %}website{% endblock %}">
     <meta property="og:url" content="{% block og_url %}{{ request.build_absolute_uri }}{% endblock %}">
-    <meta property="og:image" content="{% block og_image %}{% if site_settings and site_settings.cover_image %}{{ site_settings.cover_image.url }}{% endif %}{% endblock %}">
+    <meta property="og:image" content="{% block og_image %}{% if site_settings and site_settings.cover_image %}{{ site_settings.cover_image.url }}?v={{ site_settings.updated_at|date:'U' }}{% endif %}{% endblock %}">
     <meta property="og:site_name" content="{{ site_settings.site_name|default:'' }}">
 
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="{% block twitter_title %}{% endblock %}">
     <meta name="twitter:description" content="{% block twitter_description %}{% endblock %}">
-    <meta name="twitter:image" content="{% block twitter_image %}{% if site_settings and site_settings.cover_image %}{{ site_settings.cover_image.url }}{% endif %}{% endblock %}">
+    <meta name="twitter:image" content="{% block twitter_image %}{% if site_settings and site_settings.cover_image %}{{ site_settings.cover_image.url }}?v={{ site_settings.updated_at|date:'U' }}{% endif %}{% endblock %}">
 
     {# Favicon #}
-    <link rel="icon" href="{% if site_settings.favicon %}{{ site_settings.favicon.url }}{% else %}{% static 'storefront/img/favicon.svg' %}{% endif %}" type="image/svg+xml" sizes="any">
-    <link rel="apple-touch-icon" href="{% if site_settings.favicon %}{{ site_settings.favicon.url }}{% else %}{% static 'storefront/img/favicon.svg' %}{% endif %}">
+    {# ‎?v=‎ کش‌باستینگ: تغییر فاوآیکن از پنل، بی‌درنگ به همهٔ مرورگرها می‌رسد #}
+    <link rel="icon" href="{% if site_settings.favicon %}{{ site_settings.favicon.url }}?v={{ site_settings.updated_at|date:'U' }}{% else %}{% static 'storefront/img/favicon.svg' %}{% endif %}" type="image/svg+xml" sizes="any">
+    <link rel="apple-touch-icon" href="{% if site_settings.favicon %}{{ site_settings.favicon.url }}?v={{ site_settings.updated_at|date:'U' }}{% else %}{% static 'storefront/img/favicon.svg' %}{% endif %}">
     <link rel="manifest" href="{% url 'storefront:manifest' %}">
     <meta name="theme-color" content="{{ site_settings.primary_color|default:'#6b543d' }}">
 
