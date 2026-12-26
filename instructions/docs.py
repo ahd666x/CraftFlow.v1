@@ -44,16 +44,6 @@ def fmt_num(value):
     return str(int(number)) if number == int(number) else f'{number:g}'
 
 
-def _money(value):
-    """عدد ریال با جداکنندهٔ هزارگان — ۱۰۰۰۰۰۰ → 1,000,000."""
-    if value in (None, ''):
-        return '—'
-    try:
-        return f'{int(value):,}'
-    except (ValueError, TypeError):
-        return str(value)
-
-
 def kind_summary(instructions):
     counts = Counter(ins.kind for ins in instructions)
     return [
@@ -131,11 +121,11 @@ def build_bom(product):
     return rows
 
 
-def build_identity(product):
-    """شناسنامهٔ محصول — مشخصات پایه، ابعاد و قواعد قیمت‌گذاری فروشگاه، گالری.
+def build_dims(product):
+    """ابعاد و قیمت‌گذاری فروشگاه — محورهای طول/عرض/ارتفاع و مبلغ ثابت ابعاد بزرگ‌تر.
 
     همهٔ مقادیر برای نمایش آماده می‌شوند (HTML و Word هر دو همین‌ها را می‌خوانند)؛
-    فیلدهای خالی اصلاً برنمی‌گردند تا جدول پر از «—» نباشد.
+    محور بدون مقدار اصلاً برنمی‌گردد تا جدول پر از «—» نباشد.
     """
     axes = []
     for label, value, editable, percent in (
@@ -153,25 +143,9 @@ def build_identity(product):
             'percent': fmt_num(percent) if percent else None,
         })
 
-    facts = []
-    if product.code:
-        facts.append(('کد', product.code))
-    if product.color:
-        facts.append(('رنگ', product.color))
-    if product.default_size_display:
-        facts.append(('ابعاد پیش‌فرض', f'{product.default_size_display} سانتی‌متر'))
-    if product.base_price:
-        facts.append(('قیمت فروش', f'{_money(product.base_price)} ریال'))
-
-    gallery = [{'image': img.image, 'alt': img.alt_text or ''}
-               for img in product.gallery_images.filter(is_active=True)]
-
     return {
-        'facts': facts,
-        'description': (product.description or '').strip(),
         'axes': axes,
         'dimension_fee': product.dimension_fee or None,
-        'gallery': gallery,
         'has_dims': bool(axes) or bool(product.dimension_fee),
     }
 
@@ -218,7 +192,7 @@ def build_product_doc(product):
     bom_rows = build_bom(product)
     return {
         'product': product,
-        'identity': build_identity(product),
+        'dims': build_dims(product),
         'costing': build_costing(product),
         'sections': sections,
         'bom_rows': bom_rows,

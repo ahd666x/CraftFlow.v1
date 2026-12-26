@@ -242,8 +242,8 @@ def _cnc_block(document, setup):
 
 
 def _bom(document, rows, has_edges):
-    _heading(document, 'فرمول ساخت (قطعات محصول)', 2)
-    headers = ['قطعه', 'متریال', 'ابعاد (mm)', 'بارکد'] + (['نوار لبه'] if has_edges else []) + ['مسیر', 'تعداد']
+    _heading(document, 'ابعاد برش (قطعات محصول)', 2)
+    headers = ['قطعه', 'متریال', 'ابعاد (mm)', 'بارکد'] + (['نوار لبه'] if has_edges else []) + ['مراحل', 'تعداد']
     body = []
     for r in rows:
         row = [r['name'], r['material'], r['size'], r['barcode'] or '—']
@@ -264,33 +264,14 @@ def _money(value):
         return str(value)
 
 
-def _identity(document, identity):
-    """شناسنامهٔ محصول در Word — همان بخش HTML: جدول + توضیحات + گالری."""
-    if not (identity.get('facts') or identity.get('description') or identity.get('gallery')):
-        return
-    _heading(document, 'شناسنامهٔ محصول', 2)
-    if identity['facts']:
-        _table(document, ['ویژگی', 'مقدار'],
-               [[label, value] for label, value in identity['facts']],
-               widths=[4.5, 11.5])
-    if identity['description']:
-        _par(document, identity['description'], color=MUTED, after=6)
-    gallery = list(identity.get('gallery') or [])
-    if gallery:
-        holder = _par(document, after=2)
-        for img in gallery:
-            _picture(holder, img['image'], width_cm=4.2)
-        _par(document, '', after=2)
-
-
-def _dims(document, identity):
+def _dims(document, dims):
     """ابعاد و قیمت‌گذاری در Word — محورها، درصد هر سانتی‌متر و مبلغ ثابت."""
-    if not identity.get('has_dims'):
+    if not dims.get('has_dims'):
         return
     _heading(document, 'ابعاد و قیمت‌گذاری', 2)
-    if identity['axes']:
+    if dims['axes']:
         body = []
-        for a in identity['axes']:
+        for a in dims['axes']:
             body.append([
                 a['label'],
                 f"{a['value']} سانتی‌متر",
@@ -298,8 +279,8 @@ def _dims(document, identity):
                 (f"{a['percent']}٪" if a['editable'] and a['percent'] else '—'),
             ])
         _table(document, ['محور', 'مقدار پیش‌فرض', 'قابلیت تغییر', 'درصد قیمت هر سانتی‌متر'], body)
-    if identity.get('dimension_fee'):
-        _par(document, f"مبلغ ثابت ابعاد بزرگ‌تر: {_money(identity['dimension_fee'])} ریال",
+    if dims.get('dimension_fee'):
+        _par(document, f"مبلغ ثابت ابعاد بزرگ‌تر: {_money(dims['dimension_fee'])} ریال",
              color=MUTED, after=6)
 
 
@@ -353,16 +334,16 @@ def render_product_docx(data, hidden_kinds=()):
     product = data['product']
     hidden = set(hidden_kinds)
     category = getattr(getattr(product, 'category', None), 'name', '') or ''
-    title = f'مستندات {category} {product.name}'.strip()
+    title = f'{category} {product.name}'.strip()
     document = _new_document(title)
     _par(document, title, 18, True, before=0, after=2)
     _par(document, '', after=6)
-    _identity(document, data.get('identity') or {})
-    _dims(document, data.get('identity') or {})
-    _sections(document, data['sections'], hidden, data.get('cnc_setup'))
+    _dims(document, data.get('dims') or {})
     if data['bom_rows']:
         _bom(document, data['bom_rows'], data['bom_has_edges'])
     _costing(document, data.get('costing') or {})
+    # دستورالعمل‌های ایستگاه‌ها همیشه آخر — بعد از همهٔ بخش‌های اطلاعاتی
+    _sections(document, data['sections'], hidden, data.get('cnc_setup'))
     return _to_buffer(document)
 
 

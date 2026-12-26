@@ -18,7 +18,7 @@ def _docx_text(response):
 
 
 class ProductDocHeaderTests(TestCase):
-    """سربرگ همهٔ صفحه‌ها: «مستندات دسته نام» — بدون خط متا."""
+    """سربرگ همهٔ صفحه‌ها: «دسته + نام» — بدون خط متا."""
 
     @classmethod
     def setUpTestData(cls):
@@ -30,17 +30,19 @@ class ProductDocHeaderTests(TestCase):
         self.url = reverse('instructions:product_doc', args=[self.product.id])
 
     def test_header_has_category_and_name(self):
+        # r48: کلمهٔ «مستندات» از تیتر حذف شد — سربرگ فقط «دسته + نام» است.
         body = self.client.get(self.url).content.decode()
-        self.assertIn('مستندات', body)
+        self.assertNotIn('مستندات', body)
         self.assertIn('میزتلویزیون', body)
         self.assertIn('میز فیدان', body)
 
     def test_meta_line_removed(self):
-        # r47: جدول شناسنامهٔ محصول اضافه شد؛ «ابعاد پیش‌فرض» حالا سرستون آن است
-        # (میراث حذف خط متا فقط برای «دسته:» و «ایستگاه،» برقرار می‌ماند).
+        # r48: بخش شناسنامهٔ محصول حذف شد؛ «ابعاد پیش‌فرض» هیچ‌جا نمی‌آید
+        # (میراث حذف خط متا: «دسته:» و «ایستگاه،» همچنان ممنوع).
         body = self.client.get(self.url).content.decode()
-        self.assertIn('شناسنامهٔ محصول', body)
+        self.assertNotIn('شناسنامهٔ محصول', body)
         self.assertNotIn('دسته:', body)
+        self.assertNotIn('ابعاد پیش‌فرض', body)
         self.assertNotIn('ایستگاه،', body)
 
     def test_editor_header_combination(self):
@@ -86,7 +88,9 @@ class BomBarcodeColumnTests(TestCase):
         xml = _docx_text(resp)
         self.assertIn('k.1.1920x470', xml)
         self.assertIn('بارکد', xml)
-        self.assertIn('مستندات میزتلویزیون میز فیدان', xml)
-        # r47: شناسنامهٔ محصول در Word هم هست؛ ممنوعیت «دسته:» برقرار است.
-        self.assertIn('شناسنامهٔ محصول', xml)
+        # r48: تیتر فقط «دسته + نام» است و شناسنامهٔ محصول حذف شده است.
+        self.assertIn('میزتلویزیون میز فیدان', xml)
+        self.assertNotIn('مستندات', xml)
+        self.assertNotIn('شناسنامهٔ محصول', xml)
+        self.assertNotIn('ابعاد پیش‌فرض', xml)
         self.assertNotIn('دسته:', xml)

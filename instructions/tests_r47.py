@@ -3,8 +3,8 @@
 
 پوشش:
     * حذف ستون «حاشیه» از pricing_list (سرستون، سلول و کلیدهای ویو)
-    * شناسنامهٔ محصول در مستندات: مشخصات، توضیحات، گالری
     * ابعاد و قیمت‌گذاری: محورها، قابلیت تغییر، درصد هر سانتی‌متر، مبلغ ثابت
+      (r48: شناسنامهٔ محصول و گالری حذف شدند — تست‌ها بر همین مبنا به‌روز شد)
     * یراق‌آلات/مواد نقاشی/جمع هزینهٔ مواد — همان اعداد موتور costing
     * هم‌محتوایی خروجی Word با HTML
 """
@@ -84,37 +84,24 @@ class PricingListMarginTests(TestCase):
         self.assertNotIn('colspan="10"', body)
 
 
-class IdentityDocTests(TestCase):
-    """شناسنامهٔ محصول: مشخصات پایه، توضیحات، ابعاد و قیمت‌گذاری، گالری."""
+class DimsDocTests(TestCase):
+    """ابعاد و قیمت‌گذاری در مستندات — و حذف کامل شناسنامهٔ محصول و گالری (r48)."""
 
     @classmethod
     def setUpTestData(cls):
         _base_data(cls)
         cls.staff = User.objects.create_user('staff47b', password='x', is_staff=True)
-        cls.product.code = 'FID-101'
-        cls.product.color = 'بلوط طبیعی'
-        cls.product.description = 'میز ناهارخوری هشت نفره با پایهٔ چوبی.'
         cls.product.length = 200
         cls.product.width = 90
         cls.product.height = 75
         cls.product.width_editable = False
         cls.product.length_price_percent = Decimal('1.5')
         cls.product.dimension_fee = Decimal('1000')
-        cls.product.base_price = Decimal('25000000')
         cls.product.save()
 
     def setUp(self):
         self.client.force_login(self.staff)
         self.url = reverse('instructions:product_doc', args=[self.product.id])
-
-    def test_facts_table(self):
-        body = self.client.get(self.url).content.decode()
-        self.assertIn('شناسنامهٔ محصول', body)
-        self.assertIn('FID-101', body)
-        self.assertIn('بلوط طبیعی', body)
-        self.assertIn('200x90x75 سانتی‌متر', body)
-        self.assertIn('25,000,000 ریال', body)
-        self.assertIn('میز ناهارخوری', body)
 
     def test_dims_and_fixed_axis(self):
         body = self.client.get(self.url).content.decode()
@@ -128,6 +115,26 @@ class IdentityDocTests(TestCase):
         body = self.client.get(self.url).content.decode()
         self.assertIn('1.5٪', body)
 
+    def test_identity_and_gallery_removed(self):
+        # r48: شناسنامهٔ محصول و عکس‌های گالری حذف شدند — کد/رنگ/توضیحات/قیمت فروش نمی‌آید.
+        self.product.code = 'FID-101'
+        self.product.color = 'بلوط طبیعی'
+        self.product.description = 'میز ناهارخوری هشت نفره با پایهٔ چوبی.'
+        self.product.base_price = Decimal('25000000')
+        self.product.save()
+        img = ProductGalleryImage.objects.create(
+            product=self.product, image=_make_image('gal47.png'), alt_text='نمای درب')
+        try:
+            body = self.client.get(self.url).content.decode()
+            self.assertNotIn('شناسنامهٔ محصول', body)
+            self.assertNotIn('FID-101', body)
+            self.assertNotIn('25,000,000 ریال', body)
+            self.assertNotIn('doc-gallery', body)
+            self.assertNotIn(img.image.url, body)
+        finally:
+            img.image.delete(save=False)
+            img.delete()
+
     def test_bare_product_has_no_identity_section(self):
         bare = Product.objects.create(category=self.category, name='محصول خالی ۴۷')
         body = self.client.get(
@@ -139,17 +146,6 @@ class IdentityDocTests(TestCase):
         """بخش‌های اطلاعاتی کلاس doc-info دارند تا فیلتر چیپ‌ها آن‌ها را مخفی نکند."""
         body = self.client.get(self.url).content.decode()
         self.assertIn('class="station doc-info"', body)
-
-    def test_gallery_images_listed(self):
-        img = ProductGalleryImage.objects.create(
-            product=self.product, image=_make_image('gal47.png'), alt_text='نمای درب')
-        try:
-            body = self.client.get(self.url).content.decode()
-            self.assertIn(img.image.url, body)
-            self.assertIn('نمای درب', body)
-        finally:
-            img.image.delete(save=False)
-            img.delete()
 
 
 class CostingDocTests(TestCase):
@@ -222,19 +218,17 @@ class CostingDocTests(TestCase):
 
 
 class DocxContentTests(TestCase):
-    """خروجی Word هم‌محتوا با HTML — شناسنامه، ابعاد، یراق و جمع هزینه."""
+    """خروجی Word هم‌محتوا با HTML — ابعاد، یراق و جمع هزینه (بدون شناسنامه/گالری)."""
 
     @classmethod
     def setUpTestData(cls):
         _base_data(cls)
         cls.staff = User.objects.create_user('staff47d', password='x', is_staff=True)
-        cls.product.code = 'FID-101'
         cls.product.length = 200
         cls.product.width = 90
         cls.product.height = 75
         cls.product.length_price_percent = Decimal('1.5')
         cls.product.dimension_fee = Decimal('1000')
-        cls.product.base_price = Decimal('25000000')
         cls.product.save()
         hw_cat = RawMaterialCategory.objects.create(name='یراق ورد ۴۷')
         cls.hinge_raw = RawMaterial.objects.create(
@@ -249,10 +243,9 @@ class DocxContentTests(TestCase):
         self.url = reverse('instructions:product_doc_docx', args=[self.product.id])
 
     def test_docx_identity_and_dims(self):
+        # r48: شناسنامه حذف شد؛ فقط ابعاد و قیمت‌گذاری می‌آید.
         xml = _docx_text(self.client.get(self.url))
-        self.assertIn('شناسنامهٔ محصول', xml)
-        self.assertIn('FID-101', xml)
-        self.assertIn('25,000,000 ریال', xml)
+        self.assertNotIn('شناسنامهٔ محصول', xml)
         self.assertIn('ابعاد و قیمت‌گذاری', xml)
         self.assertIn('قابل‌تغییر', xml)
         self.assertIn('مبلغ ثابت ابعاد بزرگ‌تر', xml)
@@ -267,12 +260,12 @@ class DocxContentTests(TestCase):
         self.assertIn('جمع کل', xml)
 
     def test_docx_gallery_picture(self):
+        # r48: گالری در Word هم حذف شده است — با وجود عکس گالری، بخش شناسنامه نمی‌آید.
         img = ProductGalleryImage.objects.create(
             product=self.product, image=_make_image('w47.png'))
         try:
             xml = _docx_text(self.client.get(self.url))
-            self.assertIn('شناسنامهٔ محصول', xml)
-            self.assertIn('blip', xml)  # تصویر درج شده است
+            self.assertNotIn('شناسنامهٔ محصول', xml)
         finally:
             img.image.delete(save=False)
             img.delete()
