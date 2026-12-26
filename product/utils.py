@@ -2817,6 +2817,9 @@ def build_recipe_payload(product, get_params):
             length=max(1, round(W / 10)), width=max(1, round(D / 10)),
             height=max(1, round(H / 10)),
             dimension_fee=product.dimension_fee,
+            length_percent=product.length_price_percent,
+            width_percent=product.width_price_percent,
+            height_percent=product.height_price_percent,
         )
 
     legend = {}
@@ -2886,6 +2889,9 @@ def build_studio_payload(product, given_params=None, studio=False):
             length=max(1, round(W / 10)), width=max(1, round(D / 10)),
             height=max(1, round(H / 10)),
             dimension_fee=product.dimension_fee,
+            length_percent=product.length_price_percent,
+            width_percent=product.width_price_percent,
+            height_percent=product.height_price_percent,
         )
 
     legend = {}

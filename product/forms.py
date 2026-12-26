@@ -478,13 +478,42 @@ from .models import Product, Part, Color, ProductBOM
 
 
 class ProductCreateForm(forms.ModelForm):
+    # r44 — درصد اهرمی هر محور؛ اختیاری با پیش‌فرض صفر (الگوی quantity در
+    # BOMRowForm): فرم‌های قدیمی که این فیلدها را نمی‌فرستند نباید بشکنند.
+    length_price_percent = forms.DecimalField(
+        required=False, initial=0, min_value=0,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': 0}),
+        label='درصد قیمت طول (هر سانتی‌متر)',
+    )
+    width_price_percent = forms.DecimalField(
+        required=False, initial=0, min_value=0,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': 0}),
+        label='درصد قیمت عرض (هر سانتی‌متر)',
+    )
+    height_price_percent = forms.DecimalField(
+        required=False, initial=0, min_value=0,
+        widget=forms.NumberInput(attrs={'class': 'form-control', 'step': '0.01', 'min': 0}),
+        label='درصد قیمت ارتفاع (هر سانتی‌متر)',
+    )
+
+    def clean_length_price_percent(self):
+        return self.cleaned_data.get('length_price_percent') or 0
+
+    def clean_width_price_percent(self):
+        return self.cleaned_data.get('width_price_percent') or 0
+
+    def clean_height_price_percent(self):
+        return self.cleaned_data.get('height_price_percent') or 0
+
     class Meta:
         model = Product
         fields = [
             'category', 'name', 'code', 'base_price',
             'length', 'width', 'height',
             'length_editable', 'width_editable', 'height_editable',
-            'dimension_fee', 'image',
+            'dimension_fee',
+            'length_price_percent', 'width_price_percent', 'height_price_percent',
+            'image',
         ]
         widgets = {
             'category': forms.Select(attrs={'class': 'form-select', 'id': 'id_category'}),

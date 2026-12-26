@@ -125,13 +125,35 @@
                     </div>
                 </div>
 
-                <!-- مبلغ ثابت ابعاد بزرگ‌تر — r37: به‌جای درصد هر سانتی‌متر، یک مبلغ ثابت -->
+                <!-- قیمت‌گذاری ابعاد — r44: دو اهرم؛ درصد هر سانتی‌متر (هر دو جهت) + مبلغ ثابت بزرگ‌شدن (r37) -->
                 <div class="row g-3 mt-2">
-                    <div class="col-md-4">
+                    <div class="col-md-3">
+                        {{ product_form.length_price_percent.label_tag }}
+                        {{ product_form.length_price_percent }}
+                        {{ product_form.length_price_percent.errors }}
+                    </div>
+                    <div class="col-md-3">
+                        {{ product_form.width_price_percent.label_tag }}
+                        {{ product_form.width_price_percent }}
+                        {{ product_form.width_price_percent.errors }}
+                    </div>
+                    <div class="col-md-3">
+                        {{ product_form.height_price_percent.label_tag }}
+                        {{ product_form.height_price_percent }}
+                        {{ product_form.height_price_percent.errors }}
+                    </div>
+                    <div class="col-md-3">
                         {{ product_form.dimension_fee.label_tag }}
                         {{ product_form.dimension_fee }}
                         {{ product_form.dimension_fee.errors }}
                     </div>
+                </div>
+                <div class="form-text mt-0 mb-2">
+                    درصد هر سانتی‌متر: هر سانتی‌متر تغییرِ همان بُعد، این درصد از قیمت پایه را
+                    اضافه/کم می‌کند (مثلا ۰٫۵ با ۵۰ سانتی‌مترِ بیشتر = ۲۵٪ گران‌تر).
+                    مبلغ ثابت: اگر مشتری بُعدی را بزرگ‌تر کند، یک‌بار به قیمت اضافه می‌شود.
+                </div>
+                <div class="row g-3 mt-0">
                     <div class="col-md-4">
                         {{ product_form.image.label_tag }}
                         {{ product_form.image }}

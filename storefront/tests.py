@@ -115,6 +115,132 @@ class DimensionPricingTests(TestCase):
         ), 0)
 
 
+class DimensionPercentPricingTests(TestCase):
+    """r44 — بازگشت اهرم «درصد هر سانتی‌متر» کنار مبلغ ثابت r37.
+
+    فرمول: قیمت = پایه × (۱ + Σ(اختلاف سانتی‌متریِ محور × درصد همان محور)/۱۰۰)
+    + مبلغ ثابت در صورت بزرگ‌شدن محور. درصد در هر دو جهت اثر دارد."""
+
+    def test_larger_axis_makes_price_proportional(self):
+        # طول ۵۰ سانتی‌متر بیشتر با ۰٫۵٪/cm → +۲۵٪ قیمت پایه
+        self.assertEqual(calculate_dimension_price(
+            base_price=1_000_000,
+            default_length=100, default_width=60, default_height=40,
+            length_editable=True, width_editable=True, height_editable=True,
+            length=150, width=60, height=40,
+            length_percent=Decimal('0.5'),
+        ), 1_250_000)
+
+    def test_smaller_axis_makes_price_cheaper(self):
+        # کوچک‌کردن ابعاد با اهرم درصدی قیمت را کم می‌کند (−۲۵٪)
+        self.assertEqual(calculate_dimension_price(
+            base_price=1_000_000,
+            default_length=100, default_width=60, default_height=40,
+            length_editable=True, width_editable=True, height_editable=True,
+            length=50, width=60, height=40,
+            length_percent=Decimal('0.5'),
+        ), 750_000)
+
+    def test_axes_are_independent(self):
+        # فقط عرض درصد دارد؛ تغییر طول بی‌اثر است
+        self.assertEqual(calculate_dimension_price(
+            base_price=1_000_000,
+            default_length=100, default_width=60, default_height=40,
+            length_editable=True, width_editable=True, height_editable=True,
+            length=200, width=80, height=40,
+            width_percent=Decimal('1'),
+        ), 1_200_000)
+
+    def test_percent_applies_only_to_editable_axis(self):
+        # ارتفاع غیرقابل‌تغییر است؛ درصدش نادیده گرفته می‌شود
+        self.assertEqual(calculate_dimension_price(
+            base_price=1_000_000,
+            default_length=100, default_width=60, default_height=40,
+            length_editable=True, width_editable=True, height_editable=False,
+            length=100, width=60, height=140,
+            height_percent=Decimal('2'),
+        ), 1_000_000)
+
+    def test_percent_and_fixed_fee_add_up(self):
+        # طول ۱۰ سانتی‌متر بیشتر با ۱٪/cm (+۱۰٪) + مبلغ ثابت ۵۰۰۰ برای بزرگ‌شدن
+        self.assertEqual(calculate_dimension_price(
+            base_price=1_000_000,
+            default_length=100, default_width=60, default_height=40,
+            length_editable=True, width_editable=True, height_editable=True,
+            length=110, width=60, height=40,
+            dimension_fee=5000, length_percent=Decimal('1'),
+        ), 1_105_000)
+
+    def test_fractional_percent_rounds_half_up(self):
+        # ۰٫۱٪ × ۳ سانتی‌متر × ۱۰۰٬۰۰۱ = ۳۰۰٫۰۰۳ → ۳۰۰۰۰۳ بعد از گرد کردن
+        self.assertEqual(calculate_dimension_price(
+            base_price=100_001,
+            default_length=100, default_width=60, default_height=40,
+            length_editable=True, width_editable=True, height_editable=True,
+            length=103, width=60, height=40,
+            length_percent=Decimal('0.1'),
+        ), 100_301)
+
+    def test_shrinking_with_percent_not_offset_by_fee(self):
+        # کوچک‌شدن با درصد، مبلغ ثابت را فعال نمی‌کند (فقط بزرگ‌شدن فعال می‌کند)
+        self.assertEqual(calculate_dimension_price(
+            base_price=1_000_000,
+            default_length=100, default_width=60, default_height=40,
+            length_editable=True, width_editable=True, height_editable=True,
+            length=80, width=60, height=40,
+            dimension_fee=5000, length_percent=Decimal('0.5'),
+        ), 900_000)
+
+
+class PercentOnlyProductPricingTests(TestCase):
+    """r44 — باگ اصلی گزارش‌شده: محصولی که «فقط درصد» تنظیم کرده و
+    dimension_fee=0 دارد، باید با تغییر ابعاد قیمتش عوض شود.
+
+    قبل از r44 گیتِ OrderItem.calculate_price فقط با dimension_fee غیرصفر
+    مسیر سه‌بعدی را باز می‌کرد؛ با fee=0 مسیر قدیمی 1D اجرا می‌شد و
+    تغییر ابعاد اثری نداشت — «با تغییر اندازه قیمت تغییر نمی‌کند»."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(username="buyer4", password="pw")
+        self.customer = Customer.objects.create(name="خریدار درصدی")
+        self.category = ProductCategory.objects.create(name="دسته درصد")
+        self.product = Product.objects.create(
+            category=self.category, name="کمد درصدی", base_price=100_000_000,
+            length=100, width=60, height=200,
+            length_editable=True, width_editable=True, height_editable=True,
+            dimension_fee=0,
+            length_price_percent=Decimal('0.5'),
+        )
+
+    def test_order_item_price_changes_with_dimensions(self):
+        order = Order.objects.create(user=self.user, customer=self.customer)
+        item = OrderItem.objects.create(
+            order=order, product=self.product, quantity=1,
+            length=120, width=60, height=200,
+        )
+        # ۲۰ سانتی‌متر بیشتر × ۰٫۵٪ = +۱۰٪
+        self.assertEqual(item.calculate_price(), 110_000_000)
+
+    def test_order_item_price_drops_when_smaller(self):
+        order = Order.objects.create(user=self.user, customer=self.customer)
+        item = OrderItem.objects.create(
+            order=order, product=self.product, quantity=1,
+            length=60, width=60, height=200,
+        )
+        # ۴۰ سانتی‌متر کمتر × ۰٫۵٪ = −۲۰٪
+        self.assertEqual(item.calculate_price(), 80_000_000)
+
+    def test_cart_unit_price_uses_percents(self):
+        from cart.models import Cart
+        from cart.services import CartService
+        cart = Cart.objects.create(user=self.user)
+        item = CartService.add_item(
+            cart, self.product.id, quantity=1,
+            length=120, width=60, height=200,
+        )
+        self.assertEqual(item.unit_price, 110_000_000)
+
+
 class DimensionFeeIntegrationTests(TestCase):
     """r37 — مسیر کامل فروشگاه: هم سبد خرید (recalculate_price) و هم
     سفارش (OrderItem.calculate_price) باید مبلغ ثابت را یکسان اعمال کنند."""
@@ -598,6 +724,29 @@ class ProductDetailPriceDisplayTests(TestCase):
         self.assertNotIn('قیمت واحد', content)
         # مبلغ ثابت باید به کامپوننت JS پاس شده باشد
         self.assertIn('dimensionFee: 1000', content)
+
+    def test_percent_config_passed_to_js_with_fraction(self):
+        # r44 — درصد اعشاری باید کامل به JS برسد؛ قبلاً js_number اعشار را
+        # ساده حذف می‌کرد و ۰٫۵ در JS صفر می‌شد (پیش‌نمایش ≠ سبد)
+        from decimal import Decimal as D
+        self.product.length_price_percent = D('0.5')
+        self.product.width_price_percent = D('1')
+        self.product.save(update_fields=['length_price_percent', 'width_price_percent'])
+        response = self.client.get(
+            reverse('storefront:product_detail', kwargs={'slug': self.product.slug}))
+        content = response.content.decode('utf-8')
+        self.assertIn('percents', content)
+        self.assertIn('length: 0.5', content)
+        self.assertIn('width: 1', content)
+        self.assertIn('height: 0', content)
+
+    def test_js_number_filter_keeps_fraction(self):
+        from storefront.templatetags.storefront_filters import js_number
+        self.assertEqual(js_number(Decimal('0.5')), '0.5')
+        self.assertEqual(js_number(Decimal('0.50')), '0.5')
+        self.assertEqual(js_number(Decimal('2')), '2')
+        self.assertEqual(js_number(100_000_000), '100000000')
+        self.assertEqual(js_number(None), 'null')
 
 
 class TemplateCommentLeakTests(TestCase):

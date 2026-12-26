@@ -532,11 +532,14 @@ class Product(models.Model):
     )
 
     # ---- ابعاد سفارشی و قیمت‌گذاری فروشگاه ----
-    # از r37 قیمت‌گذاری فروشگاه «مبلغ ثابت» است: اگر مشتری هر محورِ قابل‌تغییر
-    # را بزرگ‌تر از پیش‌فرض کند، یک‌بار `dimension_fee` به قیمت پایه اضافه
-    # می‌شود؛ کوچک‌کردن ابعاد پولی ندارد. مکانیزم درصدیِ سابق (سه فیلد
-    # *_price_percent) حذف شده است. فیلد قدیمی `price_increment_per_cm`
-    # هنوز فقط در مسیر 1D قدیمیِ `OrderItem.calculate_price()` استفاده می‌شود.
+    # r44: قیمت‌گذاری ابعاد «دو اهرم» دارد و هر دو با هم کار می‌کنند:
+    #   ۱. درصدی (هر سانتی‌متر): برای هر محورِ قابل‌تغییر، اختلاف سانتی‌متری
+    #      با پیش‌فرض × درصدِ همان محور؛ در هر دو جهت اثر دارد (بزرگ‌تر
+    #      گران‌تر، کوچک‌تر ارزان‌تر).
+    #   ۲. مبلغ ثابت (dimension_fee از r37): اگر دست‌کم یک محورِ قابل‌تغییر
+    #      بزرگ‌تر از پیش‌فرض شود، یک‌بار مبلغ ثابت اضافه می‌شود.
+    # فیلد قدیمی `price_increment_per_cm` فقط در مسیر 1D قدیمیِ
+    # `OrderItem.calculate_price()` استفاده می‌شود.
     length = models.PositiveIntegerField(null=True, blank=True, verbose_name="طول پیش‌فرض (cm)")
     width = models.PositiveIntegerField(null=True, blank=True, verbose_name="عرض پیش‌فرض (cm)")
     height = models.PositiveIntegerField(null=True, blank=True, verbose_name="ارتفاع پیش‌فرض (cm)")
@@ -547,6 +550,11 @@ class Product(models.Model):
         max_digits=12, decimal_places=0, default=0,
         verbose_name="مبلغ ثابت افزایش قیمت برای ابعاد بزرگ‌تر (ریال)",
     )
+    # r44 — بازگشت درصد هر سانتی‌متر (در r37 حذف شده بود): درصدی از قیمت
+    # پایه که به‌ازای هر سانتی‌مترِ تغییر همان محور، به قیمت اضافه/کم می‌شود.
+    length_price_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="درصد قیمت به طول (هر سانتی‌متر)")
+    width_price_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="درصد قیمت به عرض (هر سانتی‌متر)")
+    height_price_percent = models.DecimalField(max_digits=5, decimal_places=2, default=0, verbose_name="درصد قیمت به ارتفاع (هر سانتی‌متر)")
 
     objects = models.Manager()
     active_objects = ActiveManager()
@@ -758,12 +766,21 @@ class OrderItem(models.Model):
         if not self.product:
             return 0
 
-        # Check if product has new 3D pricing fields configured
+        # Check if product has new 3D pricing fields configured — r44:
+        # مسیر سه‌بعدی باید با «هر» اهرم فعال شود (مبلغ ثابت یا هر یک از
+        # درصد‌ها). قبلاً فقط dimension_fee غیرصفر این مسیر را باز می‌کرد و
+        # برای محصولی که فقط درصد تنظیم کرده بود، تغییر ابعاد قیمت را
+        # عوض نمی‌کرد (باگ گزارش‌شده).
         has_3d_pricing = (
-            self.product.length is not None or 
-            self.product.width is not None or 
+            self.product.length is not None or
+            self.product.width is not None or
             self.product.height is not None
-        ) and self.product.dimension_fee
+        ) and bool(
+            self.product.dimension_fee
+            or self.product.length_price_percent
+            or self.product.width_price_percent
+            or self.product.height_price_percent
+        )
 
         if has_3d_pricing:
             from storefront.pricing import calculate_dimension_price
@@ -779,6 +796,9 @@ class OrderItem(models.Model):
                 width=self.width,
                 height=self.height,
                 dimension_fee=self.product.dimension_fee,
+                length_percent=self.product.length_price_percent,
+                width_percent=self.product.width_price_percent,
+                height_percent=self.product.height_price_percent,
             )
         
         # Legacy 1D pricing fallback

@@ -72,16 +72,20 @@ def jalali_year():
 @register.filter
 def js_number(value):
     """یک مقدار را به صورت رشته‌ی عددی ساده (بدون جداکننده) برمی‌گرداند
-    تا بتوان آن را مستقیماً در JavaScript embed کرد."""
+    تا بتوان آن را مستقیماً در JavaScript embed کرد.
+
+    مقادیر صحیح بدون اعشار چاپ می‌شوند؛ مقدار کسری (مثل درصد ۰٫۵)
+    با float تا آخر می‌آید — قبلاً int() اعشار را ساده حذف می‌کرد و
+    درصد ۰٫۵ در JS صفر می‌شد (r44)."""
     if value is None or value == '':
         return 'null'
     try:
-        return str(int(value))
+        number = float(value)
     except (TypeError, ValueError):
-        try:
-            return str(float(value))
-        except (TypeError, ValueError):
-            return 'null'
+        return 'null'
+    if number == int(number):
+        return str(int(number))
+    return str(number)
 
 
 @register.filter

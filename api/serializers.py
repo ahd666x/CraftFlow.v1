@@ -46,6 +46,7 @@ class ProductSerializer(serializers.ModelSerializer):
             'id', 'category', 'name', 'slug', 'color', 'description',
             'default_size', 'default_colors', 'base_price',
             'dimension_fee',
+            'length_price_percent', 'width_price_percent', 'height_price_percent',
             'length_editable', 'width_editable', 'height_editable',
             'length', 'width', 'height',
             'images', 'reviews', 'average_rating', 'review_count',

@@ -134,10 +134,9 @@ class CartItem(TimeStampedModel):
     def recalculate_price(self):
         """قیمت واحد را بر اساس ابعاد سفارشی فعلی دوباره محاسبه می‌کند.
 
-        r37: اگر مشتری حداقل یک محور قابل‌ویرایش را بزرگ‌تر از پیش‌فرض
-        محصول انتخاب کرده باشد، «مبلغ ثابت» (dimension_fee) یک‌بار به
-        قیمت پایه اضافه می‌شود؛ کوچک‌کردن ابعاد تغییری در قیمت ایجاد
-        نمی‌کند.
+        r44: دو اهرم — درصد هر سانتی‌متر هر محور (در هر دو جهت) و مبلغ ثابت
+        dimension_fee برای بزرگ‌شدن حداقل یک محور (r37) — با هم اعمال
+        می‌شوند.
         """
         from storefront.pricing import calculate_dimension_price
         self.unit_price = calculate_dimension_price(
@@ -152,6 +151,9 @@ class CartItem(TimeStampedModel):
             width=self.custom_width,
             height=self.custom_height,
             dimension_fee=self.product.dimension_fee,
+            length_percent=self.product.length_price_percent,
+            width_percent=self.product.width_price_percent,
+            height_percent=self.product.height_price_percent,
         )
 
     @property

@@ -223,6 +223,7 @@ class ProductAdmin(admin.ModelAdmin):
                 'length_editable', 'width_editable', 'height_editable',
                 'base_price',
                 'dimension_fee',
+                'length_price_percent', 'width_price_percent', 'height_price_percent',
                 'price_increment_per_cm'
             ),
         }),

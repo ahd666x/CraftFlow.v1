@@ -362,6 +362,11 @@
         <div x-data="dimensionPrice({
                 basePrice: {{ product.base_price|js_number }},
                 dimensionFee: {{ product.dimension_fee|js_number }},
+                percents: {
+                    length: {{ product.length_price_percent|js_number }},
+                    width: {{ product.width_price_percent|js_number }},
+                    height: {{ product.height_price_percent|js_number }}
+                },
                 dims: {
                     length: {def: {{ product.length|js_number }}, editable: {{ product.length_editable|yesno:'true,false' }} },
                     width:  {def: {{ product.width|js_number }},  editable: {{ product.width_editable|yesno:'true,false' }} },
