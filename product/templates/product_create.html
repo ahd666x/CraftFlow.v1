@@ -822,10 +822,14 @@ const PAINTING_MATERIALS_API = "{% url 'product_color_part_materials_api' %}";
         }
 
         function itemHtml(img) {
+            // متن جایگزین باید در ویژگی HTML هم امن باشد — ورودی کاربر است
+            const alt = String(img.alt_text || '')
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
             return `
-                <img src="${img.url}" class="card-img-top" style="height:140px;object-fit:cover;" alt="${img.alt_text || ''}">
+                <img src="${img.url}" class="card-img-top" style="height:140px;object-fit:cover;" alt="${alt}">
                 <div class="card-body p-2">
-                    <input type="text" class="form-control form-control-sm mb-1 gallery-alt" value="${img.alt_text || ''}">
+                    <input type="text" class="form-control form-control-sm mb-1 gallery-alt" value="${alt}">
                     <div class="d-flex gap-1 align-items-center justify-content-between">
                         <div class="form-check form-switch mb-0">
                             <input class="form-check-input gallery-active" type="checkbox" ${img.is_active ? 'checked' : ''}>

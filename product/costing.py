@@ -220,6 +220,11 @@ def _bom_lines(product, costs):
                     f'مادهٔ اولیهٔ «{raw.name}» واحدش «{raw.get_unit_display()}» است؛ '
                     'برای قیمت‌گذاری متر مربعیِ ورق، واحد آن را در انبار به «متر مربع» تغییر دهید.'
                 )
+            if is_wood and _dec(material.thickness) <= 0:
+                warnings.append(
+                    f'ضخامت چوب «{material.name}» صفر است؛ حجم چوب صفر در نظر گرفته شد — '
+                    'ضخامت متریال را در پنل اصلاح کنید تا هزینهٔ چوب درست حساب شود.'
+                )
 
         line['measure_label'] = WOOD_UNIT_LABEL if is_wood else SHEET_UNIT_LABEL
         line['pieces'] = entry['pieces']

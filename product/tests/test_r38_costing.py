@@ -256,6 +256,16 @@ class ProductBreakdownTests(CostingDataMixin, TestCase):
         b = product_cost_breakdown(self.product)
         self.assertTrue(any('متر مربع' in w and 'تغییر دهید' in w for w in b['warnings']))
 
+    def test_zero_thickness_wood_warns(self):
+        """چوبِ بدون ضخامت → حجم صفر بی‌صدا نباشد؛ هشدار روشن بدهد."""
+        self.wood.thickness = Decimal('0')
+        self.wood.save(update_fields=['thickness'])
+        b = product_cost_breakdown(self.product)
+        self.assertTrue(any('ضخامت چوب' in w and 'راش ۵۰' in w for w in b['warnings']))
+        # مصرف (حجم) صفر است؛ هزینه هم یا صفر یا «بدون قیمت»
+        self.assertEqual(b['woods'][0]['consumption'], Decimal('0'))
+        self.assertIn(b['woods'][0]['line_cost'], (Decimal('0'), None))
+
 
 class ConsumablesParsingTests(TestCase):
     def test_valid_rows(self):
