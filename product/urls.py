@@ -154,6 +154,7 @@ path('orders/<int:order_id>/combined-print/', views.order_combined_print, name='
     path('ajax/load-product-colors/<int:product_id>/', views.ajax_load_product_colors, name='ajax_load_product_colors'),
     path('products/create/', views.product_create, name='product_create'),
     path('products/<int:product_id>/edit/', views.product_edit, name='product_edit'),
+    path('products/<int:product_id>/cut/', views.product_cut_download, name='product_cut_download'),
 
     # ---- قیمت‌گذاری (r38) — صفحات حسابدار ----
     path('pricing/materials/', views_pricing.pricing_material_prices, name='pricing_material_prices'),

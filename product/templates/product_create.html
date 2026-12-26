@@ -38,6 +38,9 @@
         </h2>
         <div class="d-flex gap-2">
             {% if product %}
+                <a href="{% url 'product_cut_download' product.pk %}" class="btn btn-outline-primary btn-sm">
+                    <i class="bi bi-scissors"></i> فایل برش (CUT)
+                </a>
                 <a href="{% url 'instructions:product_doc' product.pk %}" class="btn btn-outline-secondary btn-sm">
                     <i class="bi bi-file-text"></i> مستندات
                 </a>

@@ -90,6 +90,7 @@
                         <th>سایز پیش‌فرض</th>
                         <th>رنگ‌های پیش‌فرض</th>
                     <th>وضعیت</th>
+                        <th>فایل برش</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -127,6 +128,12 @@
                                     {% if product.is_active %}فعال{% else %}غیرفعال{% endif %}
                                 </button>
                             </form>
+                        </td>
+                        <td>
+                            <a href="{% url 'product_cut_download' product.id %}" class="btn btn-sm btn-outline-primary"
+                               title="فایل برش (CUT) — به نام هر متریال">
+                                <i class="bi bi-scissors"></i>
+                            </a>
                         </td>
 
                     </tr>

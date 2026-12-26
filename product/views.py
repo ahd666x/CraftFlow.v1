@@ -1,11 +1,14 @@
 import ast
+import io
 import json
 import logging
 import os
 import re
 import traceback
 import xml.etree.ElementTree as ET
+import zipfile
 from datetime import datetime, time, timedelta
+from urllib.parse import quote
 
 import pandas as pd
 from django.conf import settings
@@ -4934,6 +4937,86 @@ def product_edit(request, product_id):
         'gallery_images': product.gallery_images.all(),
     }
     return render(request, 'product_create.html', context)
+
+
+@login_required
+@internal_required
+def product_cut_download(request, product_id):
+    """فایل برش محصول — یک فایل .CUT به نام هر متریال، همهٔ قطعات همان متریال.
+
+    الگوی نام‌گذاری با قرارداد کارگاه و ایمپورت موجود سازگار است: نام فایل =
+    نام متریال (مثلا melamin.CUT ← متریال melamin). یک متریال = دانلود مستقیم
+    همان فایل؛ چند متریال = بستهٔ ZIP با همین نام‌گذاری داخلش.
+    """
+    from cutting.optimizer import make_material_cutlist
+    from cutting.filenames import sanitize_token
+
+    product = get_object_or_404(Product, pk=product_id)
+    bom_rows = list(
+        product.bom.select_related('part', 'part__material')
+        .order_by('part__material__name', 'part__name', 'pk')
+    )
+    if not bom_rows:
+        messages.error(
+            request,
+            'این محصول فرمول ساخت (BOM) ندارد؛ ابتدا قطعات را در ویرایش محصول اضافه کنید.',
+        )
+        return redirect('product_edit', product_id=product.id)
+
+    # گروه‌بندی قطعات BOM بر اساس متریال
+    by_material = {}
+    for entry in bom_rows:
+        by_material.setdefault(entry.part.material, []).append(entry)
+
+    files = []
+    for material in sorted(by_material, key=lambda m: m.name):
+        shapes = [
+            {
+                'name': entry.part.name,
+                'length': entry.part.length, 'width': entry.part.width,
+                'turn': entry.part.turn, 'grain': entry.part.grain,
+                'count': entry.quantity,
+                'f2': entry.part.f2 or entry.part.name,
+                'f3': entry.part.f3, 'f4': entry.part.f4, 'f5': entry.part.f5,
+                'f26': entry.part.f26, 'f18': entry.part.f18,
+                'routing': entry.part.routing_code,
+            }
+            for entry in by_material[material]
+        ]
+        cut_name = f'{sanitize_token(material.name)}.CUT'
+        files.append((
+            cut_name,
+            make_material_cutlist(material.name, material.thickness, shapes),
+            f'material-{material.id}.CUT',
+        ))
+
+    if len(files) == 1:
+        filename, payload, fallback = files[0]
+        response = HttpResponse(payload, content_type='application/xml; charset=utf-16')
+        _download_name(response, filename, fallback)
+        return response
+
+    # چند متریال → هرکدام فایل خودش، یکجا در ZIP
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, 'w', zipfile.ZIP_DEFLATED) as archive:
+        for filename, payload, _fallback in files:
+            archive.writestr(filename, payload)
+    response = HttpResponse(buffer.getvalue(), content_type='application/zip')
+    _download_name(
+        response, f'{sanitize_token(product.name)}-cut.zip', f'product-{product.id}-cut.zip',
+    )
+    return response
+
+
+def _download_name(response, filename, ascii_fallback):
+    """Content-Disposition با پشتیبانی نام فارسی (RFC 5987) و جایگزین ASCII."""
+    if filename.isascii():
+        response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    else:
+        response['Content-Disposition'] = (
+            f'attachment; filename="{ascii_fallback}"; '
+            f"filename*=UTF-8''{quote(filename)}"
+        )
 
 
 # -------------------------------------------------------------------

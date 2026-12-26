@@ -92,10 +92,64 @@ def expected_offcuts(layout, kerf=4, minimum=200, trim=0):
     return remnants
 
 
-def make_autocut(plan_id, material_rows, kerf=4):
+def make_material_cutlist(material_name, thickness, shapes):
+    """فهرست برش خام یک متریال — هم‌فرمت نمونهٔ کارگاه، بدون چیدمان.
+
+    برخلاف :func:`make_autocut` که خروجی «برنامهٔ برش» با چیدمان ورق‌ها می‌سازد،
+    این تابع فقط فهرست قطعات یک محصول را برای یک متریال در قالب AutoCUT
+    می‌نویسد؛ چیدمان را خود نرم‌افزار اره انجام می‌دهد. ساختار با نمونهٔ
+    خود کارگاه (مثلا melamin.CUT) یکی است:
+
+        <AutoCUT ver="500"><Project …><Data Class="3" TotalUnit="1000000"
+        Type="نام-متریال" Ply="ضخامت"><Objective Type="Shape" Count="N">
+        <Shape Name="0" X=… Y=… Turn=… Grain=… Order=… Count=… F2=… F3=…/>
+
+    ورودی:
+      material_name — نام متریال (برای «Type»؛ فاصله‌ها به «-» تبدیل می‌شوند)
+      thickness     — ضخامت متریال برای «Ply»
+      shapes        — دیکشنری‌ها با کلیدهای name, length, width, turn, grain,
+                      count, f2, f3, f4, f5, f18, f26, routing (همه رشته/بولی
+                      اختیاری؛ مقدار خالی یعنی همان فیلد خالی در XML)
+    """
     root = ET.Element(f'{{{NS}}}AutoCUT', {'ver': '500'})
     project = ET.SubElement(root, f'{{{NS}}}Project', {
-        'Name': f'Selvi-{plan_id}', 'Selected': '0', 'Update': '0', 'DefaultLevel': '0',
+        'Name': 'Project', 'Selected': '0', 'Update': '0', 'DefaultLevel': '0',
+        'UserFields': 'F2,F3,F4,F5,F26,F18,F19,',
+        'FieldLabels': 'TLGrain=دسته محصول,TLOrder=نام محصول,TLType=fcfffff,F2=نام قطعه,'
+                       'F3=بارکد,F4=نوار طول 1,F5=نوار طول 2,F26=نوار عرض 1,'
+                       'F18=نوار عرض 2,F19=تحویل به,',
+    })
+    data = ET.SubElement(project, f'{{{NS}}}Data', {
+        'Class': '3', 'TotalUnit': '1000000',
+        'Type': str(material_name).replace(' ', '-'), 'Ply': str(thickness),
+    })
+    objective = ET.SubElement(data, f'{{{NS}}}Objective', {
+        'Type': 'Shape', 'Count': str(len(shapes)),
+    })
+    for index, part in enumerate(shapes):
+        ET.SubElement(objective, f'{{{NS}}}Shape', {
+            'Name': str(index), 'X': str(part.get('length', '')), 'Y': str(part.get('width', '')),
+            'Turn': 'true' if part.get('turn', True) else 'false',
+            'Grain': part.get('grain', '') or '',
+            'Order': part.get('name', '') or '',
+            'Count': str(part.get('count', 1) or 1),
+            'F2': part.get('f2', '') or '',
+            'F3': part.get('f3', '') or '',
+            'F4': part.get('f4', '') or '',
+            'F5': part.get('f5', '') or '',
+            'F26': part.get('f26', '') or '',
+            'F18': part.get('f18', '') or '',
+            'F19': part.get('routing', '') or '',
+        })
+    return ET.tostring(root, encoding='utf-16', xml_declaration=True)
+
+
+def make_autocut(plan_id, material_rows, kerf=4):
+    from .filenames import brand_prefix
+
+    root = ET.Element(f'{{{NS}}}AutoCUT', {'ver': '500'})
+    project = ET.SubElement(root, f'{{{NS}}}Project', {
+        'Name': f'{brand_prefix()}-{plan_id}', 'Selected': '0', 'Update': '0', 'DefaultLevel': '0',
         'UserFields': 'F2,F3,F4,F5,F26,F18,F19,F20,',
         'FieldLabels': 'TLGrain=دسته محصول,TLOrder=نام محصول,TLType=fcfffff,F2=نام قطعه,F3=بارکد,F4=نوار طول 1,F5=نوار طول 2,F26=نوار عرض 1,F18=نوار عرض 2,F19=تحویل به,F20=نام مشتری,',
     })
