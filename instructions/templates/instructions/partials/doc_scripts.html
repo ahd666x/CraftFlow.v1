@@ -15,7 +15,7 @@
     [].forEach.call(document.querySelectorAll('.ins'), function (el) {
       el.classList.toggle('is-hidden', hidden.indexOf(el.dataset.kind) > -1);
     });
-    [].forEach.call(document.querySelectorAll('section.station'), function (sec) {
+    [].forEach.call(document.querySelectorAll('section.station:not(.doc-info)'), function (sec) {
       sec.classList.toggle('is-hidden', !sec.querySelector('.ins:not(.is-hidden), .cnc-auto'));
     });
     var link = document.querySelector('[data-docx]');

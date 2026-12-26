@@ -36,9 +36,11 @@ class ProductDocHeaderTests(TestCase):
         self.assertIn('میز فیدان', body)
 
     def test_meta_line_removed(self):
+        # r47: جدول شناسنامهٔ محصول اضافه شد؛ «ابعاد پیش‌فرض» حالا سرستون آن است
+        # (میراث حذف خط متا فقط برای «دسته:» و «ایستگاه،» برقرار می‌ماند).
         body = self.client.get(self.url).content.decode()
+        self.assertIn('شناسنامهٔ محصول', body)
         self.assertNotIn('دسته:', body)
-        self.assertNotIn('ابعاد پیش‌فرض', body)
         self.assertNotIn('ایستگاه،', body)
 
     def test_editor_header_combination(self):
@@ -85,5 +87,6 @@ class BomBarcodeColumnTests(TestCase):
         self.assertIn('k.1.1920x470', xml)
         self.assertIn('بارکد', xml)
         self.assertIn('مستندات میزتلویزیون میز فیدان', xml)
+        # r47: شناسنامهٔ محصول در Word هم هست؛ ممنوعیت «دسته:» برقرار است.
+        self.assertIn('شناسنامهٔ محصول', xml)
         self.assertNotIn('دسته:', xml)
-        self.assertNotIn('ابعاد پیش‌فرض', xml)

@@ -1,5 +1,30 @@
 {% extends 'instructions/base.html' %}
+{% load product_filters %}
 {% block title %}مستندات {{ product.category.name }} {{ product.name }}{% endblock %}
+{% block head %}
+<style>
+  .facts th[scope="row"] { width: 200px; border-top: 1px solid var(--line); }
+  .facts tr:first-child th, .facts tr:first-child td { border-top: 0; }
+  .doc-desc { margin: 10px 0 0; color: var(--ink); background: var(--paper); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 10px 14px; white-space: pre-line; font-size: 14px; }
+  .doc-gallery { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+  .doc-gallery figure { margin: 0; }
+  .doc-gallery img { display: block; width: 150px; height: 112px; object-fit: cover;
+    border: 1px solid var(--line); border-radius: 6px; background: var(--ground); }
+  .doc-note { margin: 10px 2px 0; font-size: 13.5px; color: var(--muted); }
+  .doc-note b { color: var(--ink); }
+  .doc-note.warn { color: var(--danger); }
+  .badge-no { font-size: 11px; background: var(--danger-soft); color: var(--danger);
+    border-radius: 999px; padding: 1px 9px; white-space: nowrap; }
+  table.grid tr.sum th, table.grid tr.sum td { background: var(--ground); font-weight: 700; }
+  table.grid tr.sum th { color: var(--ink); }
+  @media print {
+    .doc-gallery img { width: 30mm; height: 24mm; }
+    .doc-desc, .doc-note, table.facts th[scope="row"], table.grid th, table.grid tr.sum th,
+    table.grid tr.sum td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  }
+</style>
+{% endblock %}
 {% block body %}
 {% include 'instructions/partials/doc_toolbar.html' %}
 
@@ -9,6 +34,55 @@
     <h1>مستندات {% if product.category.name %}<span class="cat">{{ product.category.name }}</span> {% endif %}<bdi>{{ product.name }}</bdi></h1>
   </div>
 </header>
+
+{% if identity.facts or identity.description or identity.gallery %}
+<section class="station doc-info">
+  <h2>شناسنامهٔ محصول</h2>
+  {% if identity.facts %}
+  <div class="table-wrap"><table class="grid facts">
+    <tbody>
+      {% for label, value in identity.facts %}
+      <tr><th scope="row">{{ label }}</th><td>{{ value }}</td></tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+  {% if identity.description %}<p class="doc-desc">{{ identity.description }}</p>{% endif %}
+  {% if identity.gallery %}
+  <div class="doc-gallery">
+    {% for img in identity.gallery %}
+    <figure><img src="{{ img.image.url }}" alt="{{ img.alt }}" loading="lazy"></figure>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{% if identity.has_dims %}
+<section class="station doc-info">
+  <h2>ابعاد و قیمت‌گذاری</h2>
+  {% if identity.axes %}
+  <div class="table-wrap"><table class="grid">
+    <thead><tr>
+      <th>محور</th><th>مقدار پیش‌فرض</th><th>قابلیت تغییر</th><th>درصد قیمت هر سانتی‌متر</th>
+    </tr></thead>
+    <tbody>
+      {% for a in identity.axes %}
+      <tr>
+        <td>{{ a.label }}</td>
+        <td class="num"><span class="ltr">{{ a.value }}</span> سانتی‌متر</td>
+        <td>{% if a.editable %}قابل‌تغییر{% else %}ثابت{% endif %}</td>
+        <td class="num">{% if a.editable and a.percent %}{{ a.percent }}٪{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+  {% if identity.dimension_fee %}
+  <p class="doc-note">مبلغ ثابت ابعاد بزرگ‌تر: <b class="num">{{ identity.dimension_fee|intcomma }}</b> ریال</p>
+  {% endif %}
+</section>
+{% endif %}
 
 {% include 'partials/model3d.html' %}
 
@@ -25,7 +99,7 @@
 {% endfor %}
 
 {% if bom_rows %}
-  <section class="station">
+  <section class="station doc-info">
     <h2>فرمول ساخت</h2>
     <div class="table-wrap"><table class="grid">
       <thead><tr>
@@ -48,6 +122,59 @@
       </tbody>
     </table></div>
   </section>
+{% endif %}
+
+{% if costing.has_any %}
+<section class="station doc-info">
+  {% if costing.hardware %}
+  <h2>یراق‌آلات و ملزومات مونتاژ</h2>
+  <div class="table-wrap"><table class="grid">
+    <thead><tr>
+      <th>ماده</th><th>مقدار</th><th>قیمت واحد (ریال)</th><th>جمع (ریال)</th>
+    </tr></thead>
+    <tbody>
+      {% for line in costing.hardware %}
+      <tr>
+        <td>{{ line.name }}</td>
+        <td class="num"><span class="ltr">{{ line.qty }}</span> {{ line.unit }}</td>
+        <td class="num">{% if line.unit_cost %}{{ line.unit_cost|intcomma }}{% else %}<span class="badge-no">بدون قیمت</span>{% endif %}</td>
+        <td class="num">{% if line.line_cost is not None %}<b>{{ line.line_cost|intcomma }}</b>{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+  {% if costing.paint %}
+  <h2>مواد نقاشی</h2>
+  <div class="table-wrap"><table class="grid">
+    <thead><tr>
+      <th>ماده</th><th>مقدار</th><th>قیمت واحد (ریال)</th><th>جمع (ریال)</th>
+    </tr></thead>
+    <tbody>
+      {% for line in costing.paint %}
+      <tr>
+        <td>{{ line.name }}</td>
+        <td class="num"><span class="ltr">{{ line.qty }}</span> {{ line.unit }}</td>
+        <td class="num">{% if line.unit_cost %}{{ line.unit_cost|intcomma }}{% else %}<span class="badge-no">بدون قیمت</span>{% endif %}</td>
+        <td class="num">{% if line.line_cost is not None %}<b>{{ line.line_cost|intcomma }}</b>{% else %}—{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table></div>
+  {% endif %}
+  <h2>جمع هزینهٔ مواد</h2>
+  <div class="table-wrap"><table class="grid facts">
+    <tbody>
+      {% for label, total in costing.totals %}
+      <tr><th scope="row">{{ label }}</th><td class="num">{{ total|intcomma }} ریال</td></tr>
+      {% endfor %}
+      <tr class="sum"><th scope="row">جمع کل</th><td class="num"><b>{{ costing.total_cost|intcomma }} ریال</b></td></tr>
+    </tbody>
+  </table></div>
+  {% if costing.missing_count %}
+  <p class="doc-note warn">{{ costing.missing_count }} ردیف بدون قیمت — در جمع کل حساب نشده است.</p>
+  {% endif %}
+</section>
 {% endif %}
 {% endblock %}
 {% block scripts %}{% include 'instructions/partials/doc_scripts.html' %}{% endblock %}

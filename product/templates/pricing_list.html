@@ -58,7 +58,6 @@
                         <th class="text-center">نقاشی</th>
                         <th class="text-center">جمع هزینهٔ مواد</th>
                         <th class="text-center">قیمت فروش</th>
-                        <th class="text-center">حاشیه</th>
                         <th></th>
                     </tr>
                 </thead>
@@ -80,14 +79,10 @@
                         <td class="text-center cost-cell"><span class="num">{{ row.paint_total|intcomma }}</span></td>
                         <td class="text-center cost-cell fw-bold"><span class="num">{{ row.total_cost|intcomma }}</span></td>
                         <td class="text-center cost-cell"><span class="num">{{ row.sale_price|intcomma }}</span></td>
-                        <td class="text-center cost-cell {% if row.margin < 0 %}text-danger{% else %}text-success{% endif %}">
-                            <span class="num">{{ row.margin|intcomma }}</span>
-                            {% if row.margin_percent %}<span class="small text-muted">({{ row.margin_percent }}٪)</span>{% endif %}
-                        </td>
                         <td><a class="btn btn-sm btn-outline-primary" href="{% url 'pricing_product_detail' row.product.id %}">جزئیات</a></td>
                     </tr>
                     {% empty %}
-                    <tr><td colspan="10" class="text-center text-muted py-4">محصولی یافت نشد.</td></tr>
+                    <tr><td colspan="9" class="text-center text-muted py-4">محصولی یافت نشد.</td></tr>
                     {% endfor %}
                 </tbody>
             </table>

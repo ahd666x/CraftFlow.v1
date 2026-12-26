@@ -27,7 +27,7 @@ from .models import Product
 @login_required
 @pricing_panel_required
 def pricing_product_list(request):
-    """لیست محصولات با هزینهٔ مواد، قیمت فروش و حاشیه."""
+    """لیست محصولات با هزینهٔ مواد و قیمت فروش."""
     products = Product.objects.select_related('category').order_by('category__name', 'name')
 
     q = (request.GET.get('q') or '').strip()
@@ -50,8 +50,6 @@ def pricing_product_list(request):
             'total_cost': breakdown['total_cost'],
             'missing_count': breakdown['missing_count'],
             'sale_price': breakdown['sale_price'],
-            'margin': breakdown['margin'],
-            'margin_percent': breakdown['margin_percent'],
         })
 
     categories = Product.objects.order_by('category__name').values_list(

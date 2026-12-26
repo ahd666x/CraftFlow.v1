@@ -254,6 +254,83 @@ def _bom(document, rows, has_edges):
     _table(document, headers, body)
 
 
+def _money(value):
+    """عدد ریال با جداکنندهٔ هزارگان — هم‌ریخت با intcomma قالب HTML."""
+    if value in (None, ''):
+        return '—'
+    try:
+        return f'{int(value):,}'
+    except (ValueError, TypeError):
+        return str(value)
+
+
+def _identity(document, identity):
+    """شناسنامهٔ محصول در Word — همان بخش HTML: جدول + توضیحات + گالری."""
+    if not (identity.get('facts') or identity.get('description') or identity.get('gallery')):
+        return
+    _heading(document, 'شناسنامهٔ محصول', 2)
+    if identity['facts']:
+        _table(document, ['ویژگی', 'مقدار'],
+               [[label, value] for label, value in identity['facts']],
+               widths=[4.5, 11.5])
+    if identity['description']:
+        _par(document, identity['description'], color=MUTED, after=6)
+    gallery = list(identity.get('gallery') or [])
+    if gallery:
+        holder = _par(document, after=2)
+        for img in gallery:
+            _picture(holder, img['image'], width_cm=4.2)
+        _par(document, '', after=2)
+
+
+def _dims(document, identity):
+    """ابعاد و قیمت‌گذاری در Word — محورها، درصد هر سانتی‌متر و مبلغ ثابت."""
+    if not identity.get('has_dims'):
+        return
+    _heading(document, 'ابعاد و قیمت‌گذاری', 2)
+    if identity['axes']:
+        body = []
+        for a in identity['axes']:
+            body.append([
+                a['label'],
+                f"{a['value']} سانتی‌متر",
+                'قابل‌تغییر' if a['editable'] else 'ثابت',
+                (f"{a['percent']}٪" if a['editable'] and a['percent'] else '—'),
+            ])
+        _table(document, ['محور', 'مقدار پیش‌فرض', 'قابلیت تغییر', 'درصد قیمت هر سانتی‌متر'], body)
+    if identity.get('dimension_fee'):
+        _par(document, f"مبلغ ثابت ابعاد بزرگ‌تر: {_money(identity['dimension_fee'])} ریال",
+             color=MUTED, after=6)
+
+
+def _costing_lines(document, rows, heading):
+    if not rows:
+        return
+    _heading(document, heading, 2)
+    body = []
+    for line in rows:
+        unit_cost = '—' if line['unit_cost'] is None else _money(line['unit_cost'])
+        line_cost = '—' if line['line_cost'] is None else _money(line['line_cost'])
+        body.append([line['name'], line['qty'], line['unit'], unit_cost, line_cost])
+    _table(document, ['ماده', 'مقدار', 'واحد', 'قیمت واحد (ریال)', 'جمع (ریال)'], body)
+
+
+def _costing(document, costing):
+    """یراق، نقاشی و جمع هزینهٔ مواد در Word — همان اعداد صفحهٔ حسابدار."""
+    if not costing.get('has_any'):
+        return
+    _costing_lines(document, costing.get('hardware') or [], 'یراق‌آلات و ملزومات مونتاژ')
+    _costing_lines(document, costing.get('paint') or [], 'مواد نقاشی')
+    _heading(document, 'جمع هزینهٔ مواد', 2)
+    body = [[label, f'{_money(total)} ریال'] for label, total in costing['totals']]
+    body.append(['جمع کل', f'{_money(costing["total_cost"])} ریال'])
+    _table(document, ['گروه', 'جمع'], body, widths=[6, 10])
+    if costing.get('missing_count'):
+        _par(document,
+             f'{costing["missing_count"]} ردیف بدون قیمت — در جمع کل حساب نشده است.',
+             color=MUTED, after=6)
+
+
 def _new_document(title):
     document = Document()
     section = document.sections[0]
@@ -280,9 +357,12 @@ def render_product_docx(data, hidden_kinds=()):
     document = _new_document(title)
     _par(document, title, 18, True, before=0, after=2)
     _par(document, '', after=6)
+    _identity(document, data.get('identity') or {})
+    _dims(document, data.get('identity') or {})
     _sections(document, data['sections'], hidden, data.get('cnc_setup'))
     if data['bom_rows']:
         _bom(document, data['bom_rows'], data['bom_has_edges'])
+    _costing(document, data.get('costing') or {})
     return _to_buffer(document)
 
 

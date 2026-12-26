@@ -6,6 +6,7 @@
 import re
 from collections import Counter, defaultdict
 
+from product.costing import product_cost_breakdown
 from product.models import STATION_CHOICES, Material
 
 from .cnc_guide import get_active_setup, serialize_setup
@@ -41,6 +42,16 @@ def fmt_num(value):
         return '—'
     number = float(value)
     return str(int(number)) if number == int(number) else f'{number:g}'
+
+
+def _money(value):
+    """عدد ریال با جداکنندهٔ هزارگان — ۱۰۰۰۰۰۰ → 1,000,000."""
+    if value in (None, ''):
+        return '—'
+    try:
+        return f'{int(value):,}'
+    except (ValueError, TypeError):
+        return str(value)
 
 
 def kind_summary(instructions):
@@ -120,6 +131,83 @@ def build_bom(product):
     return rows
 
 
+def build_identity(product):
+    """شناسنامهٔ محصول — مشخصات پایه، ابعاد و قواعد قیمت‌گذاری فروشگاه، گالری.
+
+    همهٔ مقادیر برای نمایش آماده می‌شوند (HTML و Word هر دو همین‌ها را می‌خوانند)؛
+    فیلدهای خالی اصلاً برنمی‌گردند تا جدول پر از «—» نباشد.
+    """
+    axes = []
+    for label, value, editable, percent in (
+        ('طول', product.length, product.length_editable, product.length_price_percent),
+        ('عرض', product.width, product.width_editable, product.width_price_percent),
+        ('ارتفاع', product.height, product.height_editable, product.height_price_percent),
+    ):
+        if not value:
+            continue
+        axes.append({
+            'label': label,
+            'value': fmt_num(value),
+            'editable': bool(editable),
+            # قالب‌بندی از پیش — HTML و Word هر دو همین رشته را نشان می‌دهند
+            'percent': fmt_num(percent) if percent else None,
+        })
+
+    facts = []
+    if product.code:
+        facts.append(('کد', product.code))
+    if product.color:
+        facts.append(('رنگ', product.color))
+    if product.default_size_display:
+        facts.append(('ابعاد پیش‌فرض', f'{product.default_size_display} سانتی‌متر'))
+    if product.base_price:
+        facts.append(('قیمت فروش', f'{_money(product.base_price)} ریال'))
+
+    gallery = [{'image': img.image, 'alt': img.alt_text or ''}
+               for img in product.gallery_images.filter(is_active=True)]
+
+    return {
+        'facts': facts,
+        'description': (product.description or '').strip(),
+        'axes': axes,
+        'dimension_fee': product.dimension_fee or None,
+        'gallery': gallery,
+        'has_dims': bool(axes) or bool(product.dimension_fee),
+    }
+
+
+def build_costing(product):
+    """هزینهٔ مواد محصول — همان اعداد صفحهٔ حسابدار، از موتور ``product.costing``.
+
+    یراق و نقاشی ردیف‌به‌ردیف؛ جمع چهار گروه برای جدول «جمع هزینهٔ مواد».
+    """
+    b = product_cost_breakdown(product)
+
+    def rows(lines):
+        # فقط نمایش: نام/مقدار قالب‌بندی‌شده — هزینهٔ خام از موتور می‌آید
+        return [{
+            'name': getattr(line.get('raw_material'), 'name', None) or '—',
+            'qty': fmt_num(line['consumption']),
+            'unit': line['unit'],
+            'unit_cost': line['unit_cost'],
+            'line_cost': line['line_cost'],
+        } for line in lines]
+
+    return {
+        'hardware': rows(b['hardware']),
+        'paint': rows(b['paint']),
+        'totals': [
+            ('ورق‌های MDF', b['sheets_total']),
+            ('چوب', b['woods_total']),
+            ('یراق‌آلات', b['hardware_total']),
+            ('مواد نقاشی', b['paint_total']),
+        ],
+        'total_cost': b['total_cost'],
+        'missing_count': b['missing_count'],
+        'has_any': bool(b['sheets'] or b['woods'] or b['hardware'] or b['paint']),
+    }
+
+
 def build_product_doc(product):
     instructions = list(
         WorkInstruction.objects.active().filter(product=product)
@@ -130,13 +218,15 @@ def build_product_doc(product):
     bom_rows = build_bom(product)
     return {
         'product': product,
+        'identity': build_identity(product),
+        'costing': build_costing(product),
         'sections': sections,
         'bom_rows': bom_rows,
         'bom_has_edges': any(r['edges'] for r in bom_rows),
         'cnc_setup': cnc_setup,
         'kind_filters': kind_summary(instructions),
         'total': len(instructions),
-        'has_content': bool(sections),
+        'has_content': bool(sections or bom_rows),
     }
 
 
