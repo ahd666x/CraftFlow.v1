@@ -137,6 +137,7 @@ TEMPLATES = [
                 'django.contrib.messages.context_processors.messages',
                 'cart.context_processors.cart_totals',
                 'storefront.context_processors.site_settings',
+                'storefront.context_processors.storefront_menus',
                 'storefront.context_processors.is_home',
                 'storefront.context_processors.price_visibility',
                 'cutting.context_processors.cutting_nav',

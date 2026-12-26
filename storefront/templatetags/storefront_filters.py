@@ -59,6 +59,16 @@ def persian_date(value, fmt='%Y/%m/%d'):
     except (ImportError, TypeError, ValueError, OverflowError):
         return str(value)
 
+@register.simple_tag
+def jalali_year():
+    """سال جاری به شمسی — برای خط کپی‌رایت فوتر."""
+    try:
+        import jdatetime
+        return jdatetime.date.fromgregorian(date=timezone.localdate()).strftime('%Y')
+    except Exception:
+        return str(timezone.localdate().year)
+
+
 @register.filter
 def js_number(value):
     """یک مقدار را به صورت رشته‌ی عددی ساده (بدون جداکننده) برمی‌گرداند

@@ -158,6 +158,117 @@ class ReturnRequest(TimeStampedModel):
         self.save()
 
 
+class SitePage(TimeStampedModel):
+    """
+    صفحهٔ محتوایی سایت (CMS سبک): قوانین، مرجوعی، درباره ما و هر صفحهٔ آزاد.
+
+    سه اسلاگ «about»، «return-policy» و «terms-of-service» به مسیرهای ثابت
+    فروشگاه گره خورده‌اند: وقتی صفحهٔ فعالی با آن اسلاگ باشد، محتوایش جایگزین
+    قالب پیش‌فرض همان مسیر می‌شود. اسلاگ‌های دیگر زیر /shop/pages/<slug>/
+    سرو می‌شوند.
+    """
+    RESERVED_ROUTES = {
+        'about': 'storefront:about',
+        'return-policy': 'storefront:return_policy',
+        'terms-of-service': 'storefront:terms_of_service',
+    }
+
+    title = models.CharField(max_length=150, verbose_name='عنوان صفحه')
+    slug = models.SlugField(
+        max_length=160, unique=True, blank=True, allow_unicode=True,
+        verbose_name='اسلاگ',
+        help_text='about / return-policy / terms-of-service روی مسیرهای ثابت خودشان می‌نشینند؛ بقیه زیر /shop/pages/ می‌آیند.',
+    )
+    content = models.TextField(
+        verbose_name='محتوا (HTML)',
+        help_text='HTML آزاد است؛ چون ورودی فقط از پنل مدیریت است. خط جدید در HTML اثری ندارد.',
+    )
+    meta_description = models.CharField(
+        max_length=200, blank=True, verbose_name='توضیح متا (سئو)',
+        help_text='برای تگ description و شبکه‌های اجتماعی؛ خالی باشد از توضیح کوتاه سایت استفاده می‌شود.',
+    )
+    is_active = models.BooleanField(default=True, verbose_name='فعال')
+    show_in_sitemap = models.BooleanField(default=True, verbose_name='در سایت‌مپ بیاید')
+
+    class Meta:
+        verbose_name = 'صفحهٔ سایت'
+        verbose_name_plural = 'صفحات سایت'
+        ordering = ['title']
+
+    def __str__(self):
+        return self.title
+
+    def get_absolute_url(self):
+        from django.urls import reverse
+        route = self.RESERVED_ROUTES.get(self.slug)
+        if route:
+            return reverse(route)
+        return reverse('storefront:site_page', kwargs={'slug': self.slug})
+
+
+class MenuItem(TimeStampedModel):
+    """
+    آیتم منوی فروشگاه (هدر یا فوتر) — قابل مدیریت از ادمین.
+
+    وقتی هیچ آیتم فعالی برای یک جایگاه نباشد، قالب به منوی پیش‌فرضِ
+    هاردکد خودش برمی‌گردد تا با خالی‌بودن دیتابیس سایت بی‌منو نماند.
+    """
+    GROUP_HEADER = 'header'
+    GROUP_FOOTER = 'footer'
+    GROUP_CHOICES = [
+        (GROUP_HEADER, 'منوی هدر'),
+        (GROUP_FOOTER, 'فوتر'),
+    ]
+    MENU_CACHE_KEY = 'storefront_menu_items'
+
+    title = models.CharField(max_length=80, verbose_name='عنوان لینک')
+    url = models.CharField(
+        max_length=300, blank=True, verbose_name='نشانی',
+        help_text='مسیر مثل /shop/products/ یا نشانی کامل؛ اگر «نام مسیر» پر باشد نادیده گرفته می‌شود.',
+    )
+    url_name = models.CharField(
+        max_length=200, blank=True, verbose_name='نام مسیر جنگو',
+        help_text='مثال: storefront:product_list — به نشانی ساده ترجیح دارد.',
+    )
+    group = models.CharField(max_length=10, choices=GROUP_CHOICES, default=GROUP_FOOTER, verbose_name='جایگاه')
+    order = models.PositiveIntegerField(default=0, verbose_name='ترتیب')
+    require_login = models.BooleanField(default=False, verbose_name='فقط برای کاربران واردشده')
+    is_active = models.BooleanField(default=True, verbose_name='فعال')
+
+    class Meta:
+        verbose_name = 'آیتم منو'
+        verbose_name_plural = 'آیتم‌های منو'
+        ordering = ['group', 'order', 'id']
+
+    def __str__(self):
+        return f"{self.get_group_display()} — {self.title}"
+
+    @property
+    def href(self):
+        """نشانی نهایی: نام مسیر جنگو در اولویت است، وگرنه نشانی خام."""
+        if self.url_name:
+            from django.urls import NoReverseMatch, reverse
+            try:
+                return reverse(self.url_name)
+            except NoReverseMatch:
+                pass
+        return self.url or '/'
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        self._bust_menu_cache()
+
+    def delete(self, *args, **kwargs):
+        super().delete(*args, **kwargs)
+        self._bust_menu_cache()
+
+    @classmethod
+    def _bust_menu_cache(cls):
+        from django.core.cache import cache
+        cache.delete(cls.MENU_CACHE_KEY)
+
+
+
 class SiteSettings(TimeStampedModel):
     """
     تنظیمات سایت فروشگاه - لوگو، عکس کاور و متنها.

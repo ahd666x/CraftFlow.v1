@@ -6,7 +6,10 @@
 from django import forms
 from django.contrib import admin
 
-from .models import ProductReview, ComparisonList, Address, ReturnRequest, SiteSettings, HeroSlide
+from .models import (
+    ProductReview, ComparisonList, Address, ReturnRequest, SiteSettings,
+    HeroSlide, SitePage, MenuItem,
+)
 
 
 class SiteSettingsForm(forms.ModelForm):
@@ -65,6 +68,31 @@ class AddressAdmin(admin.ModelAdmin):
         for obj in queryset:
             obj.reject()
     reject_requests.short_description = 'رد درخواست‌های انتخاب‌شده'
+
+
+@admin.register(SitePage)
+class SitePageAdmin(admin.ModelAdmin):
+    list_display = ['title', 'slug', 'is_active', 'show_in_sitemap', 'updated_at']
+    list_filter = ['is_active', 'show_in_sitemap']
+    list_editable = ['is_active', 'show_in_sitemap']
+    search_fields = ['title', 'slug', 'content']
+    prepopulated_fields = {'slug': ['title']}
+    fieldsets = (
+        (None, {'fields': ('title', 'slug', 'content', 'is_active')}),
+        ('سئو', {'fields': ('meta_description', 'show_in_sitemap')}),
+    )
+
+
+@admin.register(MenuItem)
+class MenuItemAdmin(admin.ModelAdmin):
+    list_display = ['title', 'group', 'url_name', 'url', 'order', 'require_login', 'is_active']
+    list_filter = ['group', 'is_active', 'require_login']
+    list_editable = ['order', 'is_active', 'require_login']
+    search_fields = ['title', 'url', 'url_name']
+    fieldsets = (
+        (None, {'fields': ('title', 'group', 'order', 'is_active', 'require_login')}),
+        ('مقصد', {'fields': ('url_name', 'url')}),
+    )
 
 
 @admin.register(SiteSettings)

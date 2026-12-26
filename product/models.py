@@ -65,6 +65,9 @@ class ProductCategory(models.Model):
     slug = models.SlugField(max_length=120, unique=True, blank=True, allow_unicode=True, verbose_name="اسلاگ")
     image = models.ImageField(upload_to='categories/', blank=True, null=True, verbose_name="تصویر دسته")
     is_active = models.BooleanField(default=True, verbose_name="فعال")
+    # سئو: عنوان و توضیح اختصاصی صفحهٔ دسته؛ خالی = رفتار قبلی قالب
+    meta_title = models.CharField(max_length=150, blank=True, verbose_name="عنوان متا (سئو)")
+    meta_description = models.CharField(max_length=200, blank=True, verbose_name="توضیح متا (سئو)")
 
     def save(self, *args, **kwargs):
         if not self.slug:
@@ -491,6 +494,9 @@ class Product(models.Model):
     color = models.CharField(max_length=100, blank=True, verbose_name="رنگ")
     parts_list_key = models.CharField(max_length=255, blank=True, verbose_name="مسیر فایل")
     description = models.TextField(blank=True, verbose_name="توضیحات")
+    # سئو: عنوان و توضیح اختصاصی صفحهٔ محصول؛ خالی = رفتار قبلی قالب
+    meta_title = models.CharField(max_length=150, blank=True, verbose_name="عنوان متا (سئو)")
+    meta_description = models.CharField(max_length=200, blank=True, verbose_name="توضیح متا (سئو)")
     default_size = models.CharField(max_length=100, blank=True, verbose_name="سایز پیش‌فرض")
     default_colors = models.JSONField(default=dict,blank=True,verbose_name="رنگ‌های پیش‌فرض")   ####default="{}"
     base_price = models.DecimalField(max_digits=12, decimal_places=0, default=0,verbose_name="قیمت")

@@ -1,6 +1,8 @@
 from django.contrib.sitemaps import Sitemap
 from django.urls import reverse
+
 from product.models import Product, ProductCategory
+from storefront.models import SitePage
 
 
 class StaticViewSitemap(Sitemap):
@@ -13,6 +15,8 @@ class StaticViewSitemap(Sitemap):
             'storefront:product_list',
             'storefront:category_list',
             'storefront:about',
+            'storefront:return_policy',
+            'storefront:terms_of_service',
             'accounts:login',
             'accounts:register',
         ]
@@ -41,3 +45,16 @@ class CategorySitemap(Sitemap):
 
     def location(self, obj):
         return reverse('storefront:category_detail', kwargs={'slug': obj.slug})
+
+
+class SitePageSitemap(Sitemap):
+    """صفحات محتوایی CMS؛ اسلاگ‌های رزروشده روی مسیر ثابت خودشان می‌نشینند."""
+
+    changefreq = 'monthly'
+    priority = 0.4
+
+    def items(self):
+        return SitePage.objects.filter(is_active=True, show_in_sitemap=True)
+
+    def location(self, obj):
+        return obj.get_absolute_url()

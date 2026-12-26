@@ -1,3 +1,4 @@
+{% load storefront_filters %}
 <footer class="mt-12 bg-primary-900 text-primary-100">
     <div class="mx-auto max-w-6xl px-4 py-10">
         <div class="grid gap-8 md:grid-cols-4">
@@ -9,15 +10,22 @@
             <div>
                 <h4 class="font-semibold text-white mb-3">لینک‌های سریع</h4>
                 <ul class="space-y-2 text-sm text-primary-200">
+                    {# آیتم‌های منوی «فوتر» از ادمین؛ خالی = فهرست پیش‌فرض زیر #}
+                    {% if footer_menu_items %}
+                    {% for item in footer_menu_items %}
+                    <li><a href="{{ item.href }}" class="hover:text-white transition">{{ item.title }}</a></li>
+                    {% endfor %}
+                    {% else %}
                     <li><a href="{% url 'storefront:home' %}" class="hover:text-white transition">خانه</a></li>
                     <li><a href="{% url 'storefront:product_list' %}" class="hover:text-white transition">محصولات</a></li>
                     <li><a href="{% url 'storefront:category_list' %}" class="hover:text-white transition">دسته‌بندی‌ها</a></li>
-                    {% comment %} <li><a href="{% url 'storefront:about' %}" class="hover:text-white transition">درباره ما</a></li> {% endcomment %}
-                    {% comment %} <li><a href="{% url 'storefront:return_policy' %}" class="hover:text-white transition">قوانین مرجوعی</a></li> {% endcomment %}
-                    {% comment %} <li><a href="{% url 'storefront:terms_of_service' %}" class="hover:text-white transition">شرایط استفاده</a></li> {% endcomment %}
+                    <li><a href="{% url 'storefront:about' %}" class="hover:text-white transition">درباره ما</a></li>
+                    <li><a href="{% url 'storefront:return_policy' %}" class="hover:text-white transition">قوانین مرجوعی</a></li>
+                    <li><a href="{% url 'storefront:terms_of_service' %}" class="hover:text-white transition">شرایط استفاده</a></li>
                     {% if user.is_authenticated %}
                     <li><a href="{% url 'storefront:order_list' %}" class="hover:text-white transition">سفارش‌های من</a></li>
                     <li><a href="{% url 'accounts:address_list' %}" class="hover:text-white transition">آدرس‌های من</a></li>
+                    {% endif %}
                     {% endif %}
                 </ul>
             </div>
@@ -91,12 +99,8 @@
         </div>
 
         <div class="mt-8 pt-6 border-t border-primary-800 flex flex-col items-center justify-between gap-2 sm:flex-row text-xs text-primary-300">
-            {# کپی‌رایت و لینک‌های حقوقی برای الزامات اینماد لازم است #}
-            {% comment %} <p>© <span class="num">۱۴۰۴</span> {{ site_settings.site_name }} — تمام حقوق محفوظ است.</p>
-            <div class="flex items-center gap-4">
-                <a href="{% url 'storefront:return_policy' %}" class="hover:text-white transition">قوانین مرجوعی</a>
-                <a href="{% url 'storefront:terms_of_service' %}" class="hover:text-white transition">شرایط استفاده</a>
-            </div> {% endcomment %}
+            {# کپی‌رایت برای الزامات اینماد لازم است — سال شمسی جاری از تنظیمات منطقه‌ای #}
+            <p>© <span class="num">{% jalali_year as jy %}{{ jy|fa_number }}</span> {{ site_settings.site_name }} — تمام حقوق محفوظ است.</p>
             {% if user.is_staff %}
             <a href="{% url 'dashboard' %}" class="font-medium text-secondary-400 underline underline-offset-4 transition hover:text-secondary-300">به پنل مدیریت بروید</a>
             {% endif %}

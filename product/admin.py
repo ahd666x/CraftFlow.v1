@@ -116,6 +116,7 @@ class ProductCategoryAdmin(admin.ModelAdmin):
     list_filter = ['is_active']
     search_fields = ['name']
     list_editable = ['is_active']
+    fields = ['name', 'slug', 'image', 'is_active', 'meta_title', 'meta_description']
 
 @admin.register(WorkerProfile)
 class WorkerProfileAdmin(admin.ModelAdmin):
@@ -224,6 +225,9 @@ class ProductAdmin(admin.ModelAdmin):
                 'dimension_fee',
                 'price_increment_per_cm'
             ),
+        }),
+        ('سئو', {
+            'fields': ('meta_title', 'meta_description'),
         }),
         ('نمای سه‌بعدی', {
             'fields': ('model3d_enabled', 'model3d_family', 'model3d_params', 'model3d_recipe'),

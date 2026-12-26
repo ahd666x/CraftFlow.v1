@@ -8,6 +8,7 @@ from storefront.sitemaps import (
     StaticViewSitemap,
     ProductSitemap,
     CategorySitemap,
+    SitePageSitemap,
 )
 from storefront.views import protected_media
 
@@ -19,6 +20,7 @@ sitemaps = {
     'static': StaticViewSitemap,
     'products': ProductSitemap,
     'categories': CategorySitemap,
+    'pages': SitePageSitemap,
 }
 
 urlpatterns = [

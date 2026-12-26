@@ -6,7 +6,7 @@
 """
 from django.core.cache import cache
 
-from .models import SiteSettings
+from .models import MenuItem, SiteSettings
 from .permissions import can_see_prices as _can_see_prices
 
 
@@ -24,6 +24,33 @@ def site_settings(request):
         if settings_obj is not None:
             cache.set('site_settings', settings_obj, 60)
     return {'site_settings': settings_obj}
+
+
+def storefront_menus(request):
+    """آیتم‌های منوی هدر/فوتر از دیتابیس؛ خالی = منوی پیش‌فرض قالب.
+
+    کش ۶۰ ثانیه‌ای؛ MenuItem.save()/delete() کش را باطل می‌کنند.
+    اگر جدول هنوز migrate نشده باشد (یا خطا دهد) مقدار None
+    برمی‌گردد و قالب به منوی هاردکد خودش برمی‌گردد.
+    """
+    try:
+        items = cache.get(MenuItem.MENU_CACHE_KEY)
+        if items is None:
+            items = list(MenuItem.objects.filter(is_active=True))
+            cache.set(MenuItem.MENU_CACHE_KEY, items, 60)
+    except Exception:
+        items = None
+
+    if not items:
+        return {'header_menu_items': None, 'footer_menu_items': None}
+
+    user = getattr(request, 'user', None)
+    authed = bool(user and user.is_authenticated)
+    visible = lambda i: not i.require_login or authed  # noqa: E731
+    return {
+        'header_menu_items': [i for i in items if i.group == MenuItem.GROUP_HEADER and visible(i)],
+        'footer_menu_items': [i for i in items if i.group == MenuItem.GROUP_FOOTER and visible(i)],
+    }
 
 
 def is_home(request):

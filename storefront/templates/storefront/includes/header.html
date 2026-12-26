@@ -24,7 +24,20 @@
         </a>
 
         <nav class="hidden items-center gap-6 md:flex">
-            {# لینک‌های حقوقی (مرجوعی/قوانین) از ناوبری اصلی حذف شدند — فوتر همان‌ها را دارد؛ سطح‌بودن صفحات حقوقی با محصولات گمراه‌کننده بود #}
+            {# لینک‌های ناوبری از ادمین (آیتم منوی «هدر»)؛ خالی = منوی پیش‌فرض زیر #}
+            {# لینک‌های حقوقی (مرجوعی/قوانین) از ناوبری اصلی حذف شدند — فوتر همان‌ها را دارد #}
+            {% if header_menu_items %}
+            {% for item in header_menu_items %}
+            <a href="{{ item.href }}"
+               class="link-muted relative {% if item.url_name and request.resolver_match.view_name == item.url_name or not item.url_name and request.path == item.url %}text-primary-700 font-medium{% endif %}"
+               :class="isHome && !scrolled ? 'text-white hover:text-primary-100' : 'text-stone-600 hover:text-stone-900'">
+               {{ item.title }}
+               {% if item.url_name and request.resolver_match.view_name == item.url_name or not item.url_name and request.path == item.url %}
+               <span class="absolute bottom-[-4px] inset-x-0 h-1 bg-primary-600 rounded-full"></span>
+               {% endif %}
+            </a>
+            {% endfor %}
+            {% else %}
             <a href="{% url 'storefront:product_list' %}"
                class="link-muted relative {% if request.resolver_match.url_name == 'product_list' or request.resolver_match.url_name == 'product_detail' %}text-primary-700 font-medium{% endif %}"
                :class="isHome && !scrolled ? 'text-white hover:text-primary-100' : 'text-stone-600 hover:text-stone-900'">
@@ -58,6 +71,7 @@
                <span class="absolute bottom-[-4px] inset-x-0 h-1 bg-primary-600 rounded-full"></span>
                {% endif %}
             </a>
+            {% endif %}
             {% endif %}
         </nav>
 
@@ -124,6 +138,14 @@
                        placeholder="جستجو…" class="input border-transparent py-2 focus:bg-white"
                        :class="isHome && !scrolled ? 'bg-white/20 placeholder-white/60 text-white focus:bg-white/30' : 'bg-white/80 placeholder-stone-400 text-stone-900'">
             </form>
+            {% if header_menu_items %}
+            {% for item in header_menu_items %}
+            <a href="{{ item.href }}"
+               class="block py-2 relative text-stone-700 hover:text-stone-900 {% if item.url_name and request.resolver_match.view_name == item.url_name or not item.url_name and request.path == item.url %}font-medium{% endif %}">
+               {{ item.title }}
+            </a>
+            {% endfor %}
+            {% else %}
             <a href="{% url 'storefront:product_list' %}"
                class="block py-2 relative text-stone-700 hover:text-stone-900 {% if request.resolver_match.url_name == 'product_list' or request.resolver_match.url_name == 'product_detail' %}font-medium{% endif %}">
                محصولات
@@ -153,6 +175,7 @@
                <span class="absolute bottom-[-4px] inset-x-0 h-1 bg-primary-600 rounded-full"></span>
                {% endif %}
             </a>
+            {% endif %}
             {% endif %}
         </div>
     </div>

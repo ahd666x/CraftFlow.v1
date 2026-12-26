@@ -11,7 +11,7 @@ from django.views.static import serve as static_serve
 
 from cart.services import get_or_create_cart
 from product.models import Color, Customer, Order, OrderItem, Product, ProductCategory
-from storefront.models import Address, HeroSlide, ProductReview, SiteSettings
+from storefront.models import Address, HeroSlide, ProductReview, SitePage, SiteSettings
 from storefront.permissions import can_see_prices
 
 import posixpath
@@ -606,6 +606,9 @@ def custom_500(request):
 
 def about(request):
     """About Us page."""
+    response = _render_site_page(request, 'about')
+    if response is not None:
+        return response
     return render(request, 'storefront/about.html', {
         'site_settings': SiteSettings.get_settings(),
     })
@@ -613,6 +616,9 @@ def about(request):
 
 def return_policy(request):
     """Return Policy page."""
+    response = _render_site_page(request, 'return-policy')
+    if response is not None:
+        return response
     return render(request, 'storefront/return_policy.html', {
         'site_settings': SiteSettings.get_settings(),
     })
@@ -620,9 +626,46 @@ def return_policy(request):
 
 def terms_of_service(request):
     """Terms of Service page."""
+    response = _render_site_page(request, 'terms-of-service')
+    if response is not None:
+        return response
     return render(request, 'storefront/terms_of_service.html', {
         'site_settings': SiteSettings.get_settings(),
     })
+
+
+def _render_site_page(request, slug):
+    """اگر صفحهٔ فعالی با این اسلاگ در CMS باشد، همان را رندر می‌کند.
+
+    برای اسلاگ‌های رزروشده (قوانین/مرجوعی/درباره ما) یعنی محتوای CMS
+    جای قالب هاردکد را می‌گیرد؛ در غیر این صورت None برمی‌گردد تا
+    صفحهٔ پیش‌فرض خودش رندر شود.
+    """
+    page = SitePage.objects.filter(slug=slug, is_active=True).first()
+    if page is None:
+        return None
+    return _render_page_context(request, page)
+
+
+def _render_page_context(request, page):
+    context = {
+        'page': page,
+        'site_settings': SiteSettings.get_settings(),
+    }
+    return render(request, 'storefront/site_page.html', context)
+
+
+def site_page(request, slug):
+    """صفحهٔ محتوایی عمومی: /shop/pages/<slug>/.
+
+    اسلاگ‌های رزروشده به مسیر ثابت خودشان ریدایرکت می‌شوند تا محتوای
+    تکراری (هم صفحه در دو نشانی) برای سئو ساخته نشود.
+    """
+    reserved = SitePage.RESERVED_ROUTES.get(slug)
+    if reserved:
+        return redirect(reserved)
+    page = get_object_or_404(SitePage, slug=slug, is_active=True)
+    return _render_page_context(request, page)
 
 
 # ---------------------------------------------------------------------------
