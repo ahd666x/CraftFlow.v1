@@ -1,16 +1,20 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.conf import settings
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Avg, Count, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.templatetags.static import static
+from django.views.static import serve as static_serve
 
 from cart.services import get_or_create_cart
 from product.models import Color, Customer, Order, OrderItem, Product, ProductCategory
 from storefront.models import Address, HeroSlide, ProductReview, SiteSettings
 from storefront.permissions import can_see_prices
+
+import posixpath
 
 
 def manifest(request):
@@ -619,3 +623,38 @@ def terms_of_service(request):
     return render(request, 'storefront/terms_of_service.html', {
         'site_settings': SiteSettings.get_settings(),
     })
+
+
+# ---------------------------------------------------------------------------
+# سرو رسانه‌ها (/media/) با محافظت
+#
+# فروشگاه عمومی مستقیماً از این پیشوندها تصویر می‌خواند (اسلایدها، محصولات،
+# دسته‌ها، لوگوها و نظرات مشتریان)؛ پس باید بدون ورود در دسترس بمانند.
+# بقیهٔ رسانه‌ها دادهٔ داخلی تولیدند (فایل‌های ماشین CNC، دستورالعمل‌ها،
+# بارکدهای سفارش) و فقط برای کاربران وارد‌شده سرو می‌شوند.
+# ---------------------------------------------------------------------------
+PUBLIC_MEDIA_PREFIXES = (
+    'hero/',            # HeroSlide.image / accent_image
+    'reviews/',          # ProductReview.image
+    'site/',             # لوگو/کاور/اینماد/زرین‌پال/فاوآیکن/آیکن PWA
+    'categories/',       # ProductCategory.image
+    'product_images/',   # Product.image
+    'product_gallery/',  # ProductGalleryImage.image
+)
+
+
+@login_required
+def _serve_media(request, path):
+    return static_serve(request, path, document_root=settings.MEDIA_ROOT)
+
+
+def protected_media(request, path):
+    """رسانهٔ عمومی فروشگاه بی‌درنگ؛ سایر مسیرها پشت ورود.
+
+    نرمال‌سازی مسیر قبل از بررسی پیشوند تا «product_images/../cnc/…»
+    نتواند از allowlist عبور کند.
+    """
+    clean = posixpath.normpath(path).lstrip('/')
+    if clean.startswith(PUBLIC_MEDIA_PREFIXES):
+        return static_serve(request, clean, document_root=settings.MEDIA_ROOT)
+    return _serve_media(request, clean)

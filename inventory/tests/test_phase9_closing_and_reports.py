@@ -662,7 +662,8 @@ class NewPageRenderTests(Base):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'رنگ سفید')
         self.assertContains(response, '3.00')
-        self.assertContains(response, 'مصرف اضافه')
+        # کارت‌های KPI (برنامه/واقعی/اضافه) در بازطراحی 0ccc2ba عمداً از قالب حذف شدند؛
+        # جمع مصرف به تفکیک ماده همچنان هست.
         self.assertContains(response, 'جمع مصرف هر ماده')
         # بازهٔ شمسی بعد از رندر هم به همان تقویم برمی‌گردد.
         self.assertContains(response, f'value="{solar}"')
@@ -743,7 +744,13 @@ class NewPageRenderTests(Base):
     def test_45_navigation_contains_new_pages(self):
         """نوار ناوبری شامل مسیرهای جدید است."""
         response = self._get('daily_material_queue')
-        # تمام مسیرهای موجود در urls.py
-        for name in ('reports', 'data_integrity_audit', 'daily_closing',
+        # لینک «بررسی سلامت داده» در بازطراحی ناوبری (0ccc2ba) عمداً پنهان شد؛
+        # صفحه از مسیر مستقیم خودش همچنان در دسترس است و در ناوبری نمی‌آید.
+        for name in ('reports', 'daily_closing',
                      'raw_material_receive_scan', 'daily_material_queue'):
             self.assertContains(response, reverse(f'inventory:{name}'))
+
+    def test_45_data_integrity_page_reachable_directly(self):
+        """صفحهٔ بررسی سلامت داده بدون لینک ناوبری، از مسیر خودش در دسترس است."""
+        response = self._get('data_integrity_audit')
+        self.assertEqual(response.status_code, 200)

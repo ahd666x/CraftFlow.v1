@@ -1,17 +1,15 @@
-from django.conf import settings
 from django.contrib import admin
-from django.contrib.auth.decorators import login_required
 from django.contrib.auth import views as auth_views
 from django.contrib.sitemaps.views import sitemap
 from django.urls import path, include, re_path
 from django.views.generic import TemplateView
-from django.views.static import serve
 
 from storefront.sitemaps import (
     StaticViewSitemap,
     ProductSitemap,
     CategorySitemap,
 )
+from storefront.views import protected_media
 
 # Error handlers
 handler404 = 'storefront.views.custom_404'
@@ -31,10 +29,11 @@ urlpatterns = [
         auth_views.LogoutView.as_view(),
         name='logout'
     ),
+    # رسانه‌ها: پیشوندهای عمومی فروشگاه بی‌درنگ؛ بقیهٔ فایل‌های تولیدی پشت ورود.
     re_path(
         r'^media/(?P<path>.*)$',
-        serve,
-        {'document_root': settings.MEDIA_ROOT}
+        protected_media,
+        name='protected_media'
     ),
     path('', include('product.urls')),
     path('inventory/', include('inventory.urls')),
