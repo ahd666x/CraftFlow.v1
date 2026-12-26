@@ -183,12 +183,23 @@ class Order(models.Model):
         # این فیلد اصلاً وجود نداشت و ثبت مرجوعی با AttributeError و 500
         # شکست می‌خورد. اگر status دوباره به حالت قبل برگردد مقدار پاک
         # نمی‌شود — تاریخ اولین تحویل مستند می‌ماند.
+        first_delivery = False
         if self.status == 'delivered' and self.delivered_at is None:
             self.delivered_at = timezone.now()
+            first_delivery = True
             update_fields = kwargs.get('update_fields')
             if update_fields is not None and 'delivered_at' not in update_fields:
                 kwargs['update_fields'] = [*update_fields, 'delivered_at']
         super().save(*args, **kwargs)
+        # پیامک تحویل به مشتری — فقط بار اول که delivered می‌شود و پس از
+        # ذخیرهٔ واقعی؛ ذخیره‌های بعدی (ویرایش یادداشت و…) با سپر مرجع SmsLog
+        # دوباره ارسال نمی‌شوند.
+        if first_delivery:
+            try:
+                from .customer_notifications import schedule_notify
+                schedule_notify('delivered', self)
+            except Exception:  # noqa: BLE001 — پیامک هرگز ذخیرهٔ سفارش را نشکند
+                pass
     
     @property
     def total_price(self):
@@ -260,6 +271,13 @@ class Order(models.Model):
         if all_shipped and self.status != 'shipped':
             self.status = 'shipped'
             self.save(update_fields=['status'])
+            # اطلاع‌رسانی ارسال به مشتری — پس از commit؛ سپر مرجع SmsLog
+            # از ارسال تکراری (ارسال مجدد بعد از undo و بارگیری دوباره) جلوگیری می‌کند
+            try:
+                from .customer_notifications import schedule_notify
+                schedule_notify('shipped', self)
+            except Exception:  # noqa: BLE001 — پیامک هرگز چرخهٔ ارسال را نشکند
+                pass
         elif not all_shipped and self.status == 'shipped':
             self.status = 'paid' if self.paid_at else 'completed'
             self.save(update_fields=['status'])

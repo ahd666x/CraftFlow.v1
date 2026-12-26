@@ -72,6 +72,11 @@ def _finish_payment(request, payment, result):
             f"پرداخت موفق، اما صدور سند با مشکل مواجه شد: {result.get('error')}",
         )
 
+    # پیامک وضعیت به مشتری — بعد از commit تراکنش پرداخت؛ تکراری هم دوباره نمی‌رود
+    if order.tasks.exists():
+        from product.customer_notifications import schedule_notify
+        schedule_notify('paid', order)
+
     return redirect('storefront:order_detail', order_id=order.id)
 
 
@@ -179,6 +184,11 @@ def payment_verify(request):
                     request,
                     f"سفارش ثبت شد، اما صدور سند با مشکل مواجه شد: {task_result.get('error')}",
                 )
+        # پیامک وضعیت به مشتری — فقط اگر تولید واقعاً شروع شده باشد؛
+        # تکراری (بازدید دوبارهٔ همین مسیر) دوباره پیامک نمی‌فرستد
+        if order.tasks.exists():
+            from product.customer_notifications import schedule_notify
+            schedule_notify('cod', order)
         messages.success(
             request,
             'سفارش شما ثبت شد. مبلغ آن هنگام تحویل پرداخت خواهد شد.',

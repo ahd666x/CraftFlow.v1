@@ -55,6 +55,18 @@ class SmsSettingsAdmin(admin.ModelAdmin):
         ('وقفهٔ پایان بارگیری', {
             'fields': ('flush_idle_minutes',),
         }),
+        ('اطلاع‌رسانی به مشتری', {
+            'fields': ('customer_notify_enabled',),
+            'description': 'پیامک وضعیت سفارش به مشتری در چهار رویداد: پرداخت آنلاین، '
+                           'ثبت سفارش درب‌منزل، ارسال و تحویل. خالی کردن هر قالب همان '
+                           'رویداد را خاموش می‌کند. جاگذاری‌ها: {brand} {name} {order_no} '
+                           '{amount} {tracking_code} {return_days}',
+        }),
+        ('قالب‌های پیامک مشتری', {
+            'fields': ('customer_tpl_paid', 'customer_tpl_cod',
+                       'customer_tpl_shipped', 'customer_tpl_delivered'),
+            'classes': ('collapse',),
+        }),
     )
 
     @admin.display(description='سرویس فعال')

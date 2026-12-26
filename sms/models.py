@@ -81,6 +81,36 @@ class SmsSettings(models.Model):
                   "می‌فرستد). خالی = مقدار SMS_FLUSH_IDLE_MINUTES در تنظیمات سرور (پیش‌فرض ۱۰ دقیقه).",
     )
 
+    # ---- اطلاع‌رسانی به مشتری در چرخهٔ سفارش ----
+    # هر رویداد یک قالب مستقل دارد؛ خالی کردن قالب یعنی همان رویداد خاموش
+    # می‌شود (پیامکی ارسال نمی‌شود) بدون اینکه بقیهٔ رویدادها خاموش شوند.
+    customer_notify_enabled = models.BooleanField(
+        default=True,
+        verbose_name="اطلاع‌رسانی پیامکی مشتری",
+        help_text="کلید اصلی همهٔ پیامک‌های وضعیت سفارش به مشتری. اگر خاموش باشد هیچ‌کدام "
+                  "ارسال نمی‌شود (پیامک محمولهٔ نماینده جداست و تحت تأثیر این کلید نیست).",
+    )
+    customer_tpl_paid = models.TextField(
+        default='{brand}\n{name} عزیز، پرداخت {amount} تومان برای سفارش {order_no} دریافت شد و سفارش وارد خط تولید شد.',
+        verbose_name="قالب: پرداخت سفارش",
+        help_text="بعد از پرداخت آنلاین موفق. جاگذاری‌ها: {brand} {name} {order_no} {amount}",
+    )
+    customer_tpl_cod = models.TextField(
+        default='{brand}\n{name} عزیز، سفارش {order_no} شما ثبت و وارد خط تولید شد. مبلغ {amount} تومان هنگام تحویل دریافت می‌شود.',
+        verbose_name="قالب: ثبت سفارش درب‌منزل",
+        help_text="سفارشی که پرداختش هنگام تحویل انجام می‌شود. جاگذاری‌ها: {brand} {name} {order_no} {amount}",
+    )
+    customer_tpl_shipped = models.TextField(
+        default='{brand}\n{name} عزیز، سفارش {order_no} ارسال شد. کد رهگیری: {tracking_code}',
+        verbose_name="قالب: ارسال سفارش",
+        help_text="وقتی همهٔ واحدهای بسته‌بندی سفارش بارگیری شدند. جاگذاری‌ها: {brand} {name} {order_no} {tracking_code}",
+    )
+    customer_tpl_delivered = models.TextField(
+        default='{brand}\n{name} عزیز، سفارش {order_no} تحویل شما داده شد. تا {return_days} روز پس از تحویل می‌توانید درخواست مرجوعی ثبت کنید. از اعتمادتان سپاسگزاریم.',
+        verbose_name="قالب: تحویل سفارش",
+        help_text="وقتی ادمین تحویل به مشتری را تأیید می‌کند. جاگذاری‌ها: {brand} {name} {order_no} {return_days}",
+    )
+
     class Meta:
         verbose_name = "تنظیمات پیامک"
         verbose_name_plural = "تنظیمات پیامک"
