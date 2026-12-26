@@ -186,7 +186,8 @@ class MaterializeTests(TestCase):
         self.assertEqual(part.length, Decimal('581.0'))
         self.assertEqual(part.width, Decimal('288.0'))
         self.assertTrue(part.turn)
-        self.assertEqual(part.grain, 'رویه')
+        # دستهٔ قطعه از دستهٔ خودِ محصول می‌آید — نه از Grain فایل (که این‌جا «رویه» است)
+        self.assertEqual(part.grain, 'دسته')
         self.assertEqual(part.routing_code, 'cut.cnc')
         # pname همیشه نام محصول جاری است — نه Order فایل
         self.assertEqual(part.pname, 'کمد')
@@ -210,6 +211,25 @@ class MaterializeTests(TestCase):
         self.assertEqual(stats['parts'], 0)
         self.assertEqual(Part.objects.count(), 1)
         self.assertEqual(ProductBOM.objects.get().quantity, 8)
+
+    def test_grain_comes_from_product_category_not_file(self):
+        # دستهٔ محصول «میز» است؛ Grain فایل «رویه» — دستهٔ قطعه باید «میز» باشد
+        category = ProductCategory.objects.create(name='میز')
+        product = Product.objects.create(category=category, name='میز کنار', base_price=1000)
+        materialize_cutlists(product, parse_cutlist('melamin.CUT', _cut_payload()))
+        self.assertEqual(Part.objects.get().grain, 'میز')
+
+    def test_reupload_merges_even_with_legacy_grain(self):
+        # قطعهٔ قدیمی با دستهٔ خالی/متفاوت (دادهٔ قبل از یکدست‌شدن) — آپلود دوباره
+        # باید به همان ردیف اضافه شود، نه ردیف تکراری بسازد
+        product = _make_product()
+        cutlists = parse_cutlist('melamin.CUT', _cut_payload())
+        materialize_cutlists(product, cutlists)
+        Part.objects.update(grain='')
+        stats = materialize_cutlists(product, cutlists)
+        self.assertEqual(stats['merged'], 1)
+        self.assertEqual(stats['parts'], 0)
+        self.assertEqual(Part.objects.count(), 1)
 
     def test_multiple_materials_from_zip_cutlists(self):
         product = _make_product()

@@ -97,7 +97,7 @@ def pricing_product_detail(request, product_id):
             'rows': breakdown['sheets'],
             'total': breakdown['sheets_total'],
             'has_pieces': True,
-            'empty': 'برای این محصول هنوز قطعه/ورقی در فرمول ساخت تعریف نشده است.',
+            'empty': 'قطعه‌ای تعریف نشده.',
         },
         {
             'key': 'woods',
@@ -106,7 +106,7 @@ def pricing_product_detail(request, product_id):
             'rows': breakdown['woods'],
             'total': breakdown['woods_total'],
             'has_pieces': True,
-            'empty': 'قطعهٔ چوبی (مادهٔ اولیهٔ متر مکعبی) در فرمول ساخت این محصول تعریف نشده است.',
+            'empty': 'قطعهٔ چوبی تعریف نشده.',
         },
         {
             'key': 'hardware',
@@ -115,7 +115,7 @@ def pricing_product_detail(request, product_id):
             'rows': breakdown['hardware'],
             'total': breakdown['hardware_total'],
             'has_pieces': False,
-            'empty': 'مواد مصرفی (ریل، لولا، پیچ، چسب و…) برای این محصول ثبت نشده است — از صفحهٔ ویرایش محصول، بخش «مواد مصرفی».',
+            'empty': 'مواد مصرفی ثبت نشده.',
         },
         {
             'key': 'paint',
@@ -124,7 +124,7 @@ def pricing_product_detail(request, product_id):
             'rows': breakdown['paint'],
             'total': breakdown['paint_total'],
             'has_pieces': False,
-            'empty': 'فرمول مصرف مواد نقاشی برای این محصول ثبت نشده است.',
+            'empty': 'فرمول نقاشی ثبت نشده.',
         },
     ]
 

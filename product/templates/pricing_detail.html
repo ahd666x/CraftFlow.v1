@@ -119,9 +119,6 @@
         <div class="card-header bg-white d-flex justify-content-between align-items-center">
             <h6 class="mb-0">
                 <i class="bi {{ group.icon }} me-2"></i>{{ group.title }}
-                {% if group.has_pieces %}
-                    <span class="text-muted small fw-normal">(برای دیدن جزئیات قطعات، روی هر متریال کلیک کنید)</span>
-                {% endif %}
             </h6>
             <span class="fw-bold num">{{ group.total|intcomma }} ریال</span>
         </div>
@@ -170,8 +167,6 @@
                                 <span class="pieces-title">
                                     <i class="bi bi-diagram-3 me-1"></i>
                                     جزئیات قطعات «{{ line.raw_material.name|default:line.note }}»
-                                    — مصرف بر اساس
-                                    {% if group.key == 'woods' %}حجم (طول × عرض × ضخامت){% else %}مساحت (طول × عرض){% endif %}
                                 </span>
                                 <span class="small text-muted">
                                     مجموع: {{ line.consumption|floatformat:3 }} {{ line.measure_label }}

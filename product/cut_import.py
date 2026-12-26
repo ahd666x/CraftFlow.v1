@@ -7,11 +7,12 @@
 
 نگاشت فیلدهای Shape (هم‌خوان با import_products و FieldLabels نمونهٔ
 کارگاه):
-    X/Y → طول/عرض، Count → تعداد در BOM، Turn → چرخش مجاز، Grain → دسته،
+    X/Y → طول/عرض، Count → تعداد در BOM، Turn → چرخش مجاز،
     F2 → نام فنی قطعه، F3 → بارکد، F4/F5/F26/F18 → نوارهای لبه،
     F19 → مسیر تولید. Order در خروجی خودمان (r42) «نام قطعه» است و در
     نمونهٔ کارگاه «نام محصول»؛ برای همین نام نمایشی قطعه از Order و در
     نبودش از F2 خوانده می‌شود و pname همیشه نام محصول جاری است.
+    دستهٔ قطعه از دستهٔ خود محصول می‌آید؛ Grain فایل خوانده نمی‌شود.
 """
 import io
 import os
@@ -184,12 +185,16 @@ def collect_cut_uploads(request):
 
 
 def _part_key(material_id, shape, pname):
-    """کلید یکسان‌سازی قطعهٔ تکراری — ادغام به‌جای انفجار BOM."""
+    """کلید یکسان‌سازی قطعهٔ تکراری — ادغام به‌جای انفجار BOM.
+
+    دسته (grain) در کلید نیست: دستهٔ قطعه از محصول می‌آید نه از فایل،
+    پس تفاوتش نباید مانع ادغام قطعهٔ واقعاً یکسان شود.
+    """
     return (
         material_id,
         shape['name'], shape['f2'], shape['f3'],
         shape['length'], shape['width'],
-        shape['grain'], shape['f4'], shape['f5'], shape['f26'], shape['f18'],
+        shape['f4'], shape['f5'], shape['f26'], shape['f18'],
         shape['routing'], pname, shape['turn'],
     )
 
@@ -198,6 +203,7 @@ def materialize_cutlists(product, cutlists):
     """قطعات فایل‌های برش را روی محصول می‌سازد.
 
     متریالِ هم‌نام موجود استفاده می‌شود؛ جدید با ضخامت Ply ساخته می‌شود.
+    دستهٔ هر قطعه از دستهٔ خودِ محصول می‌آید — نه از فیلد Grain فایل.
     قطعهٔ کاملاً یکسان که قبلاً در BOM محصول هست، به‌جای ساخت ردیف تکراری
     به «تعداد»ش اضافه می‌شود (ادغام) — پس آپلود دوبارهٔ همان فایل، تعدادِ
     همان قطعه را انباشته می‌کند و ردیف BOM تکراری ساخته نمی‌شود.
@@ -205,12 +211,13 @@ def materialize_cutlists(product, cutlists):
     from .models import Material, Part, ProductBOM
 
     stats = {'materials': 0, 'parts': 0, 'merged': 0, 'units': 0, 'cutlists': len(cutlists)}
+    grain = _truncate(product.category.name, _SHORT) if product.category_id else ''
     existing = {}
     for bom in product.bom.select_related('part'):
         part = bom.part
         shape = {
             'name': part.name, 'f2': part.f2, 'f3': part.f3,
-            'length': part.length, 'width': part.width, 'grain': part.grain,
+            'length': part.length, 'width': part.width,
             'f4': part.f4, 'f5': part.f5, 'f26': part.f26, 'f18': part.f18,
             'routing': part.routing_code, 'turn': part.turn,
         }
@@ -241,7 +248,7 @@ def materialize_cutlists(product, cutlists):
                 length=shape['length'],
                 width=shape['width'],
                 turn=shape['turn'],
-                grain=shape['grain'],
+                grain=grain,
                 f2=shape['f2'], f3=shape['f3'],
                 f4=shape['f4'], f5=shape['f5'],
                 f26=shape['f26'], f18=shape['f18'],
@@ -261,8 +268,7 @@ def cut_import_summary(stats):
         return ''
     if stats['merged']:
         return (
-            f"از فایل برش {stats['units']} قطعه خوانده شد: "
-            f"{stats['parts']} قطعهٔ جدید ساخته شد، "
-            f"{stats['merged']} قطعهٔ تکراری به تعدادِ موجود اضافه شد."
+            f"از فایل برش {stats['units']} قطعه: "
+            f"{stats['parts']} جدید و {stats['merged']} تکراری به تعداد اضافه شد."
         )
-    return f"از فایل برش {stats['units']} قطعه در {stats['cutlists']} متریال ساخته شد."
+    return f"از فایل برش {stats['units']} قطعه ساخته شد."

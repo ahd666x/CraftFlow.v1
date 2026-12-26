@@ -23,16 +23,12 @@
         </a>
     </div>
 
-    <p class="text-muted small">
-        قیمت دستی هر ماده ملاک محاسبهٔ هزینهٔ محصولات است. اگر خالی بماند، میانگینِ حواله‌های خریدِ قیمت‌دار استفاده می‌شود.
-    </p>
-
     <div class="card shadow-sm mb-3">
         <div class="card-body py-2">
             <form method="get" class="row g-2 align-items-end">
                 <div class="col-md-5">
                     <label class="form-label small mb-1">جستجوی نام ماده</label>
-                    <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="مثلاً لولا">
+                    <input type="text" name="q" value="{{ q }}" class="form-control form-control-sm">
                 </div>
                 <div class="col-md-2">
                     <button type="submit" class="btn btn-primary btn-sm w-100">اعمال</button>
@@ -66,8 +62,7 @@
                                 <input type="hidden" name="material_id" value="{{ row.material.id }}">
                                 <input type="number" name="manual_unit_price" min="0" step="1"
                                        value="{{ row.manual_price|default_if_none:'' }}"
-                                       class="form-control form-control-sm price-input num"
-                                       placeholder="—">
+                                       class="form-control form-control-sm price-input num">
                             </form>
                         </td>
                         <td class="text-center num">

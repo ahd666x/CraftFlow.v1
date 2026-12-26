@@ -164,7 +164,7 @@ def _bom_lines(product, costs):
         part = bom_row.part
         material = getattr(part, 'material', None)
         if material is None:
-            warnings.append(f'قطعهٔ «{part.name}» به هیچ نوع ورقی متصل نیست.')
+            warnings.append(f'قطعهٔ «{part.name}» بدون ورق.')
             continue
 
         is_wood = _is_wood_material(material)
@@ -206,7 +206,7 @@ def _bom_lines(product, costs):
 
         if raw is None:
             warnings.append(
-                f'نوع {group_label} «{material.name}» به مادهٔ اولیهٔ انبار متصل نیست؛ هزینهٔ آن محاسبه نمی‌شود.'
+                f'{group_label} «{material.name}» به انبار متصل نیست؛ هزینه ندارد.'
             )
             line = _build_line(None, entry['consumption'], None, None,
                                note=f'{group_label}: {material.name} — بدون اتصال انبار')
@@ -217,13 +217,11 @@ def _bom_lines(product, costs):
                                note=f'{group_label}: {material.name}')
             if not is_wood and raw.unit != 'm2':
                 warnings.append(
-                    f'مادهٔ اولیهٔ «{raw.name}» واحدش «{raw.get_unit_display()}» است؛ '
-                    'برای قیمت‌گذاری متر مربعیِ ورق، واحد آن را در انبار به «متر مربع» تغییر دهید.'
+                    f'واحد «{raw.name}» «{raw.get_unit_display()}» است — به «متر مربع» تغییر دهید.'
                 )
             if is_wood and _dec(material.thickness) <= 0:
                 warnings.append(
-                    f'ضخامت چوب «{material.name}» صفر است؛ حجم چوب صفر در نظر گرفته شد — '
-                    'ضخامت متریال را در پنل اصلاح کنید تا هزینهٔ چوب درست حساب شود.'
+                    f'ضخامت چوب «{material.name}» صفر است — حجم صفر حساب شد.'
                 )
 
         line['measure_label'] = WOOD_UNIT_LABEL if is_wood else SHEET_UNIT_LABEL

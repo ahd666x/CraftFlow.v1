@@ -40,27 +40,20 @@ class SmsSettingsAdmin(admin.ModelAdmin):
     fieldsets = (
         ('سرویس فعال', {
             'fields': ('backend',),
-            'description': 'روی «پیش‌فرض سرور» مقدار SMS_BACKEND در .env معیار است.',
         }),
         ('کاوه‌نگار', {
             'fields': ('kavenegar_api_key', 'kavenegar_sender'),
             'classes': ('collapse',),
-            'description': 'فقط وقتی سرویس فعال «کاوه‌نگار» است استفاده می‌شود.',
         }),
         ('SMS.ir', {
             'fields': ('smsir_api_key', 'smsir_sender'),
             'classes': ('collapse',),
-            'description': 'فقط وقتی سرویس فعال «SMS.ir» است استفاده می‌شود.',
         }),
         ('وقفهٔ پایان بارگیری', {
             'fields': ('flush_idle_minutes',),
         }),
         ('اطلاع‌رسانی به مشتری', {
             'fields': ('customer_notify_enabled',),
-            'description': 'پیامک وضعیت سفارش به مشتری در چهار رویداد: پرداخت آنلاین، '
-                           'ثبت سفارش درب‌منزل، ارسال و تحویل. خالی کردن هر قالب همان '
-                           'رویداد را خاموش می‌کند. جاگذاری‌ها: {brand} {name} {order_no} '
-                           '{amount} {tracking_code} {return_days}',
         }),
         ('قالب‌های پیامک مشتری', {
             'fields': ('customer_tpl_paid', 'customer_tpl_cod',

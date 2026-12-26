@@ -62,7 +62,6 @@ class RawMaterialForm(forms.ModelForm):
             }),
             'manual_unit_price': forms.NumberInput(attrs={
                 'class': 'form-control', 'step': '1', 'min': '0',
-                'placeholder': 'قیمت واحد به ریال — خالی یعنی میانگین خریدها',
             }),
             'is_active': forms.CheckboxInput(attrs={'class': 'form-check-input'}),
         }

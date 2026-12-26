@@ -148,11 +148,6 @@
                         {{ product_form.dimension_fee.errors }}
                     </div>
                 </div>
-                <div class="form-text mt-0 mb-2">
-                    درصد هر سانتی‌متر: هر سانتی‌متر تغییرِ همان بُعد، این درصد از قیمت پایه را
-                    اضافه/کم می‌کند (مثلا ۰٫۵ با ۵۰ سانتی‌مترِ بیشتر = ۲۵٪ گران‌تر).
-                    مبلغ ثابت: اگر مشتری بُعدی را بزرگ‌تر کند، یک‌بار به قیمت اضافه می‌شود.
-                </div>
                 <div class="row g-3 mt-0">
                     <div class="col-md-4">
                         {{ product_form.image.label_tag }}
@@ -278,9 +273,6 @@
             </div>
             <div class="collapse" id="sec-consumables">
             <div class="card-body p-0">
-                <div class="px-3 pt-3 small text-muted">
-                    هر مادهٔ اولیهٔ انبار که برای یک واحد محصول مصرف می‌شود (به‌جز ورق و مواد نقاشی) اینجا مقدار مصرفش ثبت می‌شود.
-                </div>
                 <div class="table-responsive px-3 pb-3 pt-2">
                     <table class="table table-bordered align-middle mb-0" id="consumables-table">
                         <thead class="table-light">
@@ -366,12 +358,6 @@
                     </label>
                     <input type="file" class="form-control" id="id-cut-files" name="cut_files"
                            multiple accept=".cut,.CUT,.zip">
-                    <div class="form-text">
-                        یک یا چند فایل <span class="font-monospace">.CUT</span> (یا بستهٔ ZIP) را انتخاب کنید؛
-                        پس از ذخیره، متریال و قطعات مستقیماً از فایل ساخته می‌شوند.
-                        نام هر فایل = نام متریال آن است (مثل <span class="font-monospace">melamin.CUT</span>).
-                        قطعهٔ تکراری به‌جای ساخت دوباره، به تعدادِ موجود اضافه می‌شود.
-                    </div>
                 </div>
                 <div class="table-responsive">
                     <table class="table table-bordered bom-table mb-0" id="bom-table" data-url-create-part="{% url 'ajax_create_part' %}" data-product-code="{{ product.code|default:'' }}">

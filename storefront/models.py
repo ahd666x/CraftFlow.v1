@@ -177,15 +177,12 @@ class SitePage(TimeStampedModel):
     slug = models.SlugField(
         max_length=160, unique=True, blank=True, allow_unicode=True,
         verbose_name='اسلاگ',
-        help_text='about / return-policy / terms-of-service روی مسیرهای ثابت خودشان می‌نشینند؛ بقیه زیر /shop/pages/ می‌آیند.',
     )
     content = models.TextField(
         verbose_name='محتوا (HTML)',
-        help_text='HTML آزاد است؛ چون ورودی فقط از پنل مدیریت است. خط جدید در HTML اثری ندارد.',
     )
     meta_description = models.CharField(
         max_length=200, blank=True, verbose_name='توضیح متا (سئو)',
-        help_text='برای تگ description و شبکه‌های اجتماعی؛ خالی باشد از توضیح کوتاه سایت استفاده می‌شود.',
     )
     is_active = models.BooleanField(default=True, verbose_name='فعال')
     show_in_sitemap = models.BooleanField(default=True, verbose_name='در سایت‌مپ بیاید')
@@ -224,11 +221,9 @@ class MenuItem(TimeStampedModel):
     title = models.CharField(max_length=80, verbose_name='عنوان لینک')
     url = models.CharField(
         max_length=300, blank=True, verbose_name='نشانی',
-        help_text='مسیر مثل /shop/products/ یا نشانی کامل؛ اگر «نام مسیر» پر باشد نادیده گرفته می‌شود.',
     )
     url_name = models.CharField(
         max_length=200, blank=True, verbose_name='نام مسیر جنگو',
-        help_text='مثال: storefront:product_list — به نشانی ساده ترجیح دارد.',
     )
     group = models.CharField(max_length=10, choices=GROUP_CHOICES, default=GROUP_FOOTER, verbose_name='جایگاه')
     order = models.PositiveIntegerField(default=0, verbose_name='ترتیب')
