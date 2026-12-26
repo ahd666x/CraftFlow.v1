@@ -55,6 +55,13 @@
         {% if product_form.errors or formset.total_error_count %}
             <div class="alert alert-danger py-2 mb-4">
                 <i class="bi bi-exclamation-triangle"></i> ثبت نشد — موارد مشخص‌شده را اصلاح کنید.
+                {% if product_form.non_field_errors %}
+                    <ul class="mb-0 mt-1">
+                        {% for error in product_form.non_field_errors %}
+                            <li>{{ error }}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
             </div>
         {% endif %}
 
@@ -330,6 +337,20 @@
             <div class="collapse show" id="sec-bom">
             <div class="card-body p-0">
                 {{ formset.management_form }}
+                <div class="p-3 border-bottom">
+                    <label for="id-cut-files" class="form-label small fw-bold mb-1">
+                        <i class="bi bi-file-earmark-arrow-up"></i>
+                        ساخت قطعات از فایل برش (CUT)
+                    </label>
+                    <input type="file" class="form-control" id="id-cut-files" name="cut_files"
+                           multiple accept=".cut,.CUT,.zip">
+                    <div class="form-text">
+                        یک یا چند فایل <span class="font-monospace">.CUT</span> (یا بستهٔ ZIP) را انتخاب کنید؛
+                        پس از ذخیره، متریال و قطعات مستقیماً از فایل ساخته می‌شوند.
+                        نام هر فایل = نام متریال آن است (مثل <span class="font-monospace">melamin.CUT</span>).
+                        قطعهٔ تکراری به‌جای ساخت دوباره، به تعدادِ موجود اضافه می‌شود.
+                    </div>
+                </div>
                 <div class="table-responsive">
                     <table class="table table-bordered bom-table mb-0" id="bom-table" data-url-create-part="{% url 'ajax_create_part' %}" data-product-code="{{ product.code|default:'' }}">
                         <thead class="table-light">

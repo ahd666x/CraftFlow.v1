@@ -92,6 +92,9 @@ from .utils import (
 logger = logging.getLogger(__name__)
 
 
+from .cut_import import (
+    collect_cut_uploads, cut_import_summary, materialize_cutlists,
+)
 from .decorators import (admin_required, internal_required,
                           internal_read_admin_write, group_required,
                           representative_panel_required, in_any_group)
@@ -4813,7 +4816,12 @@ def product_create(request):
         if consumables_error:
             product_form.add_error(None, consumables_error)
 
-        if product_form.is_valid() and formset.is_valid():
+        # r43 — قطعات مستقیم از فایل برش (CUT/ZIP)؛ خطای فایل مانع ذخیره می‌شود
+        cutlists, cut_errors = collect_cut_uploads(request)
+        for cut_error in cut_errors:
+            product_form.add_error(None, cut_error)
+
+        if product_form.is_valid() and formset.is_valid() and not cut_errors:
             with transaction.atomic():
                 product = product_form.save(commit=False)
                 default_colors = {}
@@ -4836,12 +4844,19 @@ def product_create(request):
                 for obj in formset.deleted_objects:
                     obj.delete()
 
+                # r43 — ساخت متریال/قطعه/BOM از فایل‌های برش آپلودشده
+                cut_stats = materialize_cutlists(product, cutlists) if cutlists else None
+
                 # خودترمیمی بارکد: قطعات بدون بارکد، الگوی «کد محصول.طولxعرض» می‌گیرند
                 fill_missing_barcodes(product)
 
                 # r38 — ذخیرهٔ مواد مصرفی (یراق‌آلات) محصول
                 apply_consumables(product, consumables_rows)
 
+                if cutlists:
+                    messages.success(request, f'✅ محصول ساخته شد. {cut_import_summary(cut_stats)}')
+                    # بازگشت به ویرایش تا ردیف‌های ساخته‌شده دیده شوند
+                    return redirect('product_edit', product_id=product.id)
                 messages.success(request, '✅ محصول و قطعات با موفقیت ذخیره شدند.')
                 return redirect('admin_product_list')
     else:
@@ -4884,7 +4899,12 @@ def product_edit(request, product_id):
         if consumables_error:
             product_form.add_error(None, consumables_error)
 
-        if product_form.is_valid() and formset.is_valid():
+        # r43 — افزودن قطعات از فایل برش (CUT/ZIP) به محصول موجود
+        cutlists, cut_errors = collect_cut_uploads(request)
+        for cut_error in cut_errors:
+            product_form.add_error(None, cut_error)
+
+        if product_form.is_valid() and formset.is_valid() and not cut_errors:
             with transaction.atomic():
                 product = product_form.save(commit=False)
                 default_colors = {}
@@ -4907,12 +4927,19 @@ def product_edit(request, product_id):
                 for obj in formset.deleted_objects:
                     obj.delete()
 
+                # r43 — ساخت متریال/قطعه/BOM از فایل‌های برش آپلودشده
+                cut_stats = materialize_cutlists(product, cutlists) if cutlists else None
+
                 # خودترمیمی بارکد: قطعات بدون بارکد، الگوی «کد محصول.طولxعرض» می‌گیرند
                 fill_missing_barcodes(product)
 
                 # r38 — ذخیرهٔ مواد مصرفی (یراق‌آلات) محصول
                 apply_consumables(product, consumables_rows)
 
+                if cutlists:
+                    messages.success(request, f'✅ محصول ویرایش شد. {cut_import_summary(cut_stats)}')
+                    # بازگشت به ویرایش تا ردیف‌های تازه دیده شوند
+                    return redirect('product_edit', product_id=product.id)
                 messages.success(request, '✅ محصول با موفقیت ویرایش شد.')
                 return redirect('admin_product_list')
     else:
