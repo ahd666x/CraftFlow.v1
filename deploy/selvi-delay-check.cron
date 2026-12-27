@@ -1,0 +1,6 @@
+# هشدار تاخیر ایستگاه‌ها — کپی به /etc/cron.d/selvi-delay-check
+# هر ساعت آیتم‌های مانده در ایستگاه‌ها را چک و هشدار + اعلان می‌سازد؛
+# حد روزها در ادمین > تنظیمات تاخیر > «حد هشدار (روز)» قابل تغییر است.
+# اجرای مکرر بی‌ضرر است (هر آیتم/ایستگاه فقط یک‌بار هشدار می‌گیرد)؛
+# داشبورد هم هنگام باز شدن همین چک را اجرا می‌کند.
+0 * * * * root cd /srv/selvi/app && SELVI_DATA_DIR=/srv/selvi/shared /srv/selvi/venv/bin/python manage.py check_delay_alerts >> /srv/selvi/shared/logs/delay-check.log 2>&1

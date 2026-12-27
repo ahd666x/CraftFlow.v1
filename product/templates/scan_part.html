@@ -20,6 +20,21 @@
     .fx-none { color: #5d6b7d; }
 </style>
 <div class="container-fluid mt-4">
+    {% if can_switch_stage %}
+    <form method="get" class="row g-2 align-items-end mb-3">
+        <div class="col-auto">
+            <label class="form-label fw-bold mb-0">ایستگاه</label>
+            <select name="stage" class="form-select" onchange="this.form.submit()">
+                {% for code, name in station_choices %}
+                <option value="{{ code }}" {% if code == worker_stage %}selected{% endif %}>{{ name }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="col-auto">
+            <button type="submit" class="btn btn-outline-primary">نمایش</button>
+        </div>
+    </form>
+    {% endif %}
     <div class="row">
         <div class="col-lg-5 mb-4">
             <div class="card shadow">

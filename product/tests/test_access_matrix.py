@@ -26,6 +26,7 @@ from product.models import (
 # کاربران و گروه‌ها
 DUMMY_ARGS = {
     'pk': 1, 'order_id': 1, 'item_id': 1, 'task_id': 1, 'worker_id': 1,
+    'alert_id': 1,
     'product_id': 1, 'process_id': 1, 'stage_id': 1, 'process_material_id': 1,
     'part_id': 1, 'unit_id': 1, 'barcode': 'BAR', 'filename': 'f.cnc',
     'archive_type': 'cnc', 'plate': 'PLATE', 'date': '1400-01-01',
@@ -46,6 +47,8 @@ GROUP1_BLOCKED = {
     'admin_delete_order_item', 'admin_order_tasks', 'admin_delete_task',
     'admin_tasks_management', 'delete_all_tasks', 'delete_paint_tasks',
     'delete_all_paint_tasks_for_order', 'order_generate_tasks',
+    # فقط superuser
+    'worker_profiles',
     # محصول و قطعه
     'product_create', 'product_edit', 'product_bom_edit',
     'product_assemble_studio', 'product_assemble_preview',
@@ -76,9 +79,7 @@ REP_ALLOWED = {
 }
 
 # — superuser مجاز به گرفتن 403 از چکِ داخل ویو (پروفایل کاری) است
-SUPERUSER_BODY_403_OK = {
-    'scan_item_tasks_ajax',   # نیازمند WorkerProfile — چک داخل ویو
-}
+SUPERUSER_BODY_403_OK = set()
 # گروه ۱ هم بدون WorkerProfile در این ویوها 403 داخل-ویو می‌گیرد
 G1_BODY_403_OK = {
     'scan_item_tasks_ajax',

@@ -141,6 +141,7 @@ TEMPLATES = [
                 'storefront.context_processors.is_home',
                 'storefront.context_processors.price_visibility',
                 'cutting.context_processors.cutting_nav',
+                'product.context_processors.notification_badge',
             ],
         },
     },

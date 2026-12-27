@@ -1,0 +1,32 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <h3 class="mb-3">اعلان‌ها</h3>
+
+    <div class="card shadow">
+        <div class="card-body p-0">
+            <div class="list-group list-group-flush">
+                {% for n in notifications %}
+                <div class="list-group-item d-flex justify-content-between align-items-start {% if n.kind == 'delay_warning' %}list-group-item-warning{% endif %}">
+                    <div>
+                        {% if n.kind == 'delay_warning' %}
+                        <i class="bi bi-exclamation-triangle-fill text-warning me-1"></i>
+                        {% else %}
+                        <i class="bi bi-check-circle-fill text-success me-1"></i>
+                        {% endif %}
+                        {{ n.message }}
+                        {% if n.delay_alert %}
+                        <a href="{% url 'delay_alerts' %}" class="btn btn-sm btn-outline-primary ms-2">مشاهده</a>
+                        {% endif %}
+                    </div>
+                    <small class="text-muted ms-3 text-nowrap">{{ n.created_at|date:"H:i - Y/m/d" }}</small>
+                </div>
+                {% empty %}
+                <div class="list-group-item text-center text-muted py-4">اعلانی وجود ندارد</div>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

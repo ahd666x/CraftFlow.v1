@@ -556,3 +556,63 @@ class ProductGalleryImageAdmin(admin.ModelAdmin):
     list_filter = ['is_active']
     search_fields = ['product__name']
     list_editable = ['is_active', 'sort_order']
+
+
+# -------------------------------------------------------------------
+#     هشدار تاخیر ایستگاه‌ها — تنظیمات، سوال‌ها، هشدارها، پاسخ‌ها، اعلان‌ها
+# -------------------------------------------------------------------
+
+from .models import (
+    DelaySettings, DelayQuestion, DelayAlert, DelayAnswer, Notification,
+)
+
+
+@admin.register(DelaySettings)
+class DelaySettingsAdmin(admin.ModelAdmin):
+    """تنظیمات تاخیر — فقط یک رکورد؛ «حد هشدار (روز)» همین‌جا تغییر می‌کند."""
+    list_display = ('threshold_days', 'enabled')
+
+    def has_add_permission(self, request):
+        return not DelaySettings.objects.exists()
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(DelayQuestion)
+class DelayQuestionAdmin(admin.ModelAdmin):
+    list_display = ('text', 'is_active', 'order')
+    list_editable = ('is_active', 'order')
+    list_filter = ('is_active',)
+    search_fields = ('text',)
+    ordering = ('order', 'id')
+
+
+@admin.register(DelayAlert)
+class DelayAlertAdmin(admin.ModelAdmin):
+    list_display = ('order_item', 'stage', 'entered_at', 'days_in_stage',
+                    'is_resolved', 'created_at')
+    list_filter = ('stage', 'is_resolved')
+    search_fields = ('order_item__product__name', 'order_item__order__number',
+                     'order_item__order__id')
+    readonly_fields = ['created_at']
+    date_hierarchy = 'created_at'
+
+
+@admin.register(DelayAnswer)
+class DelayAnswerAdmin(admin.ModelAdmin):
+    list_display = ('alert', 'question_text', 'selected_option',
+                    'answered_by', 'on_behalf', 'created_at')
+    list_filter = ('on_behalf',)
+    search_fields = ('selected_option', 'question_text',
+                     'alert__order_item__product__name')
+    readonly_fields = [f.name for f in DelayAnswer._meta.fields]
+
+
+@admin.register(Notification)
+class NotificationAdmin(admin.ModelAdmin):
+    list_display = ('recipient', 'kind', 'message', 'is_read', 'created_at')
+    list_filter = ('kind', 'is_read')
+    search_fields = ('message', 'recipient__username')
+    readonly_fields = [f.name for f in Notification._meta.fields]
+    date_hierarchy = 'created_at'

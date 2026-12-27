@@ -1,0 +1,85 @@
+{% extends 'base.html' %}
+
+{% block content %}
+<div class="container-fluid mt-4">
+    <div class="d-flex justify-content-between align-items-center mb-3">
+        <h3 class="mb-0">هشدارهای تاخیر</h3>
+        <div class="btn-group">
+            <a href="{% url 'delay_alerts' %}?resolved=0" class="btn btn-sm {% if resolved_filter == '0' %}btn-warning{% else %}btn-outline-warning{% endif %}">پاسخ‌داده‌نشده</a>
+            <a href="{% url 'delay_alerts' %}?resolved=1" class="btn btn-sm {% if resolved_filter == '1' %}btn-success{% else %}btn-outline-success{% endif %}">پاسخ‌داده‌شده</a>
+            <a href="{% url 'delay_alerts' %}" class="btn btn-sm {% if not resolved_filter %}btn-secondary{% else %}btn-outline-secondary{% endif %}">همه</a>
+        </div>
+    </div>
+
+    {% for row in rows %}
+    <div class="card shadow mb-3 {% if row.alert.is_resolved %}border-success{% else %}border-warning{% endif %}">
+        <div class="card-header d-flex justify-content-between align-items-center {% if row.alert.is_resolved %}bg-success text-white{% else %}bg-warning text-dark{% endif %}">
+            <div>
+                <strong>سفارش {{ row.alert.order_item.order.number|default:row.alert.order_item.order.id }}</strong>
+                — {{ row.alert.order_item.product.name }}
+                {% if row.alert.order_item.order.customer %}
+                <span class="ms-2 opacity-75">({{ row.alert.order_item.order.customer.name }})</span>
+                {% endif %}
+            </div>
+            <div>
+                <span class="badge bg-dark">{{ row.alert.get_stage_display }}</span>
+                <span class="badge {% if row.alert.is_resolved %}bg-light text-success{% else %}bg-danger{% endif %}">
+                    {{ row.alert.days_in_stage }} روز در ایستگاه
+                </span>
+            </div>
+        </div>
+        <div class="card-body">
+            <div class="mb-2 text-muted small">
+                ورود به ایستگاه: {{ row.alert.entered_at }}
+            </div>
+
+            {% if row.answers %}
+            <div class="mb-2">
+                {% for a in row.answers %}
+                <div class="border rounded p-2 mb-2 bg-light">
+                    <strong>{{ a.question_text }}</strong>
+                    <span class="badge bg-primary ms-2">{{ a.selected_option }}</span>
+                    {% if a.note %}<div class="small text-muted mt-1">{{ a.note }}</div>{% endif %}
+                    <div class="small text-muted mt-1">
+                        {% if a.on_behalf %}
+                        ثبت توسط مدیر (به‌جای ایستگاه)
+                        {% else %}
+                        ثبت توسط {{ a.answered_by.username }}
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% if row.can_answer %}
+            <form method="post" action="{% url 'delay_alert_answer' row.alert.id %}">
+                {% csrf_token %}
+                {% for q in questions %}
+                <div class="mb-2">
+                    <label class="form-label fw-bold">{{ q.text }}</label>
+                    <div class="ms-3">
+                        {% for opt in q.options %}
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="question_{{ q.id }}" id="q{{ q.id }}o{{ forloop.counter }}" value="{{ opt }}">
+                            <label class="form-check-label" for="q{{ q.id }}o{{ forloop.counter }}">{{ opt }}</label>
+                        </div>
+                        {% endfor %}
+                    </div>
+                    <input type="text" name="note_{{ q.id }}" class="form-control form-control-sm mt-1" placeholder="توضیح (اختیاری)">
+                </div>
+                {% empty %}
+                <div class="alert alert-danger mb-2">سوالی در ادمین تعریف نشده است</div>
+                {% endfor %}
+                <button type="submit" class="btn btn-primary btn-sm">ثبت دلیل تاخیر</button>
+            </form>
+            {% elif not row.alert.is_resolved and not is_superuser %}
+            <div class="text-muted small">در انتظار پاسخ</div>
+            {% endif %}
+        </div>
+    </div>
+    {% empty %}
+    <div class="alert alert-info">هشدار تاخیری وجود ندارد</div>
+    {% endfor %}
+</div>
+{% endblock %}

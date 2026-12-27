@@ -1437,6 +1437,140 @@ class ProductionEvent(models.Model):
         return f"{self.get_event_type_display()} - تسک {self.task_id} - {self.created_at}"
 
 
+# -------------------------------------------------------------------
+#     هشدار تاخیر ایستگاه‌ها و پرسشنامهٔ دلیل تاخیر
+# -------------------------------------------------------------------
+
+class DelaySettings(models.Model):
+    """تنظیمات تک‌نسخه‌ای هشدار تاخیر — فقط «حد روزها» و روشن/خاموش."""
+    singleton_enforcer = models.CharField(
+        max_length=1, default='a', unique=True, editable=False,
+    )
+    threshold_days = models.PositiveIntegerField(
+        default=3, verbose_name="حد هشدار (روز)",
+    )
+    enabled = models.BooleanField(default=True, verbose_name="فعال")
+
+    @classmethod
+    def get_settings(cls):
+        obj, _ = cls.objects.get_or_create(singleton_enforcer='a')
+        return obj
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return f"حد هشدار تاخیر: {self.threshold_days} روز"
+
+    class Meta:
+        verbose_name = "تنظیمات تاخیر"
+        verbose_name_plural = "تنظیمات تاخیر"
+
+
+class DelayQuestion(models.Model):
+    """سوال چندگزینه‌ای پرسشنامهٔ دلیل تاخیر — در ادمین قابل ویرایش."""
+    text = models.CharField(max_length=300, verbose_name="متن سوال")
+    options_text = models.TextField(verbose_name="گزینه‌ها (هر گزینه در یک خط)")
+    is_active = models.BooleanField(default=True, verbose_name="فعال")
+    order = models.PositiveIntegerField(default=0, verbose_name="ترتیب")
+
+    @property
+    def options(self):
+        return [ln.strip() for ln in self.options_text.splitlines() if ln.strip()]
+
+    def __str__(self):
+        return self.text
+
+    class Meta:
+        ordering = ['order', 'id']
+        verbose_name = "سوال تاخیر"
+        verbose_name_plural = "سوال‌های تاخیر"
+
+
+class DelayAlert(models.Model):
+    """آیتمی که بیش از حد مجاز در یک ایستگاه مانده — یک رکورد به‌ازای (آیتم، ایستگاه)."""
+    order_item = models.ForeignKey(
+        OrderItem, on_delete=models.CASCADE,
+        related_name='delay_alerts', verbose_name="آیتم سفارش",
+    )
+    stage = models.CharField(max_length=50, choices=STATION_CHOICES, verbose_name="ایستگاه")
+    entered_at = PersianDateField(verbose_name="تاریخ ورود به ایستگاه")
+    days_in_stage = models.PositiveIntegerField(default=0, verbose_name="روز در ایستگاه")
+    is_resolved = models.BooleanField(default=False, verbose_name="پاسخ داده شده")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="زمان هشدار")
+
+    def __str__(self):
+        return f"{self.order_item} - {self.get_stage_display()} ({self.days_in_stage} روز)"
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = "هشدار تاخیر"
+        verbose_name_plural = "هشدارهای تاخیر"
+        constraints = [
+            models.UniqueConstraint(fields=['order_item', 'stage'], name='unique_delay_alert_item_stage'),
+        ]
+
+
+class DelayAnswer(models.Model):
+    """پاسخ پرسشنامهٔ تاخیر — یک رکورد به‌ازای هر سوال یک هشدار."""
+    alert = models.ForeignKey(
+        DelayAlert, on_delete=models.CASCADE, related_name='answers', verbose_name="هشدار",
+    )
+    question = models.ForeignKey(
+        DelayQuestion, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='answers', verbose_name="سوال",
+    )
+    question_text = models.CharField(max_length=300, blank=True, verbose_name="متن سوال")
+    selected_option = models.CharField(max_length=300, verbose_name="گزینه")
+    note = models.TextField(blank=True, verbose_name="توضیح")
+    answered_by = models.ForeignKey(
+        User, null=True, on_delete=models.SET_NULL,
+        related_name='delay_answers', verbose_name="پاسخ‌دهنده",
+    )
+    on_behalf = models.BooleanField(default=False, verbose_name="پاسخ به‌جای ایستگاه")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="زمان پاسخ")
+
+    def __str__(self):
+        return f"{self.alert} ← {self.selected_option}"
+
+    class Meta:
+        ordering = ['created_at']
+        verbose_name = "پاسخ تاخیر"
+        verbose_name_plural = "پاسخ‌های تاخیر"
+
+
+class Notification(models.Model):
+    """اعلان درون‌پنلی — هشدار تاخیر و پاسخ‌ها برای کارگر ایستگاه و سوپریوزر."""
+    KINDS = [
+        ('delay_warning', 'هشدار تاخیر'),
+        ('delay_answer', 'پاسخ تاخیر'),
+    ]
+    recipient = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name='notifications', verbose_name="گیرنده",
+    )
+    kind = models.CharField(max_length=20, choices=KINDS, verbose_name="نوع")
+    message = models.TextField(verbose_name="متن")
+    delay_alert = models.ForeignKey(
+        DelayAlert, null=True, blank=True, on_delete=models.CASCADE,
+        related_name='notifications', verbose_name="هشدار",
+    )
+    delay_answer = models.ForeignKey(
+        DelayAnswer, null=True, blank=True, on_delete=models.CASCADE,
+        related_name='notifications', verbose_name="پاسخ",
+    )
+    is_read = models.BooleanField(default=False, verbose_name="خوانده شده")
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name="زمان")
+
+    def __str__(self):
+        return f"{self.recipient.username} - {self.get_kind_display()}"
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = "اعلان"
+        verbose_name_plural = "اعلان‌ها"
+
+
 class ProductionDefect(models.Model):
     """A damaged part reported at a production station, before rework is issued."""
     STATUS_CHOICES = [

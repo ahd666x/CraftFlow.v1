@@ -37,6 +37,10 @@
                 <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'order_list' %}active fw-bold{% endif %}" href="{% url 'order_list' %}"><i class="bi bi-cart-check me-1"></i> سفارشات</a></li>
                 <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'order_item_list' %}active fw-bold{% endif %}" href="{% url 'order_item_list' %}"><i class="bi bi-boxes me-1"></i> آیتم‌ها</a></li>
                 <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'scan_part' %}active fw-bold{% endif %}" href="{% url 'scan_part' %}"><i class="bi bi-upc-scan me-1"></i> اسکن</a></li>
+                {% if user.is_staff %}
+                <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'worker_profiles' %}active fw-bold{% endif %}" href="{% url 'worker_profiles' %}"><i class="bi bi-people me-1"></i> کارگران</a></li>
+                <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'delay_alerts' %}active fw-bold{% endif %}" href="{% url 'delay_alerts' %}"><i class="bi bi-hourglass-split me-1"></i> تاخیرها</a></li>
+                {% endif %}
                 {% if request.resolver_match.namespace != 'cutting' or can_operate %}<li class="nav-item"><a class="nav-link {% if request.resolver_match.namespace == 'cutting' %}active fw-bold{% endif %}" href="{% url 'cutting:planner' %}"><i class="bi  me-1"></i> برنامه‌ریزی برش</a></li>{% endif %}
                 {% comment %} {% if request.resolver_match.namespace != 'cutting' or can_inventory %}<li class="nav-item"><a class="nav-link" href="{% url 'cutting:inventory' %}"><i class="bi bi-layers me-1"></i> موجودی ورق</a></li>{% endif %} {% endcomment %}
                 <li class="nav-item"><a class="nav-link {% if request.resolver_match.url_name == 'admin_product_list' %}active fw-bold{% endif %}" href="{% url 'admin_product_list' %}"><i class="bi bi-grid me-1"></i> محصولات</a></li>
@@ -51,6 +55,14 @@
 
             <ul class="navbar-nav ms-auto align-items-lg-center">
                 {% if user.is_authenticated %}
+                    {% if unread_notifications %}
+                    <li class="nav-item">
+                        <a href="{% url 'notifications' %}" class="btn btn-sm btn-warning position-relative me-2 mb-2 mb-lg-0" title="اعلان‌ها">
+                            <i class="bi bi-bell-fill"></i>
+                            <span class="position-absolute top-0 start-100 translate-middle badge rounded-pill bg-danger">{{ unread_notifications }}</span>
+                        </a>
+                    </li>
+                    {% endif %}
                     <li class="nav-item">
                         <span class="user-badge d-inline-block mb-2 mb-lg-0 me-lg-3">
                             <i class="bi bi-person-circle me-1"></i>{{ user.username }}

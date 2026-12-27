@@ -99,6 +99,9 @@ from .decorators import (admin_required, internal_required,
                           internal_read_admin_write, group_required,
                           representative_panel_required, in_any_group)
 from .sms_notifications import pending_units_count, send_pending_shipment_sms
+from .delay_alerts import notify_delay_answers, run_delay_sweep
+
+
 def _safe_next(request, default='dashboard'):
     nxt = request.GET.get('next') or request.POST.get('next') or ''
     if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
@@ -740,10 +743,12 @@ def admin_delete_task(request, task_id):
 @login_required
 @internal_required
 def scan_item_tasks_ajax(request, item_id):
-    if not hasattr(request.user, 'workerprofile'):
+    if hasattr(request.user, 'workerprofile'):
+        worker_stage = request.user.workerprofile.stage
+    elif request.user.is_superuser:
+        worker_stage = _resolve_scan_stage(request)
+    else:
         return JsonResponse({'success': False, 'error': 'پروفایل کاری ندارید'}, status=403)
-
-    worker_stage = request.user.workerprofile.stage
     item = get_object_or_404(OrderItem.objects.select_related('order', 'product'), pk=item_id)
 
     from .utils import get_item_task_progress_for_station
@@ -1197,6 +1202,12 @@ def root_view(request):
 @login_required
 @internal_required
 def dashboard(request):
+    # هشدار تاخیر ایستگاه‌ها — سوییپ سبک است و با get_or_create تکراری نمی‌شود
+    try:
+        run_delay_sweep()
+    except Exception:
+        logger.exception("سوییپ هشدار تاخیر در داشبورد (نادیده گرفته شد)")
+
     # آمار کلی سفارشات
     total_orders = Order.objects.count()
     active_orders = Order.objects.filter(status__in=['draft', 'planned', 'producing']).count()
@@ -1589,16 +1600,46 @@ def item_detail(request, pk):
     return render(request, 'item.html', context)
 
 
+def _resolve_scan_stage(request):
+    """ایستگاه فعال در صفحهٔ اسکن.
+
+    کارگر: همیشه ایستگاه پروفایلش. سوپریوزر: انتخاب؟ (?stage) ← نشست ←
+    پروفایل ← ایستگاه اول؛ انتخابش در نشست می‌ماند تا در همهٔ ایستگاه‌ها اسکن کند.
+    """
+    valid = dict(STATION_CHOICES)
+    wp = getattr(request.user, 'workerprofile', None)
+    if wp and not request.user.is_superuser:
+        return wp.stage
+    stage = request.GET.get('stage', '').strip()
+    if stage not in valid:
+        stage = request.POST.get('stage', '').strip()
+    if stage not in valid:
+        stage = request.session.get('scan_stage', '')
+    if stage not in valid:
+        stage = wp.stage if wp else ''
+    if stage not in valid:
+        stage = STATION_CHOICES[0][0]
+    if request.user.is_superuser:
+        request.session['scan_stage'] = stage
+    return stage
+
+
 @login_required
 @internal_required
 def scan_qr(request, pk):
     item = get_object_or_404(OrderItem.objects.select_related('order'), pk=pk)
 
     if not hasattr(request.user, 'workerprofile'):
-        messages.error(request, "پروفایل کاری ندارید")
-        return redirect('item_detail', pk=pk)
-
-    stage = request.user.workerprofile.stage
+        if not request.user.is_superuser:
+            messages.error(request, "پروفایل کاری ندارید")
+            return redirect('item_detail', pk=pk)
+        # سوپریوزر با ?stage=<کد ایستگاه> می‌تواند مرحلهٔ آیتم را در هر ایستگاه ثبت کند
+        stage = request.GET.get('stage', '').strip()
+        if stage not in dict(STATION_CHOICES):
+            messages.error(request, "برای ثبت مرحله، ایستگاه را انتخاب کنید")
+            return redirect('item_detail', pk=pk)
+    else:
+        stage = request.user.workerprofile.stage
 
     # جلوگیری از ثبت تکراری
     if ProductionLog.objects.filter(order_item=item, stage=stage).exists():
@@ -1966,12 +2007,12 @@ def upload_form(request):
 @login_required
 @internal_required
 def scan_part(request):
-    # بررسی پروفایل کاربر
+    # بررسی پروفایل کاربر — سوپریوزر ایستگاه دلخواه را انتخاب می‌کند
     if not hasattr(request.user, 'workerprofile'):
-        messages.error(request, "")
-        return redirect('dashboard')
-
-    worker_stage = request.user.workerprofile.stage
+        if not request.user.is_superuser:
+            messages.error(request, "")
+            return redirect('dashboard')
+    worker_stage = _resolve_scan_stage(request)
     pending_tasks = ProductionTask.objects.filter(
         station_name=worker_stage,
         status='pending'
@@ -2124,6 +2165,8 @@ def scan_part(request):
         'item_tasks_json': json.dumps(first_item_tasks, ensure_ascii=False),
         'item_order_id': pending_tasks.first().order_id if pending_tasks else None,
         'item_order_item_id': pending_tasks.first().order_item_id if pending_tasks else None,
+        'station_choices': STATION_CHOICES,
+        'can_switch_stage': request.user.is_superuser,
     }
     return render(request, 'scan_part.html', context)
 
@@ -2144,10 +2187,9 @@ def scan_part_cnc(request):
         return JsonResponse({'success': False, 'error': f"قطعه‌ای با بارکد '{barcode}' یافت نشد."}, status=404)
 
     if not hasattr(request.user, 'workerprofile'):
-        return JsonResponse({'success': False, 'error': 'پروفایل کاری شما تعریف نشده است.'}, status=403)
-
-    worker_stage = request.user.workerprofile.stage
-    if worker_stage != 'cnc':
+        if not request.user.is_superuser:
+            return JsonResponse({'success': False, 'error': 'پروفایل کاری شما تعریف نشده است.'}, status=403)
+    elif request.user.workerprofile.stage != 'cnc':
         return JsonResponse({'success': False, 'error': 'شما مجاز به اسکن در ایستگاه CNC نیستید.'}, status=403)
 
     task = ProductionTask.objects.filter(
@@ -2261,10 +2303,9 @@ def scan_part_dr(request):
         return JsonResponse({'success': False, 'error': f"قطعه‌ای با بارکد '{barcode}' یافت نشد."}, status=404)
 
     if not hasattr(request.user, 'workerprofile'):
-        return JsonResponse({'success': False, 'error': 'پروفایل کاری شما تعریف نشده است.'}, status=403)
-
-    worker_stage = request.user.workerprofile.stage
-    if worker_stage != 'dr':
+        if not request.user.is_superuser:
+            return JsonResponse({'success': False, 'error': 'پروفایل کاری شما تعریف نشده است.'}, status=403)
+    elif request.user.workerprofile.stage != 'dr':
         return JsonResponse({'success': False, 'error': 'شما مجاز به اسکن در ایستگاه سوراخکاری نیستید.'}, status=403)
 
     task = ProductionTask.objects.filter(
@@ -2799,6 +2840,132 @@ def delayed_orders(request):
     limit = timezone.now() - timedelta(days=3)
     orders = Order.objects.filter(created_at__lt=limit).exclude(status='completed').select_related('customer')
     return render(request, 'reports/delayed.html', {'orders': orders})
+
+
+# -------------------------------------------------------------------
+#     هشدار تاخیر ایستگاه‌ها، پرسشنامهٔ دلیل تاخیر و اعلان‌ها
+# -------------------------------------------------------------------
+
+@login_required
+@internal_required
+def worker_profiles(request):
+    """همهٔ پروفایل‌های کارگران — فقط سوپریوزر."""
+    if not request.user.is_superuser:
+        return redirect('dashboard')
+    profiles = WorkerProfile.objects.select_related('user').order_by(
+        'stage', 'user__username')
+    pending_counts = dict(
+        ProductionTask.objects
+        .filter(status='pending', assigned_worker__isnull=False)
+        .values_list('assigned_worker_id')
+        .annotate(c=Count('id'))
+    )
+    rows = []
+    for p in profiles:
+        rows.append({
+            'profile': p,
+            'pending': pending_counts.get(p.user_id, 0),
+            'admin_url': reverse('admin:product_workerprofile_change', args=[p.id]),
+        })
+    return render(request, 'worker_profiles.html', {'rows': rows})
+
+
+@login_required
+@internal_required
+def delay_alerts(request):
+    """هشدارهای تاخیر — کارگر فقط ایستگاه خودش، سوپریوزر همه را می‌بیند."""
+    stage = None
+    if not request.user.is_superuser:
+        wp = getattr(request.user, 'workerprofile', None)
+        stage = wp.stage if wp else None
+    alerts = DelayAlert.objects.select_related(
+        'order_item__order__customer', 'order_item__product',
+    ).order_by('-created_at')
+    if stage:
+        alerts = alerts.filter(stage=stage)
+    resolved = request.GET.get('resolved')
+    if resolved == '1':
+        alerts = alerts.filter(is_resolved=True)
+    elif resolved == '0':
+        alerts = alerts.filter(is_resolved=False)
+
+    answers_by_alert = {}
+    for a in DelayAnswer.objects.filter(alert__in=alerts).select_related(
+            'question', 'answered_by'):
+        answers_by_alert.setdefault(a.alert_id, []).append(a)
+
+    questions = DelayQuestion.objects.filter(is_active=True)
+    can_answer = request.user.is_superuser or bool(stage)
+
+    rows = []
+    for alert in alerts[:200]:
+        rows.append({
+            'alert': alert,
+            'answers': answers_by_alert.get(alert.id, []),
+            'can_answer': can_answer and not alert.is_resolved,
+        })
+
+    return render(request, 'delay_alerts.html', {
+        'rows': rows,
+        'questions': questions,
+        'is_superuser': request.user.is_superuser,
+        'resolved_filter': resolved or '',
+    })
+
+
+@login_required
+@internal_required
+@require_POST
+def delay_alert_answer(request, alert_id):
+    """ثبت پرسشنامهٔ دلیل تاخیر — کارگر ایستگاه یا سوپریوزر (به‌جای ایستگاه)."""
+    alert = get_object_or_404(DelayAlert.objects.select_related(
+        'order_item__order', 'order_item__product'), pk=alert_id)
+    wp = getattr(request.user, 'workerprofile', None)
+    is_stage_worker = bool(wp and wp.stage == alert.stage)
+    if not (request.user.is_superuser or is_stage_worker):
+        return HttpResponseForbidden("دسترسی ندارید")
+    if alert.is_resolved:
+        messages.info(request, "این هشدار قبلاً پاسخ داده شده است")
+        return redirect('delay_alerts')
+
+    on_behalf = request.user.is_superuser and not is_stage_worker
+    created_answers = []
+    for q in DelayQuestion.objects.filter(is_active=True):
+        option = request.POST.get(f'question_{q.id}', '').strip()
+        if not option or option not in q.options:
+            continue
+        note = request.POST.get(f'note_{q.id}', '').strip()
+        ans, _ = DelayAnswer.objects.update_or_create(
+            alert=alert, question=q,
+            defaults={
+                'question_text': q.text,
+                'selected_option': option,
+                'note': note,
+                'answered_by': request.user,
+                'on_behalf': on_behalf,
+            },
+        )
+        created_answers.append(ans)
+
+    if not created_answers:
+        messages.error(request, "گزینه‌ای انتخاب نشده است")
+        return redirect('delay_alerts')
+
+    alert.is_resolved = True
+    alert.save(update_fields=['is_resolved'])
+    notify_delay_answers(alert, created_answers)
+    messages.success(request, "دلیل تاخیر ثبت شد ✅")
+    return redirect('delay_alerts')
+
+
+@login_required
+@internal_required
+def notifications_view(request):
+    """اعلان‌های کاربر — باز کردن صفحه همه را خوانده‌شده می‌کند."""
+    notifs = request.user.notifications.select_related(
+        'delay_alert__order_item__order')[:100]
+    request.user.notifications.filter(is_read=False).update(is_read=True)
+    return render(request, 'notifications.html', {'notifications': notifs})
 
 
 def _allocate_actual_consumption(actual, shares):
