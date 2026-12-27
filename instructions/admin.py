@@ -21,11 +21,21 @@ from .models import (
 
 @admin.register(Material)
 class MaterialAdmin(admin.ModelAdmin):
-    """ادمین سبک متریال (قبلاً ثبت نشده بود) — برای انتخاب شرط متریال و مرور فهرست."""
+    """ادمین متریال — با آپلود بافت سه‌بعدی خود کاربر (فرمت استاندارد jpg/png/webp)."""
 
-    list_display = ('name', 'thickness')
+    list_display = ('name', 'thickness', 'texture_preview')
     search_fields = ('name',)
     list_filter = ('thickness',)
+    fields = ('name', 'thickness', 'texture', 'raw_material', 'consumption_per_unit')
+
+    @admin.display(description='بافت سه‌بعدی')
+    def texture_preview(self, obj):
+        if obj.texture:
+            return format_html(
+                '<img src="{}" style="max-height:60px;max-width:120px;border-radius:6px" />',
+                obj.texture.url,
+            )
+        return '—'
 
 
 class WorkInstructionImageInline(admin.TabularInline):

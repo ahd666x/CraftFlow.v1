@@ -2,6 +2,7 @@
 
 import re
 import json
+import math
 import logging
 import traceback
 from datetime import datetime, time, timedelta
@@ -2699,12 +2700,227 @@ def auto_create_material_issues(tasks, requested_by=None, purpose='production'):
 # نمای سه‌بعدی محصول (الگوی عمومی بر پایهٔ فرمول ساخت)
 # ------------------------------------------------------------------
 
+# واژه‌های کارگاهی نام قطعه → نقش سه‌بعدی؛ حدس نقش اول از نام، اگر چیزی
+# نگشت از نسبت ابعاد. نیم‌فاصله قبل از مقایسه به فاصلهٔ معمولی تبدیل می‌شود.
+_M3D_NAME_RULES = (
+    (('درب',), 'door'),
+    (('وادار', 'وال', 'کنار', 'پهلو', 'دیواره'), 'panel_v'),
+    (('سقف', 'آب نما', 'اب نما'), 'top'),
+    (('کفه', 'کف'), 'bottom'),
+    (('پاسنگ', 'پاخور', 'ریل'), 'stretcher'),
+    (('پشت',), 'back'),
+    (('طبقه', 'شلف'), 'shelf'),
+    (('پایه',), 'post'),
+)
+
+
+def _m3d_norm(name):
+    """نرمال‌سازی نام قطعه برای حدس نقش: نیم‌فاصله → فاصله، ی/ک عربی → فارسی."""
+    s = (name or '').replace('\u200c', ' ').replace('\u200f', ' ').replace('\u200e', ' ')
+    s = s.replace('ي', 'ی').replace('ك', 'ک')
+    return ' '.join(s.split()).strip()
+
+
+def _m3d_guess_role(name, l, w, t, W, H, D):
+    """نقش سه‌بعدی قطعه: اول واژه‌های کارگاهی در نام؛ بعد فالبک ابعادی
+    با ابعاد داخلی (منهای ضخامت ورق) تا تخته‌های بینِ کناره‌ها هم درست
+    تشخیص داده شوند. صفحهٔ تمام‌جلو/پشت: ضخیم = درب، نازک = پشت."""
+    norm = _m3d_norm(name)
+    for keys, role in _M3D_NAME_RULES:
+        if any(k in norm for k in keys):
+            return role
+    if not (W and H and D):
+        return 'shelf' if l >= w else 'panel_v'
+
+    def near(a, b):
+        return abs(a - b) <= max(0.06 * max(a, b), 5.0)
+
+    def fits(a, cands):
+        return any(near(a, c) for c in cands)
+
+    Wc = [W, max(W - 2 * t, 1)]
+    Dc = [D, max(D - 2 * t, 1), max(D - t, 1)]
+    Hc = [H, max(H - 2 * t, 1)]
+    if (fits(l, Hc) and fits(w, Dc)) or (fits(w, Hc) and fits(l, Dc)):
+        return 'panel_v'
+    if (fits(l, Wc) and fits(w, Dc)) or (fits(w, Wc) and fits(l, Dc)):
+        return 'shelf'
+    if (fits(l, Hc) and fits(w, Wc)) or (fits(w, Hc) and fits(l, Wc)):
+        return 'door' if t >= 10 else 'back'
+    return 'shelf' if l >= w else 'panel_v'
+
+
+def _m3d_width_of(l, w, W, t):
+    """کدام بُعدِ قطعه «پهنای جلو» است؟ بُعدِ نزدیک‌تر به پهنای بیرونی/داخلی."""
+    cands = (W, max(W - 2 * t, 1))
+    if min(abs(l - c) for c in cands) <= min(abs(w - c) for c in cands):
+        return l, w
+    return w, l
+
+
+def _m3d_place(parts, W, H, D):
+    """چینش نمونه‌های قطعه (boxes) — مختصات mm، مبنا گوشهٔ پایین-عقب؛
+    x به راست (پهنای جلو)، y به بالا، z به جلو. هر box:
+    {'name','role','pos':[cx,cy,cz],'size':[dx,dy,dz],'rot':[rx,ry,rz],'mat'}.
+    اسمبلِ مرورگر دیگر حدس نمی‌زند: صف‌بندی چپ/راست پنل‌ها، پشتِ چندلایه،
+    ریل پایین، دربِ باز و پخش طبقه‌ها همه اینجا معلوم است."""
+    boxes = []
+
+    def push(name, role, pos, size, rot=(0, 0, 0), mat=None):
+        boxes.append({
+            'name': name, 'role': role,
+            'pos': [round(v, 1) for v in pos],
+            'size': [round(v, 1) for v in size],
+            'rot': [round(v, 2) for v in rot],
+            'mat': mat,
+        })
+
+    doors = [p for p in parts if p['role'] == 'door']
+    tops = [p for p in parts if p['role'] == 'top']
+    bottoms = [p for p in parts if p['role'] == 'bottom']
+    stretchers = [p for p in parts if p['role'] == 'stretcher']
+    backs = [p for p in parts if p['role'] == 'back']
+    shelves = [p for p in parts if p['role'] == 'shelf']
+    posts = [p for p in parts if p['role'] == 'post']
+    panels = [p for p in parts if p['role'] == 'panel_v']
+
+    # زون پایین: ارتفاع پاسنگ/پاخور؛ با درب هم‌خوان می‌شود (کسر لنگه از بام)
+    plinth_h = 0.0
+    if stretchers:
+        plinth_h = max(min(s['l'], s['w']) for s in stretchers)
+    if doors:
+        gap_h = H - max(max(d['l'], d['w']) for d in doors)
+        if 0 < gap_h <= H / 3 and gap_h >= plinth_h:
+            plinth_h = gap_h
+    plinth_h = min(max(plinth_h, 0.0), H / 3)
+
+    # پنل‌های عمودی (کنار): نمونهٔ اول چپ، دوم راست؛ اضافه‌ها لبهٔ پشت
+    side_i = 0
+    for p in panels:
+        h_dim = min(max(p['l'], p['w']), H)
+        d_dim = min(min(p['l'], p['w']), D)
+        for _ in range(p['qty']):
+            if side_i == 0:
+                x = p['t'] / 2
+            elif side_i == 1:
+                x = W - p['t'] / 2
+            else:
+                x = W / 2 + (W * 0.18 if side_i % 2 else -W * 0.18)
+            push(p['name'], 'panel_v', (x, h_dim / 2, D / 2),
+                 (p['t'], h_dim, d_dim), mat=p['mat'])
+            side_i += 1
+
+    # سطح بالا: از بام به پایین انباشته؛ سطح پایین: روی ریل پایین رو به بالا
+    y_top = H
+    for p in tops:
+        for _ in range(p['qty']):
+            push(p['name'], 'top', (W / 2, y_top - p['t'] / 2, D / 2),
+                 (min(W - 2 * p['t'], W), p['t'], D), mat=p['mat'])
+            y_top -= p['t']
+    y_bot = plinth_h
+    for p in bottoms:
+        for _ in range(p['qty']):
+            push(p['name'], 'bottom', (W / 2, y_bot + p['t'] / 2, D / 2),
+                 (min(W - 2 * p['t'], W), p['t'], D), mat=p['mat'])
+            y_bot += p['t']
+
+    # ریل پایین (پاسنگ/پاخور): عمودی در زون پایین؛ اول جلو، دوم عقب
+    st_i = 0
+    for p in stretchers:
+        h_dim = min(min(p['l'], p['w']), plinth_h or H)
+        w_dim = min(max(p['l'], p['w']), max(W - 2 * p['t'], 1))
+        for _ in range(p['qty']):
+            z = D - p['t'] / 2 if st_i % 2 == 0 else p['t'] / 2
+            push(p['name'], 'stretcher', (W / 2, h_dim / 2, z),
+                 (w_dim, h_dim, p['t']), mat=p['mat'])
+            st_i += 1
+
+    # پشت: نازک‌ترین عقب‌تر (پشت کار روی پشت‌بند می‌نشیند)؛ لایه‌بندی بر
+    # پایهٔ ضخامت — هم‌ضخامت‌ها هم‌لایه‌اند (نوارهای پشت‌بند بالا هم)،
+    # تمام‌قد وسط و نوارهای کوتاه از بالای زون پایین بالا هم
+    z_back = 0.0
+    strip_i = 0
+    by_t = {}
+    for p in sorted(backs, key=lambda x: x['t']):
+        by_t.setdefault(p['t'], []).append(p)
+    for t_b, group in sorted(by_t.items()):
+        for p in group:
+            width, height = _m3d_width_of(p['l'], p['w'], W, p['t'])
+            width, height = min(width, W), min(height, H)
+            full = height >= (H - plinth_h) * 0.9
+            for _ in range(p['qty']):
+                z_c = z_back + t_b / 2
+                if full:
+                    y_c = plinth_h + (H - plinth_h) / 2
+                else:
+                    y_c = plinth_h + strip_i * (height + 2) + height / 2
+                    strip_i += 1
+                push(p['name'], 'back', (W / 2, y_c, z_c),
+                     (width, height, p['t']), mat=p['mat'])
+        z_back += t_b
+
+    # درب: لنگهٔ تنها باز از لولای چپ (۷۰°) برای دید داخل؛ چند لنگه بسته
+    # و پخش عمودی مثل کشو. لبهٔ جلوی لنگه بیرونِ عمق جعبه می‌نشیند.
+    door_total = sum(d['qty'] for d in doors)
+    door_used = 0
+    for p in doors:
+        h_dim = min(max(p['l'], p['w']), H - plinth_h)
+        w_dim = min(min(p['l'], p['w']), W)
+        for _ in range(p['qty']):
+            y_c = plinth_h + h_dim / 2
+            if door_total == 1:
+                ang = math.radians(70)
+                cx = (w_dim / 2) * math.cos(ang)
+                cz = D + (w_dim / 2) * math.sin(ang)
+                rot_y = -70.0
+            else:
+                cx = W / 2
+                cz = D + p['t'] / 2
+                rot_y = 0.0
+                y_c = plinth_h + (door_used + 0.5) * (H - plinth_h) / door_total
+            push(p['name'], 'door', (cx, y_c, cz),
+                 (w_dim, h_dim, p['t']), rot=(0, rot_y, 0), mat=p['mat'])
+            if door_total == 1:
+                # نمای روبه‌رو درب را بسته نشان می‌دهد: مختصات بستهٔ لنگه
+                boxes[-1]['x2d'] = W / 2
+            door_used += 1
+
+    # طبقه‌ها: بین سطح پایین و سطح بالا، پخش یکنواخت؛ عمق تا لبهٔ جلو،
+    # فقط به‌اندازهٔ پشتهٔ پشت عقب‌تر
+    y_low = plinth_h + sum(p['t'] * p['qty'] for p in bottoms)
+    y_high = H - sum(p['t'] * p['qty'] for p in tops)
+    n = sum(p['qty'] for p in shelves)
+    if shelves and n * shelves[0]['t'] < y_high - y_low:
+        t_sh = shelves[0]['t']
+        gap = (y_high - y_low - n * t_sh) / (n + 1)
+        idx = 0
+        for p in shelves:
+            width, depth = _m3d_width_of(p['l'], p['w'], W, p['t'])
+            width, depth = min(width, W), min(depth, max(D - z_back, 1))
+            for _ in range(p['qty']):
+                y_c = y_low + (idx + 1) * gap + idx * t_sh + t_sh / 2
+                push(p['name'], 'shelf', (W / 2, y_c, z_back + depth / 2),
+                     (width, t_sh, depth), mat=p['mat'])
+                idx += 1
+
+    # پایه‌ها: تا چهار گوشه، تمام‌قد
+    for p in posts:
+        xs = [p['l'] / 2, W - p['l'] / 2]
+        zs = [p['w'] / 2, D - p['w'] / 2]
+        for q in range(min(p['qty'] * 2, 4)):
+            push(p['name'], 'post', (xs[q % 2], H / 2, zs[q // 2]),
+                 (p['l'], H, p['w']), mat=p['mat'])
+
+    return boxes
+
+
 def build_model3d_payload(product):
     """دادهٔ JSON نمای سه‌بعدی: قطعات فرمول ساخت در سایز پیش‌فرض.
 
-    نقش هر قطعه یا صریح است (model3d_role) یا با «خودکار» از نسبت ابعاد
-    و ابعاد تایپ‌شدهٔ محصول حدس زده می‌شود. خروجی فقط مخصوص نمایش است:
-    نام/نقش/ابعاد/تعداد — بدون قیمت و بارکد.
+    نقش هر قطعه یا صریح است (model3d_role) یا با «خودکار» اول از نام قطعه
+    (واژه‌های کارگاهی) و بعد از نسبت ابعاد حدس زده می‌شود. مکان و اندازهٔ
+    هر نمونه سرور حساب می‌کند (boxes) تا اسمبل مرورگر حدس‌زدن مکان را کنار
+    بگذارد. خروجی فقط مخصوص نمایش است: نام/نقش/ابعاد/مکان — بدون قیمت و بارکد.
     """
     from .models import M3D_ROLE_CODES
 
@@ -2732,40 +2948,21 @@ def build_model3d_payload(product):
         t = mm(thickness) if thickness else 16.0
 
         if role == 'auto':
-            if W and H and D:
-                def near(a, b):
-                    # تلورانس نسبت به هر مقایسه؛ نه به بزرگ‌ترین بعد قطعه
-                    return abs(a - b) <= max(0.06 * max(a, b), 5.0)
-                if (near(l, H) and near(w, D)) or (near(l, D) and near(w, H)):
-                    role = 'panel_v'
-                elif (near(l, W) and near(w, H)) or (near(l, H) and near(w, W)):
-                    role = 'back'
-                elif (near(l, W) and near(w, D)) or (near(l, D) and near(w, W)):
-                    role = 'shelf'
-                else:
-                    role = 'shelf' if l >= w else 'panel_v'
-            else:
-                role = 'shelf' if l >= w else 'panel_v'
+            role = _m3d_guess_role(row.part.name, l, w, t, W, H, D)
         parts.append({
             'name': row.part.name,
             'role': role,
             'l': l, 'w': w, 't': t,
             'qty': int(row.quantity),
-            '_auto': row.model3d_role == 'auto',
+            'mat': row.part.material_id,
         })
-
-    # بدون ابعاد محصول: بزرگ‌ترین صفحهٔ عمودیِ خودکار = پشت
-    if not (W and H and D):
-        vert = [p for p in parts if p['_auto'] and p['role'] == 'panel_v' and p['w'] > p['l']]
-        if vert:
-            big = max(vert, key=lambda p: p['l'] * p['w'])
-            big['role'] = 'back'
 
     # ابعاد کلی نامشخص ← از خود قطعات (پهن‌ترین/بلندترین/باریک‌ترین)
     if not (W and H and D):
         longs = [max(p['l'], p['w']) for p in parts] or [300.0]
-        # عمق از پنل/طبقه؛ میانه تا یک قطعهٔ پرت جواب را خراب نکند
-        depth_src = [min(p['l'], p['w']) for p in parts if p['role'] in ('panel_v', 'shelf')]
+        # عمق از پنل/طبقه/درب؛ میانه تا یک قطعهٔ پرت جواب را خراب نکند
+        depth_src = [min(p['l'], p['w']) for p in parts
+                     if p['role'] in ('panel_v', 'shelf', 'door', 'back')]
         shorts = depth_src or [min(p['l'], p['w']) for p in parts] or [200.0]
         srt = sorted(shorts)
         mid = len(srt) // 2
@@ -2773,9 +2970,19 @@ def build_model3d_payload(product):
         W = W or max(longs)
         H = H or max(longs)
         D = D or med
-    for p in parts:
-        p.pop('_auto', None)
     W, H, D = max(W, 50.0), max(H, 50.0), max(D, 50.0)
+
+    boxes = _m3d_place(parts, W, H, D)
+
+    # بافت متریال‌ها: شناسهٔ متریال → آدرس عکس آپلودی (None = بافت پیش‌فرض چوب)
+    tex = {}
+    for p in parts:
+        mid_ = p.get('mat')
+        if not mid_ or mid_ in tex:
+            continue
+        m = Material.objects.filter(pk=mid_).first()
+        if m is not None:
+            tex[mid_] = m.texture.url if m.texture else None
 
     return {
         'ok': True,
@@ -2787,6 +2994,8 @@ def build_model3d_payload(product):
         },
         'bounds': {'w': W, 'h': H, 'd': D},
         'parts': parts,
+        'boxes': boxes,
+        'tex': tex,
         'roles': dict(M3D_ROLE_CODES),
     }
 

@@ -683,6 +683,7 @@ PUBLIC_MEDIA_PREFIXES = (
     'categories/',       # ProductCategory.image
     'product_images/',   # Product.image
     'product_gallery/',  # ProductGalleryImage.image
+    'material_textures/',  # Material.texture — بافت نمای سه‌بعدی صفحهٔ فروشگاه
 )
 
 

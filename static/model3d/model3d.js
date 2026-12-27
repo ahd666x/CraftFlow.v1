@@ -13,13 +13,17 @@ const getCookie = (name) => {
   return row ? decodeURIComponent(row.split('=').slice(1).join('=')) : '';
 };
 
-const ROLE_FA = { shelf: 'طبقه', panel_v: 'پنل عمودی', back: 'پشت', post: 'پایه' };
+const ROLE_FA = {
+  shelf: 'طبقه', panel_v: 'کنار', back: 'پشت', post: 'پایه',
+  door: 'درب', top: 'سطح بالا', bottom: 'سطح پایین', stretcher: 'ریل پایین',
+};
 const KIND_FA = {
   side: 'کنار', stretcher: 'پاخور', backboard: 'تختهٔ پشتی', shelf: 'طبقه',
   box_top: 'سطح باکس', box_bottom: 'کف باکس', box_side: 'دیوارهٔ باکس', part: 'قطعه',
 };
 
-/* ── چینش قطعات حالت فرمول ساخت (mm) — مختصات: X پهنای جلو، Y ارتفاع، Z عمق ── */
+/* ── چینش قطعات حالت فرمول ساخت — نسخهٔ قدیمی حدسِ مرورگر؛ فقط برای payload
+   بدون boxes (سرور قدیمی) نگه داشته شده. مختصات: X پهنای جلو، Y ارتفاع، Z عمق ── */
 function assemble(data) {
   const B = data.bounds;
   const W = B.w, H = B.h, D = B.d;
@@ -100,6 +104,18 @@ function modelFromRecipe(data) {
   return { W: data.bounds.w, H: data.bounds.h, D: data.bounds.d, boxes };
 }
 
+/* ── حالت فرمول ساخت r50: مکان و اندازهٔ هر نمونه از سرور می‌آید؛ اسمبلِ
+   مرورگر دیگر حدس نمی‌زند (رفع وادارِ روی‌هم، دربِ پشت و طبقه‌های اشتباه) ── */
+function modelFromBoxes(data) {
+  const boxes = (data.boxes || []).map((b) => ({
+    x: b.pos[0], y: b.pos[1], z: b.pos[2],
+    dx: b.size[0], dy: b.size[1], dz: b.size[2],
+    rot: b.rot || [0, 0, 0], role: b.role, name: b.name, mat: b.mat,
+    x2d: b.x2d,
+  }));
+  return { W: data.bounds.w, H: data.bounds.h, D: data.bounds.d, boxes };
+}
+
 /* مختصات رسپی y-به-بالا است؛ SVG به پایین — برای ترسیم ۲بعدی وارونه می‌شود */
 function flipFor2D(model) {
   const boxes = model.boxes.map((b) => ({ ...b, y: model.H - b.y }));
@@ -128,16 +144,24 @@ function draw2D(root, data, model) {
 
   const FILL = {
     shelf: '#d9b98c', panel_v: '#c9a36e', back: '#e4d4b8', post: '#b98d55',
-    side: '#c9a36e', stretcher: '#b98d55', backboard: '#e4d4b8',
+    door: '#efe3cf', top: '#d9b98c', bottom: '#d9b98c', stretcher: '#b98d55',
+    side: '#c9a36e', stretcher2: '#b98d55', backboard: '#e4d4b8',
     box_top: '#d9b98c', box_bottom: '#d9b98c', box_side: '#c9a36e',
   };
-  for (const b of boxes) {
-    // نمای روبه‌رو؛ «پشت» حالت فرمول ساخت پنهان می‌شود
+  // دربِ بسته روی همهٔ قطعه‌ها رسم می‌شود (نیمه‌شفاف تا داخل پیدا باشد)
+  const ordered = [
+    ...boxes.filter((b) => b.role !== 'door'),
+    ...boxes.filter((b) => b.role === 'door'),
+  ];
+  for (const b of ordered) {
+    // نمای روبه‌رو؛ «پشت» پنهان می‌شود و دربِ باز بسته رسم می‌شود (روی همه)
     if (b.role === 'back') continue;
-    const x = b.x - b.dx / 2, y = b.y - b.dy / 2;
+    const x = (b.x2d != null ? b.x2d : b.x) - b.dx / 2, y = b.y - b.dy / 2;
     svg.appendChild(el('rect', {
       x, y, width: b.dx, height: b.dy,
-      fill: FILL[b.role] || '#d9b98c', stroke: '#a98a5e', 'stroke-width': 1.5, rx: 4,
+      fill: FILL[b.role] || '#d9b98c',
+      'fill-opacity': b.role === 'door' ? 0.55 : 1,
+      stroke: '#a98a5e', 'stroke-width': 1.5, rx: 4,
     }));
   }
 
@@ -248,7 +272,7 @@ async function start3D(root, data, model) {
   sun.shadow.mapSize.set(1024, 1024);
   scene.add(sun);
 
-  // بافت چوب؛ اگر لود نشد رنگ ساده
+  // بافت چوب؛ اگر لود نشد رنگ ساده. بافت آپلودی هر متریال (data.tex) جایگزین می‌شود
   const texLoader = new THREE.TextureLoader();
   const woodTex = texLoader.load('/static/model3d/wood.jpg', () => needsRender = true);
   woodTex.colorSpace = THREE.SRGBColorSpace;
@@ -256,17 +280,31 @@ async function start3D(root, data, model) {
   let needsRender = true;
 
   const mats = {};
-  const materialFor = (role) => {
-    if (!mats[role]) {
-      const t = woodTex.clone();
+  const texCache = {};
+  const texOf = (mat) => {
+    if (!mat || !data.tex) return null;
+    const url = data.tex[mat];
+    if (!url) return null;
+    if (!texCache[mat]) {
+      const t = texLoader.load(url, () => needsRender = true);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      texCache[mat] = t;
+    }
+    return texCache[mat];
+  };
+  const materialFor = (role, mat) => {
+    const key = role + '|' + (mat || '');
+    if (!mats[key]) {
+      const t = (texOf(mat) || woodTex).clone();
       t.needsUpdate = true;
       t.repeat.set(1.4, 1.4);
       t.offset.set(Math.random() * 0.6, Math.random() * 0.6);
-      mats[role] = new THREE.MeshStandardMaterial({
+      mats[key] = new THREE.MeshStandardMaterial({
         map: t, color: 0xffffff, roughness: 0.82, metalness: 0.0,
       });
     }
-    return mats[role];
+    return mats[key];
   };
 
   const group = new THREE.Group();      // مبنا گوشهٔ پایین در مختصات مرکزی
@@ -293,7 +331,7 @@ async function start3D(root, data, model) {
     }
     for (const b of m.boxes) {
       const geo = new THREE.BoxGeometry(u(b.dx), u(b.dy), u(b.dz));
-      const mesh = new THREE.Mesh(geo, materialFor(b.role));
+      const mesh = new THREE.Mesh(geo, materialFor(b.role, b.mat));
       mesh.position.set(u(b.x), u(b.y), u(b.z));
       if (b.rot && (b.rot[0] || b.rot[1] || b.rot[2])) mesh.rotation.set(...b.rot);
       mesh.castShadow = true;
@@ -640,8 +678,9 @@ async function init(root) {
     return;
   }
   if (data.mode === 'recipe') { initRecipe(root, data); return; }
-  const model = assemble(data);
-  draw2D(root, data, model);
+  /* حالت فرمول ساخت: مکان‌ها از سرور (boxes)؛ نبودش = سرور قدیمی، حدس مرورگر */
+  const model = (data.boxes && data.boxes.length) ? modelFromBoxes(data) : assemble(data);
+  draw2D(root, data, flipFor2D(model));
   drawLegend(root, data);
 
   const stage = root.querySelector('.m3d-stage');

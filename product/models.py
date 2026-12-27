@@ -1,4 +1,5 @@
 from django.core.exceptions import ValidationError
+from django.core.validators import FileExtensionValidator
 from django.db import models, transaction
 from django.contrib.auth.models import User
 from django.urls import reverse
@@ -89,6 +90,14 @@ class Material(models.Model):
         decimal_places=1,
         verbose_name="ضخامت (میلی‌متر)",
         help_text="مثال: 16.0"
+    )
+    # بافت نمای سه‌بعدی: عکس سطح ورق خود کاربر؛ فرمت استاندارد jpg/png/webp
+    texture = models.ImageField(
+        upload_to='material_textures/',
+        blank=True,
+        null=True,
+        validators=[FileExtensionValidator(['jpg', 'jpeg', 'png', 'webp'])],
+        verbose_name="بافت سه‌بعدی",
     )
     raw_material = models.ForeignKey(
         'inventory.RawMaterial',
@@ -491,12 +500,18 @@ class Order(models.Model):
 
 
 # نقش قطعه در نمای سه‌بعدی (الگوی عمومی؛ هر محصول خودش روشن/خاموش می‌کند)
+# door/top/bottom/stretcher از r50: حدس خودکار از نام قطعه هم به این نقش‌ها
+# می‌رسد و طراح می‌تواند صریح هم ست کند (درب، سطح بالا/پایین، ریل پایین).
 M3D_ROLE_CHOICES = [
     ('auto', 'خودکار'),
     ('shelf', 'طبقه'),
     ('panel_v', 'پنل عمودی'),
     ('back', 'پشت'),
     ('post', 'پایه'),
+    ('door', 'درب'),
+    ('top', 'سطح بالا'),
+    ('bottom', 'سطح پایین'),
+    ('stretcher', 'ریل پایین'),
     ('hide', 'بدون نمایش'),
 ]
 
