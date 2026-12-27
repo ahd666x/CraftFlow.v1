@@ -16,10 +16,12 @@ const getCookie = (name) => {
 const ROLE_FA = {
   shelf: 'طبقه', panel_v: 'کنار', back: 'پشت', post: 'پایه',
   door: 'درب', top: 'سطح بالا', bottom: 'سطح پایین', stretcher: 'ریل پایین',
+  drawer_front: 'درب کشو', drawer_box: 'کلاف کشو', drawer_bottom: 'کفهٔ کشو',
 };
 const KIND_FA = {
   side: 'کنار', stretcher: 'پاخور', backboard: 'تختهٔ پشتی', shelf: 'طبقه',
   box_top: 'سطح باکس', box_bottom: 'کف باکس', box_side: 'دیوارهٔ باکس', part: 'قطعه',
+  drawer_front: 'درب کشو', drawer_box: 'کلاف کشو', drawer_bottom: 'کفهٔ کشو',
 };
 
 /* ── چینش قطعات حالت فرمول ساخت — نسخهٔ قدیمی حدسِ مرورگر؛ فقط برای payload
@@ -147,6 +149,7 @@ function draw2D(root, data, model) {
     door: '#efe3cf', top: '#d9b98c', bottom: '#d9b98c', stretcher: '#b98d55',
     side: '#c9a36e', stretcher2: '#b98d55', backboard: '#e4d4b8',
     box_top: '#d9b98c', box_bottom: '#d9b98c', box_side: '#c9a36e',
+    drawer_front: '#efe3cf', drawer_box: '#c9a36e', drawer_bottom: '#e4d4b8',
   };
   // دربِ بسته روی همهٔ قطعه‌ها رسم می‌شود (نیمه‌شفاف تا داخل پیدا باشد)
   const ordered = [
@@ -154,8 +157,8 @@ function draw2D(root, data, model) {
     ...boxes.filter((b) => b.role === 'door'),
   ];
   for (const b of ordered) {
-    // نمای روبه‌رو؛ «پشت» پنهان می‌شود و دربِ باز بسته رسم می‌شود (روی همه)
-    if (b.role === 'back') continue;
+    // نمای روبه‌رو؛ «پشت» پنهان می‌شود و کلاف فلزی (تزئینی ۳بعدی) رسم نمی‌شود
+    if (b.role === 'back' || b.role === 'slide') continue;
     const x = (b.x2d != null ? b.x2d : b.x) - b.dx / 2, y = b.y - b.dy / 2;
     svg.appendChild(el('rect', {
       x, y, width: b.dx, height: b.dy,
@@ -177,7 +180,8 @@ function draw2D(root, data, model) {
 
   const txt = (x, y, s, anchor) => {
     const t = el('text', {
-      x, y, fill: '#4a3f2c', 'font-size': Math.max(W, H) * 0.055,
+      x, y, fill: '#2e2513', 'font-size': Math.max(W, H) * 0.058,
+      'font-weight': 700,
       'text-anchor': anchor || 'middle', 'font-family': 'Vazirmatn, sans-serif',
       stroke: 'none',
     });
@@ -307,6 +311,11 @@ async function start3D(root, data, model) {
     return mats[key];
   };
 
+  // کلاف فلزی کشو: ریل نقره‌ای براق (بدون بافت چوب)
+  const metalMat = new THREE.MeshStandardMaterial({
+    color: 0xb9c0c7, roughness: 0.32, metalness: 0.85,
+  });
+
   const group = new THREE.Group();      // مبنا گوشهٔ پایین در مختصات مرکزی
   const partsG = new THREE.Group();     // مش قطعه‌ها — با هر به‌روزرسانی عوض می‌شود
   const dimsG = new THREE.Group();      // خطوط اندازهٔ داخل صحنه
@@ -331,7 +340,7 @@ async function start3D(root, data, model) {
     }
     for (const b of m.boxes) {
       const geo = new THREE.BoxGeometry(u(b.dx), u(b.dy), u(b.dz));
-      const mesh = new THREE.Mesh(geo, materialFor(b.role, b.mat));
+      const mesh = new THREE.Mesh(geo, b.role === 'slide' ? metalMat : materialFor(b.role, b.mat));
       mesh.position.set(u(b.x), u(b.y), u(b.z));
       if (b.rot && (b.rot[0] || b.rot[1] || b.rot[2])) mesh.rotation.set(...b.rot);
       mesh.castShadow = true;
@@ -349,12 +358,12 @@ async function start3D(root, data, model) {
         o.material.dispose();
       }
     }
-    const dimMat = new THREE.LineBasicMaterial({ color: 0x6b5d45 });
+    const dimMat = new THREE.LineBasicMaterial({ color: 0x3a2f1d });
     const seg = (pts) => {
       const g = new THREE.BufferGeometry().setFromPoints(pts.map((p) => new THREE.Vector3(...p)));
       dimsG.add(new THREE.Line(g, dimMat));
     };
-    const off = u(Math.max(w, h, d)) * 0.09;
+    const off = u(Math.max(w, h, d)) * 0.11;
     seg([[0, -off, u(d)], [u(w), -off, u(d)]]);
     seg([[0, -off * 0.7, u(d)], [0, -off * 1.3, u(d)]]);
     seg([[u(w), -off * 0.7, u(d)], [u(w), -off * 1.3, u(d)]]);
@@ -362,29 +371,34 @@ async function start3D(root, data, model) {
     seg([[u(w) + off * 0.7, 0, u(d)], [u(w) + off * 1.3, 0, u(d)]]);
     seg([[u(w) + off * 0.7, u(h), u(d)], [u(w) + off * 1.3, u(h), u(d)]]);
 
+    /* برچسب‌های اندازه: بزرگ و پررنگ — تابلوی سفید با حاشیهٔ تیره و متن
+       درشت (بازخورد: برچسب قبلی کم‌رنگ و کوچک بود) */
     const label = (text, x, y, z, wWorld) => {
       const cv = document.createElement('canvas');
-      cv.width = 512; cv.height = 128;
+      cv.width = 768; cv.height = 192;
       const ctx = cv.getContext('2d');
-      ctx.fillStyle = 'rgba(255,255,255,0.94)';
+      ctx.fillStyle = 'rgba(255,253,248,0.98)';
+      ctx.strokeStyle = '#2e2513';
+      ctx.lineWidth = 10;
       ctx.beginPath();
-      ctx.roundRect(6, 24, 500, 80, 40);
+      ctx.roundRect(10, 26, 748, 140, 56);
       ctx.fill();
-      ctx.fillStyle = '#4a3f2c';
-      ctx.font = '600 52px Vazirmatn, sans-serif';
+      ctx.stroke();
+      ctx.fillStyle = '#1d1503';
+      ctx.font = '800 84px Vazirmatn, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, 256, 66);
+      ctx.fillText(text, 384, 100);
       const t = new THREE.CanvasTexture(cv);
       t.colorSpace = THREE.SRGBColorSpace;
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false }));
-      const s = wWorld * 0.22;
+      const s = wWorld * 0.34;
       sp.scale.set(s, s * 0.25, 1);
       sp.position.set(x, y, z);
       dimsG.add(sp);
     };
     label(`عرض ${toFa(cm(w))} cm`, u(w) / 2, -off * 2.1, u(d), u(w));
-    label(`ارتفاع ${toFa(cm(h))} cm`, u(w) + off * 2.6, u(h) / 2, u(d), u(w));
+    label(`ارتفاع ${toFa(cm(h))} cm`, u(w) + off * 3.0, u(h) / 2, u(d), u(w));
     label(`عمق ${toFa(cm(d))} cm`, 0, -off * 2.1, 0, u(w));
 
     const chip = root.querySelector('[data-m3d="dims"]');

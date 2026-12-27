@@ -502,6 +502,7 @@ class Order(models.Model):
 # نقش قطعه در نمای سه‌بعدی (الگوی عمومی؛ هر محصول خودش روشن/خاموش می‌کند)
 # door/top/bottom/stretcher از r50: حدس خودکار از نام قطعه هم به این نقش‌ها
 # می‌رسد و طراح می‌تواند صریح هم ست کند (درب، سطح بالا/پایین، ریل پایین).
+# نقش‌های کشو از r51: درب کشو، کلاف کشو و کفهٔ کشو — چینش جعبهٔ کشو از سرور.
 M3D_ROLE_CHOICES = [
     ('auto', 'خودکار'),
     ('shelf', 'طبقه'),
@@ -512,6 +513,9 @@ M3D_ROLE_CHOICES = [
     ('top', 'سطح بالا'),
     ('bottom', 'سطح پایین'),
     ('stretcher', 'ریل پایین'),
+    ('drawer_front', 'درب کشو'),
+    ('drawer_box', 'کلاف کشو'),
+    ('drawer_bottom', 'کفهٔ کشو'),
     ('hide', 'بدون نمایش'),
 ]
 
@@ -1029,7 +1033,7 @@ class ProductBOM(models.Model):
 
     # نقش قطعه در نمای سه‌بعدی
     model3d_role = models.CharField(
-        max_length=12,
+        max_length=14,
         choices=M3D_ROLE_CHOICES,
         default='auto',
         verbose_name="نقش سه‌بعدی",

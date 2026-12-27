@@ -2703,6 +2703,10 @@ def auto_create_material_issues(tasks, requested_by=None, purpose='production'):
 # واژه‌های کارگاهی نام قطعه → نقش سه‌بعدی؛ حدس نقش اول از نام، اگر چیزی
 # نگشت از نسبت ابعاد. نیم‌فاصله قبل از مقایسه به فاصلهٔ معمولی تبدیل می‌شود.
 _M3D_NAME_RULES = (
+    # کشوها اول: «درب کشو» و «کفه کشو» شامل «درب»/«کفه» هم هستند
+    (('درب کشو',), 'drawer_front'),
+    (('کفه کشو',), 'drawer_bottom'),
+    (('کلاف',), 'drawer_box'),
     (('درب',), 'door'),
     (('وادار', 'وال', 'کنار', 'پهلو', 'دیواره'), 'panel_v'),
     (('سقف', 'آب نما', 'اب نما'), 'top'),
@@ -2783,6 +2787,9 @@ def _m3d_place(parts, W, H, D):
     shelves = [p for p in parts if p['role'] == 'shelf']
     posts = [p for p in parts if p['role'] == 'post']
     panels = [p for p in parts if p['role'] == 'panel_v']
+    drawers = [p for p in parts if p['role'] == 'drawer_front']
+    dboxes = [p for p in parts if p['role'] == 'drawer_box']
+    dbottoms = [p for p in parts if p['role'] == 'drawer_bottom']
 
     # زون پایین: ارتفاع پاسنگ/پاخور؛ با درب هم‌خوان می‌شود (کسر لنگه از بام)
     plinth_h = 0.0
@@ -2824,6 +2831,111 @@ def _m3d_place(parts, W, H, D):
                  (min(W - 2 * p['t'], W), p['t'], D), mat=p['mat'])
             y_bot += p['t']
 
+    # ── کشوها: بین کفه و زون درب. هر کشو جعبهٔ خودش را دارد: دیواره‌های کنار
+    # (کلاف‌های هم‌بلندیِ جعبه)، دیوار پشت (درازترین کلافِ باقی‌مانده)،
+    # ریل‌های جلو، کفهٔ نازک داخل جعبه و دو کلاف فلزی نقره‌ای بیرون دیواره‌ها.
+    # کشوها پله‌ای بیرون کشیده می‌شوند تا کلاف و ریل دیده شود؛ لبه‌ها در
+    # نمای روبه‌رو بسته رسم می‌شوند (x2d).
+    drawers_y0 = y_bot
+    drawer_slots = []
+    for p in drawers:
+        fw, fh = _m3d_width_of(p['l'], p['w'], W, p['t'])
+        for _ in range(p['qty']):
+            drawer_slots.append({
+                'name': p['name'], 'w': min(fw, W), 'h': fh,
+                't': p['t'], 'mat': p['mat'],
+            })
+    drawers_h = 0.0
+    if drawer_slots:
+        n_d = len(drawer_slots)
+        drawers_h = sum(s['h'] + 2 for s in drawer_slots)
+
+        box_insts = []
+        for p in dboxes:
+            for _ in range(p['qty']):
+                box_insts.append({'name': p['name'], 'l': p['l'], 'w': p['w'],
+                                  't': p['t'], 'mat': p['mat']})
+        bottom_insts = []
+        for p in dbottoms:
+            for _ in range(p['qty']):
+                bottom_insts.append({'name': p['name'], 'l': p['l'], 'w': p['w'],
+                                     't': p['t'], 'mat': p['mat']})
+        box_h = max((min(b['l'], b['w']) for b in box_insts), default=120.0)
+
+        # جداسازی کلاف‌ها: کنار = بلندی نزدیک جعبه و طول کوتاه‌تر از عمق؛
+        # درازترینِ باقی‌مانده = دیوار پشت؛ بقیه = ریل جلو
+        sides, rest = [], []
+        for b in box_insts:
+            mx, mn = max(b['l'], b['w']), min(b['l'], b['w'])
+            if mn >= 0.6 * box_h and mx <= 0.95 * D:
+                sides.append(b)
+            else:
+                rest.append(b)
+        rest.sort(key=lambda b: max(b['l'], b['w']), reverse=True)
+        per_side = [[] for _ in range(n_d)]
+        per_back = [[] for _ in range(n_d)]
+        per_rail = [[] for _ in range(n_d)]
+        per_bottom = [[] for _ in range(n_d)]
+        for k, b in enumerate(sides):
+            per_side[k % n_d].append(b)
+        for k, b in enumerate(rest[:n_d]):
+            per_back[k % n_d].append(b)
+        for k, b in enumerate(rest[n_d:]):
+            per_rail[k % n_d].append(b)
+        for k, b in enumerate(bottom_insts):
+            per_bottom[k % n_d].append(b)
+
+        side_lens = sorted(max(b['l'], b['w']) for b in sides) or \
+            [max(D - 47.0, 60.0)]
+        box_depth = min(side_lens[len(side_lens) // 2], max(D - 18.0, 60.0))
+        t_wall = sides[0]['t'] if sides else 16.0
+        t_cab = panels[0]['t'] if panels else 16.0
+        off = t_cab + 12 + t_wall / 2      # دیوارهٔ جعبه؛ بین دیوار کمد و ریل فلزی
+        box_w_in = max(W - 2 * off - 2 * t_wall, 60.0)
+        z0 = max(D - box_depth - 15.0, 0.0)
+
+        run_y = drawers_y0
+        for i, slot in enumerate(drawer_slots):
+            pull = D * (0.12 + 0.12 * (n_d - 1 - i))
+            box_bottom = run_y + 8
+            push(slot['name'], 'drawer_front',
+                 (W / 2, run_y + slot['h'] / 2, z0 + box_depth + slot['t'] / 2 + pull),
+                 (slot['w'], slot['h'], slot['t']), mat=slot['mat'])
+            boxes[-1]['x2d'] = W / 2
+            # هر کلافِ کنار جای خودش: نمونهٔ اول چپ، دومی راست — نه تکراری
+            side_pair = per_side[i]
+            if side_pair:
+                push(side_pair[0]['name'], 'drawer_box',
+                     (off, box_bottom + box_h / 2, z0 + box_depth / 2 + pull),
+                     (side_pair[0]['t'], box_h, box_depth), mat=side_pair[0]['mat'])
+            if len(side_pair) > 1:
+                push(side_pair[1]['name'], 'drawer_box',
+                     (W - off, box_bottom + box_h / 2, z0 + box_depth / 2 + pull),
+                     (side_pair[1]['t'], box_h, box_depth), mat=side_pair[1]['mat'])
+            for b in per_back[i]:
+                mx = max(b['l'], b['w'])
+                push(b['name'], 'drawer_box',
+                     (W / 2, box_bottom + box_h / 2, z0 + b['t'] / 2 + 4 + pull),
+                     (min(mx, box_w_in), box_h, b['t']), mat=b['mat'])
+            rail_y = box_bottom
+            for b in per_rail[i]:
+                mx, mn = max(b['l'], b['w']), min(b['l'], b['w'])
+                push(b['name'], 'drawer_box',
+                     (W / 2, rail_y + mn / 2, z0 + box_depth - b['t'] / 2 + pull),
+                     (min(mx, box_w_in), mn, b['t']), mat=b['mat'])
+                rail_y += mn + 2
+            for b in per_bottom[i]:
+                bmx, bmn = max(b['l'], b['w']), min(b['l'], b['w'])
+                push(b['name'], 'drawer_bottom',
+                     (W / 2, box_bottom + b['t'] / 2 + 1, z0 + box_depth / 2 + pull),
+                     (min(bmx, box_w_in), b['t'], min(bmn, box_depth)), mat=b['mat'])
+            slide_dz = box_depth + pull + 20.0
+            for sx in (t_cab + 6, W - t_cab - 6):
+                push('کلاف فلزی کشو', 'slide',
+                     (sx, box_bottom + 34, z0 + box_depth / 2 + pull / 2 - 10),
+                     (12.0, 38.0, slide_dz), mat=None)
+            run_y += slot['h'] + 2
+
     # ریل پایین (پاسنگ/پاخور): عمودی در زون پایین؛ اول جلو، دوم عقب
     st_i = 0
     for p in stretchers:
@@ -2859,35 +2971,46 @@ def _m3d_place(parts, W, H, D):
                      (width, height, p['t']), mat=p['mat'])
         z_back += t_b
 
-    # درب: لنگهٔ تنها باز از لولای چپ (۷۰°) برای دید داخل؛ چند لنگه بسته
-    # و پخش عمودی مثل کشو. لبهٔ جلوی لنگه بیرونِ عمق جعبه می‌نشیند.
-    door_total = sum(d['qty'] for d in doors)
-    door_used = 0
+    # درب: زون درب بالای کشوهاست. لنگهٔ تنها باز از لولای چپ (۷۰°)؛ لنگه‌های
+    # باریک (نصف عرض) پهلو‌به‌پهلو و لنگهٔ اول باز — مثل کمد دونگِ واقعی؛
+    # لنگه‌های تمام‌عرض روی هم. همه در نمای روبه‌رو بسته رسم می‌شوند (x2d).
+    doors_y0 = y_bot + drawers_h
+    tops_total = sum(p['t'] * p['qty'] for p in tops)
+    zone_h = max(H - tops_total - doors_y0, 60.0)
+    leaves = []
     for p in doors:
-        h_dim = min(max(p['l'], p['w']), H - plinth_h)
-        w_dim = min(min(p['l'], p['w']), W)
+        lh, lw = max(p['l'], p['w']), min(p['l'], p['w'])
         for _ in range(p['qty']):
-            y_c = plinth_h + h_dim / 2
-            if door_total == 1:
+            leaves.append({'name': p['name'], 'h': lh, 'w': lw,
+                           't': p['t'], 'mat': p['mat']})
+    n_door = len(leaves)
+    side_by_side = n_door > 1 and max(le['w'] for le in leaves) <= 0.62 * W
+    for i, le in enumerate(leaves):
+        h_dim = min(le['h'], zone_h)
+        w_dim = min(le['w'], W)
+        y_c = doors_y0 + h_dim / 2
+        if n_door == 1 or side_by_side:
+            xc_closed = W / 2 if n_door == 1 else W / n_door * (i + 0.5)
+            if i == 0:
+                # لنگهٔ اول باز از لولای چپ تا داخل کمد پیدا باشد
                 ang = math.radians(70)
-                cx = (w_dim / 2) * math.cos(ang)
+                hinge_x = 0.0 if n_door == 1 else W / n_door * i
+                cx = hinge_x + (w_dim / 2) * math.cos(ang)
                 cz = D + (w_dim / 2) * math.sin(ang)
                 rot_y = -70.0
             else:
-                cx = W / 2
-                cz = D + p['t'] / 2
-                rot_y = 0.0
-                y_c = plinth_h + (door_used + 0.5) * (H - plinth_h) / door_total
-            push(p['name'], 'door', (cx, y_c, cz),
-                 (w_dim, h_dim, p['t']), rot=(0, rot_y, 0), mat=p['mat'])
-            if door_total == 1:
-                # نمای روبه‌رو درب را بسته نشان می‌دهد: مختصات بستهٔ لنگه
-                boxes[-1]['x2d'] = W / 2
-            door_used += 1
+                cx, cz, rot_y = xc_closed, D + le['t'] / 2, 0.0
+            push(le['name'], 'door', (cx, y_c, cz),
+                 (w_dim, h_dim, le['t']), rot=(0, rot_y, 0), mat=le['mat'])
+            boxes[-1]['x2d'] = xc_closed
+        else:
+            y_c = doors_y0 + (i + 0.5) * zone_h / n_door
+            push(le['name'], 'door', (W / 2, y_c, D + le['t'] / 2),
+                 (w_dim, h_dim, le['t']), rot=(0, 0.0, 0), mat=le['mat'])
 
-    # طبقه‌ها: بین سطح پایین و سطح بالا، پخش یکنواخت؛ عمق تا لبهٔ جلو،
+    # طبقه‌ها: فقط زون درب (بالای کشوها)، پخش یکنواخت؛ عمق تا لبهٔ جلو،
     # فقط به‌اندازهٔ پشتهٔ پشت عقب‌تر
-    y_low = plinth_h + sum(p['t'] * p['qty'] for p in bottoms)
+    y_low = doors_y0
     y_high = H - sum(p['t'] * p['qty'] for p in tops)
     n = sum(p['qty'] for p in shelves)
     if shelves and n * shelves[0]['t'] < y_high - y_low:
