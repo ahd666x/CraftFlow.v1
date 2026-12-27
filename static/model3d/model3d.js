@@ -198,28 +198,15 @@ function draw2D(root, data, model) {
 }
 
 function drawLegend(root, data) {
+  /* بازخورد کاربر: فهرست قطعات زیر نمای سه‌بعدی حذف شد — همیشه پنهان */
   const leg = root.querySelector('.m3d-legend');
-  const counts = {};
-  for (const p of data.parts || []) {
-    if (p.role === 'hide' || !ROLE_FA[p.role]) continue;
-    counts[p.role] = (counts[p.role] || 0) + p.qty;
-  }
-  const keys = Object.keys(counts);
-  if (!keys.length) { leg.hidden = true; return; }
-  leg.innerHTML = keys
-    .map((k) => `<span><i></i>${ROLE_FA[k]} ×${toFa(counts[k])}</span>`)
-    .join('');
-  leg.hidden = false;
+  if (leg) leg.hidden = true;
 }
 
 function drawLegendRecipe(root, data) {
+  /* بازخورد کاربر: فهرست قطعات زیر نمای سه‌بعدی حذف شد — همیشه پنهان */
   const leg = root.querySelector('.m3d-legend');
-  const items = data.legend || [];
-  if (!items.length) { leg.hidden = true; return; }
-  leg.innerHTML = items
-    .map((it) => `<span><i></i>${KIND_FA[it.kind] || it.label || it.kind} ×${toFa(it.count)}</span>`)
-    .join('');
-  leg.hidden = false;
+  if (leg) leg.hidden = true;
 }
 
 function updatePrice(root, data) {
@@ -371,29 +358,30 @@ async function start3D(root, data, model) {
     seg([[u(w) + off * 0.7, 0, u(d)], [u(w) + off * 1.3, 0, u(d)]]);
     seg([[u(w) + off * 0.7, u(h), u(d)], [u(w) + off * 1.3, u(h), u(d)]]);
 
-    /* برچسب‌های اندازه: بزرگ و پررنگ — تابلوی سفید با حاشیهٔ تیره و متن
-       درشت (بازخورد: برچسب قبلی کم‌رنگ و کوچک بود) */
+    /* برچسب‌های اندازه: همیشه‌خوانا در هر بزرگ‌نمایی — اندازهٔ ثابت صفحه
+       (sizeAttenuation=false) تا در کمد بلند هم کوچک و کم‌رنگ نشود */
     const label = (text, x, y, z, wWorld) => {
       const cv = document.createElement('canvas');
-      cv.width = 768; cv.height = 192;
+      cv.width = 1024; cv.height = 224;
       const ctx = cv.getContext('2d');
       ctx.fillStyle = 'rgba(255,253,248,0.98)';
       ctx.strokeStyle = '#2e2513';
-      ctx.lineWidth = 10;
+      ctx.lineWidth = 12;
       ctx.beginPath();
-      ctx.roundRect(10, 26, 748, 140, 56);
+      ctx.roundRect(12, 30, 1000, 164, 60);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#1d1503';
-      ctx.font = '800 84px Vazirmatn, sans-serif';
+      ctx.font = '800 96px Vazirmatn, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, 384, 100);
+      ctx.fillText(text, 512, 116);
       const t = new THREE.CanvasTexture(cv);
       t.colorSpace = THREE.SRGBColorSpace;
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false }));
-      const s = wWorld * 0.34;
-      sp.scale.set(s, s * 0.25, 1);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: t, depthTest: false, sizeAttenuation: false,
+      }));
+      sp.scale.set(0.26, 0.057, 1);   // ≈۱۰٪ ارتفاع صفحه در هر زوم
       sp.position.set(x, y, z);
       dimsG.add(sp);
     };

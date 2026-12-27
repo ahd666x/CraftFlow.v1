@@ -2762,6 +2762,14 @@ def _m3d_width_of(l, w, W, t):
     return w, l
 
 
+def _m3d_strip_height(p, plinth_h, H):
+    """بلندیِ نوار پشت‌بند (بُعدِ عمودی قطعهٔ کوتاه پشت)؛ برای پشتِ تمام‌قد None."""
+    l, w = max(p['l'], p['w']), min(p['l'], p['w'])
+    if l >= (H - plinth_h) * 0.9:
+        return None          # پشتِ تمام‌قد (پشت کار)
+    return w                 # نوار: بلندی = بُعدِ کوچک‌تر
+
+
 def _m3d_place(parts, W, H, D):
     """چینش نمونه‌های قطعه (boxes) — مختصات mm، مبنا گوشهٔ پایین-عقب؛
     x به راست (پهنای جلو)، y به بالا، z به جلو. هر box:
@@ -2947,25 +2955,38 @@ def _m3d_place(parts, W, H, D):
                  (w_dim, h_dim, p['t']), mat=p['mat'])
             st_i += 1
 
-    # پشت: نازک‌ترین عقب‌تر (پشت کار روی پشت‌بند می‌نشیند)؛ لایه‌بندی بر
-    # پایهٔ ضخامت — هم‌ضخامت‌ها هم‌لایه‌اند (نوارهای پشت‌بند بالا هم)،
-    # تمام‌قد وسط و نوارهای کوتاه از بالای زون پایین بالا هم
+    # پشت: لایه‌بندی از لبهٔ پشت به جلو بر پایهٔ ضخامت، ضخیم‌ترین جلوِ لبهٔ
+    # پشت (پشت‌بند ۱۶میلی چسبیده به لبهٔ پشت)، نازک‌ترین داخل شیار (پشت کار
+    # ۳میلی؛ شیارش ۱۶میلی‌متر از لبهٔ پشت است). نوارهای پشت‌بند: اولی روی
+    # کفه، آخری چسبیده به زیر سقف و بقیه پخش مساوی؛ پشت کار تمام‌قد وسط زون.
+    tops_total = sum(p['t'] * p['qty'] for p in tops)
     z_back = 0.0
     strip_i = 0
     by_t = {}
-    for p in sorted(backs, key=lambda x: x['t']):
+    for p in backs:
         by_t.setdefault(p['t'], []).append(p)
-    for t_b, group in sorted(by_t.items()):
+    strip_total = sum(
+        p['qty'] for group in by_t.values() for p in group
+        if _m3d_strip_height(p, plinth_h, H) is not None
+    )
+    for t_b, group in sorted(by_t.items(), reverse=True):
         for p in group:
             width, height = _m3d_width_of(p['l'], p['w'], W, p['t'])
             width, height = min(width, W), min(height, H)
-            full = height >= (H - plinth_h) * 0.9
+            strip_h = _m3d_strip_height(p, plinth_h, H)
+            full = strip_h is None
             for _ in range(p['qty']):
                 z_c = z_back + t_b / 2
                 if full:
                     y_c = plinth_h + (H - plinth_h) / 2
                 else:
-                    y_c = plinth_h + strip_i * (height + 2) + height / 2
+                    zone_lo = y_bot            # بالای کفه (بعد از همهٔ سطح‌های پایین)
+                    zone_hi = H - tops_total   # زیر سقف
+                    if strip_total <= 1:
+                        y_c = (zone_lo + zone_hi) / 2
+                    else:
+                        step = (zone_hi - zone_lo - strip_h) / (strip_total - 1)
+                        y_c = zone_lo + strip_h / 2 + strip_i * step
                     strip_i += 1
                 push(p['name'], 'back', (W / 2, y_c, z_c),
                      (width, height, p['t']), mat=p['mat'])

@@ -98,8 +98,8 @@ class Dayan32RoleTests(TestCase):
         bottom = next(b for b in self.payload['boxes'] if b['role'] == 'bottom')
         self.assertEqual(bottom['pos'][1], 68.0)          # روی پاسنگ ۶۰میلی
 
-    def test_backboard_strips_vertical_same_layer(self):
-        """پشت‌بندها تختهٔ عمودی پشت‌اند، نه طبقه؛ و هم‌لایه (هم z)."""
+    def test_backboard_strips_same_layer_spread(self):
+        """پشت‌بندها هم‌لایه (لبهٔ پشت) و پخش می‌شوند: اولی روی کفه، آخری زیر سقف."""
         strips = [b for b in self.payload['boxes']
                   if b['role'] == 'back' and b['name'] == 'پشت\u200cبند']
         self.assertEqual(len(strips), 3)
@@ -109,15 +109,19 @@ class Dayan32RoleTests(TestCase):
             self.assertEqual(b['size'][2], 16.0)
         self.assertEqual(len({b['pos'][2] for b in strips}), 1)   # هم‌لایه
         ys = [b['pos'][1] for b in strips]
-        self.assertEqual(ys, sorted(ys))                  # بالا هم
+        self.assertEqual(ys, sorted(ys))                  # از پایین به بالا
+        self.assertAlmostEqual(ys[0] - 125.0, 76.0, places=1)    # پایینِ اولی روی کفه
+        self.assertAlmostEqual(ys[-1] + 125.0, 1984.0, places=1)  # بالای آخری زیر سقف
 
-    def test_back_panel_behind_strips(self):
-        """پشت کار ۳میلی نازک‌تر است و جلوتر از همه به عقب می‌چسبد."""
+    def test_back_panel_in_groove_in_front_of_strips(self):
+        """پشت کار ۳میلی داخل شیار ۱۶میلی‌متری از لبهٔ پشت؛ جلوی پشت‌بندها."""
         full = next(b for b in self.payload['boxes'] if b['name'] == 'پشت کار')
         self.assertEqual(full['size'][2], 3.0)
         strips_z = next(b for b in self.payload['boxes']
                         if b['name'] == 'پشت\u200cبند')['pos'][2]
-        self.assertLess(full['pos'][2], strips_z)
+        self.assertGreater(full['pos'][2], strips_z)
+        # صفحهٔ پشت از ۱۶ تا ۱۹ میلی‌متر از لبهٔ پشت (شیار ۱۶میلی‌متری)
+        self.assertAlmostEqual(full['pos'][2] - full['size'][2] / 2, 16.0, places=1)
 
     def test_stretcher_plinth_at_bottom_front_and_back(self):
         rails = [b for b in self.payload['boxes'] if b['role'] == 'stretcher']
