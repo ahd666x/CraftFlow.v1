@@ -101,8 +101,10 @@ class DrillStoreTests(TestCase):
         self.assertEqual(len(conns), 42)
 
         edited = json.loads(json.dumps(conns))
+        cid = next(c['id'] for c in edited
+                   if c['desc'].startswith('کفه ↔ وادار چپ'))
         for c in edited:
-            if c['id'] == 'J-c1چ':
+            if c['id'] == cid:
                 c['part_b']['holes'][0]['y'] = 77
         r2 = self.client.post(url, json.dumps({'connections': edited}),
                               content_type='application/json')

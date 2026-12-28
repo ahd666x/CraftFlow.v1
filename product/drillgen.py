@@ -321,6 +321,10 @@ def build_connection_plan(g: Dayan32Geometry):
                 hname,
                 [HoleSpec(x=hy, y=yy, dia=p.pilot_dia, depth=p.pilot_depth,
                           face='6')])
+    # شناسهٔ اتصال‌ها فقط عددی (۱، ۲، …) — به درخواست کارگاه تا برچسب
+    # سوراخ‌ها در استودیو و روی فایل‌ها ساده و خوانا بماند.
+    for i, c in enumerate(plan, 1):
+        c.id = str(i)
     return plan
 
 
@@ -525,9 +529,12 @@ def apply_connection_overrides(panels, plan, override):
     if errors:
         return plan, errors
     # بازچینی سوراخ‌های اتصال روی قطعه‌ها؛ سوراخ‌های ثابت (شیار/پایه/علامت)
-    # دست‌نخورده می‌مانند.
+    # دست‌نخورده می‌مانند. سوراخ اتصال با تگِ شناسهٔ اتصال شناخته می‌شود —
+    # هم شناسه‌های طرح قدیم و هم شناسه‌های ویرایش تازه حذف و از نو چیده
+    # می‌شوند (شناسه‌ها عددی‌اند؛ به پیشوند واژه‌ای تکیه نمی‌کنیم).
+    conn_tags = {c.id for c in plan} | seen
     for panel in panels.values():
-        panel.holes = [h for h in panel.holes if not h.tag.startswith('J-')]
+        panel.holes = [h for h in panel.holes if h.tag not in conn_tags]
     for c in new_plan:
         for spec in c.a_holes:
             if c.a_name:

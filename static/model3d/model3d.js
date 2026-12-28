@@ -188,9 +188,9 @@ function draw2D(root, data, model) {
     t.textContent = s;
     g.appendChild(t);
   };
-  txt(W / 2, yW - 14, `عرض ${toFa(cm(W))} cm`);
-  txt(xH + 14, H / 2, `ارتفاع ${toFa(cm(H))} cm`, 'start');
-  txt(M * 0.2, -M * 0.35, `عمق ${toFa(cm(D))} cm`, 'start');
+  txt(W / 2, yW - 14, `${toFa(cm(W))} cm`);
+  txt(xH + 14, H / 2, `${toFa(cm(H))} cm`, 'start');
+  txt(M * 0.2, -M * 0.35, `${toFa(cm(D))} cm`, 'start');
   svg.appendChild(g);
 
   host.innerHTML = '';
@@ -359,35 +359,33 @@ async function start3D(root, data, model) {
     seg([[u(w) + off * 0.7, u(h), u(d)], [u(w) + off * 1.3, u(h), u(d)]]);
 
     /* برچسب‌های اندازه: همیشه‌خوانا در هر بزرگ‌نمایی — اندازهٔ ثابت صفحه
-       (sizeAttenuation=false) تا در کمد بلند هم کوچک و کم‌رنگ نشود */
+       (sizeAttenuation=false) تا در کمد بلند هم کوچک و کم‌رنگ نشود.
+       به درخواست کارگاه: فقط عدد و cm — بدون کلمهٔ فارسی و بدون
+       پس‌زمینهٔ سفید (هالهٔ روشن دور عدد برای خوانایی). */
     const label = (text, x, y, z, wWorld) => {
       const cv = document.createElement('canvas');
       cv.width = 1024; cv.height = 224;
       const ctx = cv.getContext('2d');
-      ctx.fillStyle = 'rgba(255,253,248,0.98)';
-      ctx.strokeStyle = '#2e2513';
-      ctx.lineWidth = 12;
-      ctx.beginPath();
-      ctx.roundRect(12, 30, 1000, 164, 60);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = '#1d1503';
       ctx.font = '800 96px Vazirmatn, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      ctx.lineWidth = 16;
+      ctx.strokeStyle = 'rgba(255,253,248,0.85)';
+      ctx.strokeText(text, 512, 116);        // هالهٔ روشن، نه پس‌زمینه
+      ctx.fillStyle = '#1d1503';
       ctx.fillText(text, 512, 116);
       const t = new THREE.CanvasTexture(cv);
       t.colorSpace = THREE.SRGBColorSpace;
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: t, depthTest: false, sizeAttenuation: false,
+        map: t, depthTest: false, sizeAttenuation: false, transparent: true,
       }));
       sp.scale.set(0.26, 0.057, 1);   // ≈۱۰٪ ارتفاع صفحه در هر زوم
       sp.position.set(x, y, z);
       dimsG.add(sp);
     };
-    label(`عرض ${toFa(cm(w))} cm`, u(w) / 2, -off * 2.1, u(d), u(w));
-    label(`ارتفاع ${toFa(cm(h))} cm`, u(w) + off * 3.0, u(h) / 2, u(d), u(w));
-    label(`عمق ${toFa(cm(d))} cm`, 0, -off * 2.1, 0, u(w));
+    label(`${toFa(cm(w))} cm`, u(w) / 2, -off * 2.1, u(d), u(w));
+    label(`${toFa(cm(h))} cm`, u(w) + off * 3.0, u(h) / 2, u(d), u(w));
+    label(`${toFa(cm(d))} cm`, 0, -off * 2.1, 0, u(w));
 
     const chip = root.querySelector('[data-m3d="dims"]');
     dimsG.visible = !chip || chip.getAttribute('aria-pressed') !== 'false';

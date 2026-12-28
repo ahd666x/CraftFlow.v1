@@ -232,6 +232,7 @@ path('orders/<int:order_id>/combined-print/', views.order_combined_print, name='
     path('product/<int:product_id>/drillgen/manifest/', views.product_drillgen_manifest, name='product_drillgen_manifest'),
     path('product/<int:product_id>/drillgen/file/<str:name>/', views.product_drillgen_file, name='product_drillgen_file'),
     path('product/<int:product_id>/drillgen/enable/', views.product_drillgen_enable, name='product_drillgen_enable'),
+    path('product/<int:product_id>/drill_archive/save/', views.product_drill_archive_save, name='product_drill_archive_save'),
 
 ]
 

@@ -80,11 +80,12 @@ class Dayan32DefaultsTests(SimpleTestCase):
         مراکز نوارها: ۲۰۱/۱۰۰۰/۱۸۵۹ (نوار میانی وسط ارتفاع — عین فایل واقعی)."""
         self.assertEqual(self.g.strip_centers(), [201.0, 1000.0, 1859.0])
         side = self.panels['وادار چپ']
+        strip_ids = self._ids('پشت\u200cبند', '↔ وادار چپ')
         for yc in self.g.strip_centers():
             for off in self.p.strip_screw_off:
                 x_abs = yc - self.g.strip_h / 2 + off
                 holes = [h for h in side.holes
-                         if h.tag.startswith('J-p') and abs(h.x - x_abs) < 0.01]
+                         if h.tag in strip_ids and abs(h.x - x_abs) < 0.01]
                 self.assertEqual(len(holes), 1)
                 self.assertAlmostEqual(holes[0].y, self.p.D - 8.0, places=1)
         # روی خود نوار هم همان دو ارتفاع سوراخ دسترسی ۱۵ هست
@@ -117,10 +118,16 @@ class Dayan32DefaultsTests(SimpleTestCase):
         self.assertEqual(sorted(self.g.top_rows()), [37.0, 300.0, 563.0])
         self.assertEqual(sorted(self.g.shelf_rows()), [37.0, 290.5, 544.0])
 
+    def _ids(self, *needles):
+        """شناسهٔ اتصال‌ها با توضیح — مستقل از شماره‌گذاری عددی r54."""
+        return {c.id for c in self.plan
+                if all(n in c.desc for n in needles)}
+
     def test_fixed_shelf_pilots_match_real(self):
         """پایه‌های طبقهٔ ثابت روی وادار: ارتفاع ۴۸۴، ردیف‌های طبقه."""
         side = self.panels['وادار چپ']
-        holes = sorted([h for h in side.holes if h.tag.startswith('J-f')],
+        ids = self._ids('طبقهٔ ثابت ↔ وادار چپ')
+        holes = sorted([h for h in side.holes if h.tag in ids],
                        key=lambda h: h.y)
         self.assertEqual(len(holes), 3)
         self.assertEqual([h.x for h in holes], [484.0, 484.0, 484.0])
@@ -135,11 +142,21 @@ class Dayan32DefaultsTests(SimpleTestCase):
         """پاسنگ: پیچ به وادار در ارتفاع ۳۰ (پایهٔ جلو ۹میلی از جلو، عقب ۸میلی
         از پشت) + پیچ عمودی به کفه (دسترسی ۳۵ + کانال لبهٔ بالا + پایهٔ کفه)."""
         side = self.panels['وادار چپ']
-        g1 = [h for h in side.holes if h.tag == 'J-g1چ']
+        g1 = [h for h in side.holes
+              if h.tag in self._ids('پاسنگ جلو ↔ وادار چپ')]
         self.assertEqual(len(g1), 1)
         self.assertEqual((g1[0].x, g1[0].y), (30.0, 9.0))
-        g2 = [h for h in side.holes if h.tag == 'J-g2چ']
+        g2 = [h for h in side.holes
+              if h.tag in self._ids('پاسنگ عقب ↔ وادار چپ')]
         self.assertEqual((g2[0].x, g2[0].y), (30.0, 592.0))
+        bottom = self.panels['کفه']
+        vp_ids = self._ids('پاسنگ جلو ↔ کفه') | self._ids('پاسنگ عقب ↔ کفه')
+        vp = sorted([h for h in bottom.holes if h.tag in vp_ids],
+                    key=lambda h: (h.x, h.y))
+        self.assertEqual([(h.x, h.y) for h in vp],
+                         [(9.0, 70.0), (9.0, 218.0),
+                          (592.0, 70.0), (592.0, 218.0)])
+        self.assertTrue(all(h.face == '5' for h in vp))
         # روی خود پاسنگ: جفت افقی (۳۰/۳۵و۲۵۳) + جفت عمودی (۳۵/۷۰و۲۱۸)
         pl = self.panels['پاسنگ جلو']
         self.assertEqual(len(pl.holes), 8)
@@ -148,24 +165,15 @@ class Dayan32DefaultsTests(SimpleTestCase):
         self.assertEqual([(h.x, h.y) for h in heads],
                          [(30.0, 35.0), (30.0, 253.0),
                           (35.0, 70.0), (35.0, 218.0)])
-        # پایهٔ پیچ عمودی روی کفه: جلو ۹میلی از جلو، عقب ۸میلی از پشت
-        bottom = self.panels['کفه']
-        vp = sorted([h for h in bottom.holes
-                     if h.tag in ('J-g1kچ', 'J-g1kر', 'J-g2kچ', 'J-g2kر')],
-                    key=lambda h: (h.x, h.y))
-        self.assertEqual([(h.x, h.y) for h in vp],
-                         [(9.0, 70.0), (9.0, 218.0),
-                          (592.0, 70.0), (592.0, 218.0)])
-        self.assertTrue(all(h.face == '5' for h in vp))
 
     def test_strip_to_horizontal_pilots(self):
         """پایهٔ پیچ لبهٔ پشت‌بند ۱ روی کفه و پشت‌بند ۳ روی سقف (Face=۶)."""
         bottom = [h for h in self.panels['کفه'].holes
-                  if h.tag.startswith('J-p1k')]
+                  if h.tag in self._ids('پشت\u200cبند ۱ ↔ کفه')]
         self.assertEqual(sorted((h.y, h.face) for h in bottom),
                          [(50.0, '6'), (238.0, '6')])
         top = [h for h in self.panels['سقف'].holes
-               if h.tag.startswith('J-p3k')]
+               if h.tag in self._ids('پشت\u200cبند ۳ ↔ سقف')]
         self.assertEqual(len(top), 2)
         self.assertTrue(all(h.x == self.p.D - 8.0 for h in top))
 
@@ -270,11 +278,16 @@ class Dayan32OverrideTests(SimpleTestCase):
                                  for h in c.b_holes]},
         } for c in self.plan]
 
+    def _cid(self, prefix):
+        return next(c['id'] for c in self.conns
+                    if c['desc'].startswith(prefix))
+
     def test_edit_moves_scx_hole(self):
         """جابه‌جایی پایهٔ یک اتصال در مانیفست، همان سوراخِ scx را جابه‌جا می‌کند."""
+        cid = self._cid('کفه ↔ وادار چپ')
         edited = [{**c} for c in self.conns]
         for c in edited:
-            if c['id'] == 'J-c1چ':
+            if c['id'] == cid:
                 c['part_b'] = {**c['part_b'],
                                'holes': [{**c['part_b']['holes'][0],
                                           'y': 77.0}]}
@@ -282,13 +295,15 @@ class Dayan32OverrideTests(SimpleTestCase):
                                                       edited)
         self.assertEqual(errors, [])
         side = self.panels['وادار چپ']
-        h = [x for x in side.holes if x.tag == 'J-c1چ'][0]
+        h = [x for x in side.holes if x.tag == cid][0]
         self.assertAlmostEqual(h.y, 77.0, places=1)
         self.assertEqual(len(new_plan), len(self.plan))
 
     def test_add_and_remove_connection(self):
         """اتصال تازه به قطعه‌های موجود اضافه و اتصال حذف‌شده پاک می‌شود."""
-        trimmed = [c for c in self.conns if c['id'] != 'J-g1چ']
+        gid = next(c['id'] for c in self.conns
+                   if c['desc'].startswith('پاسنگ جلو ↔ وادار چپ'))
+        trimmed = [c for c in self.conns if c['id'] != gid]
         added = trimmed + [{
             'id': 'J-x1', 'kind': 'confirmat', 'desc': 'تست',
             'part_a': {'name': 'کفه',
@@ -302,7 +317,7 @@ class Dayan32OverrideTests(SimpleTestCase):
                                                       added)
         self.assertEqual(errors, [])
         ids = [c.id for c in new_plan]
-        self.assertNotIn('J-g1چ', ids)
+        self.assertNotIn(gid, ids)
         self.assertIn('J-x1', ids)
         self.assertIn([h for h in self.panels['وادار چپ'].holes
                        if h.tag == 'J-x1'][0],
@@ -356,7 +371,7 @@ class Dayan32ResizeTests(SimpleTestCase):
         self.assertAlmostEqual(strips[1], p2.H / 2, places=1)
         # ردیف اتصال کفه روی وادار = همان ردیف سوراخ کفه (فیکس بودن دو سر)
         for c in plan2:
-            if c.id.startswith('J-c') and c.b_name == 'وادار چپ':
+            if c.a_name == 'کفه' and c.b_name == 'وادار چپ':
                 self.assertAlmostEqual(c.a_holes[0].x, c.b_holes[0].y,
                                        places=1,
                                        msg=f'{c.id} دو سرش یکی نیست')
