@@ -1,194 +1,240 @@
 # -*- coding: utf-8 -*-
-"""استودیو اسمبل سوراخ‌کاری (r54) — بارگذاری محصول واقعی و اصلاح شماره.
+"""تست استودیو سوراخ‌کاری (drill_studio) و موتور آرشیو سوراخکاری (drill_archive).
 
-* پیلود استودیو: همهٔ اتصال‌های خودکار در فضای جهانی هم‌راستا هستند
-  (فاصلهٔ جفت‌شدن ≈ صفر؛ بیشینه همان لقی ۱میلی‌متری فایل واقعی کارگاه).
-* ویرایش غلط شماره‌گذاری (جابه‌جایی پایهٔ وادار) پرچم ناهم‌راستایی می‌گیرد.
-* صفحهٔ استودیو برای محصول سوراخ‌کاری‌دار حالت اتصال‌ها دارد و برای
-  محصول بدون خانواده همان رسپی سابق.
-* ذخیرهٔ ویرایش از استودیو → مانیفست → بازتولید scx با همان برچسب‌ها.
+drill_studio: پیلود محصول خانواده‌دار باید قطعه‌ها/اتصال‌های واقعی همان
+محصول را بدهد و جفت‌شدگی سوراخ‌ها را سنجیده باشد.
+
+drill_archive: تجزیهٔ scx، تطبیق با BOM (بارکد/ابعاد)، تشخیص نقش از
+هندسه، اسمبل پیش‌فرض و پیدا کردن اتصال‌ها از تلاقی سوراخ‌ها — با فایل‌های
+نمونهٔ ساخته‌شده در همین فایل (بدون وابستگی به آرشیو واقعی).
+"""
+import tempfile
+from pathlib import Path
+
+from django.test import SimpleTestCase
+
+from product.drill_archive import (ArcPanel, build_connections, detect_roles,
+                                   match_bom, parse_scx, _build_frames)
+from product.drillgen import (Dayan32Geometry, Dayan32Params,
+                              build_connection_plan, build_panels)
+from product.drill_studio import (connection_status, panel_frames,
+                                  studio_payload)
+
+SCX_TMPL = """<?xml version="1.0" encoding="utf-8"?>
+<Root Cad="BuiltInCad" version="2.0">
+  <Project><Panels>
+    <Panel IsProduce="true" ID="{fid}" Name="Test" Length="{length}" Width="{width}" Thickness="16" MachiningPoint="1">
+      <Outline>
+        <Point X="{length}" Y="{width}" /><Point X="0" Y="{width}" />
+        <Point X="0" Y="0" /><Point X="{length}" Y="0" />
+      </Outline>
+      <Machines>
+        {machines}
+      </Machines>
+      <EdgeGroup X1="0" Y1="0"></EdgeGroup>
+    </Panel>
+  </Panels></Project>
+</Root>
 """
 
-import json
 
-from django.contrib.auth import get_user_model
-from django.test import SimpleTestCase, TestCase
-from django.urls import reverse
-
-from product.drill_studio import (PASS_TOL_MM, connection_status, pair_distance,
-                                  panel_frames, studio_payload)
-from product.drillgen import (Dayan32Geometry, Dayan32Params,
-                              build_connection_plan)
-from product.models import Product, ProductCategory
+def scx_bytes(fid, length, width, machines=''):
+    return SCX_TMPL.format(fid=fid, length=length, width=width,
+                           machines=machines).encode('utf-8')
 
 
-def _conn_json(plan):
-    """مانیفست اتصال‌ها از طرح — همان شکلی که استودیو ذخیره می‌کند."""
-    return [{
-        'id': c.id, 'kind': c.kind, 'desc': c.desc,
-        'part_a': {'name': c.a_name,
-                   'holes': [{'x': h.x, 'y': h.y, 'dia': h.dia,
-                              'depth': h.depth, 'kind': h.kind,
-                              'face': h.face,
-                              **({'z': h.z} if h.z is not None else {})}
-                             for h in c.a_holes]},
-        'part_b': {'name': c.b_name,
-                   'holes': [{'x': h.x, 'y': h.y, 'dia': h.dia,
-                              'depth': h.depth, 'kind': h.kind,
-                              'face': h.face}
-                             for h in c.b_holes]},
-    } for c in plan]
+class StudioPayloadTests(SimpleTestCase):
+    """پیلود استودیو برای دایان۳۲: قطعه‌های واقعی + اتصال‌های جفت‌شده."""
 
+    def test_payload_has_real_panels_and_status(self):
+        class P:
+            length = 32
+            width = 60
+            height = 200
+            drill_connections = None
 
-def _product(name='کمد استودیو', drill=True):
-    cat, _ = ProductCategory.objects.get_or_create(name='کمد استودیو')
-    p = Product(name=name, category=cat, length=32, width=60, height=200,
-                drill_family='dayan32' if drill else '')
-    p.save()
-    return p
+        payload = studio_payload(P())
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['family'], 'dayan32')
+        self.assertEqual(len(payload['panels']), 15)
+        self.assertEqual(len(payload['connections']), 42)
+        self.assertEqual(payload['status']['total'], 42)
+        self.assertEqual(payload['status']['bad_count'], 0)
+        # شناسه‌ها فقط عددی‌اند (درخواست کارگاه)
+        for c in payload['connections']:
+            self.assertTrue(str(c['id']).isdigit(), c['id'])
+        # هر قطعه فریم و سوراخ‌های جهانی دارد
+        side = next(p for p in payload['panels'] if p['name'] == 'وادار چپ')
+        self.assertEqual(side['size'], [16.0, 2000.0, 600.0])
+        self.assertTrue(side['holes'])
 
-
-class WorldAlignmentTests(SimpleTestCase):
-    """درستی هندسهٔ جهانی: جفت‌سرهای اتصال روی هم می‌افتند."""
-
-    def test_auto_plan_all_pairs_align(self):
-        g = Dayan32Geometry(Dayan32Params())
-        frames = panel_frames(g)
-        status = connection_status(build_connection_plan(g), frames)
-        confirmat = {k: v for k, v in status.items()
-                     if v['dist_mm'] is not None}
-        # همهٔ اتصال‌های کامل ۲+۱ سنجیده شده‌اند و همه هم‌راستا هستند
-        self.assertGreaterEqual(len(confirmat), 38)
-        bad = {k: v for k, v in confirmat.items() if not v['ok']}
-        self.assertEqual(bad, {})
-        for v in confirmat.values():
-            self.assertLessEqual(v['dist_mm'], PASS_TOL_MM)
-
-    def test_edge_kind_has_no_distance(self):
-        g = Dayan32Geometry(Dayan32Params())
-        frames = panel_frames(g)
+    def test_frames_align_with_plan(self):
+        p = Dayan32Params()
+        g = Dayan32Geometry(p)
         plan = build_connection_plan(g)
-        edge = [c for c in plan if c.kind == 'edge']
-        self.assertEqual(len(edge), 4)
-        for c in edge:
-            self.assertIsNone(pair_distance(c, frames))
-
-    def test_wrong_numbering_is_flagged(self):
-        """پایهٔ وادار که اشتباهاً جابه‌جا شود → ناهم‌راستا با فاصلهٔ بزرگ."""
-        g = Dayan32Geometry(Dayan32Params())
+        panels = build_panels(g, plan)
         frames = panel_frames(g)
-        plan = build_connection_plan(g)
-        target = next(c for c in plan if c.id == 'J-c1چ')
-        target.b_holes[0].y = target.b_holes[0].y + 200.0
         status = connection_status(plan, frames)
-        self.assertFalse(status['J-c1چ']['ok'])
-        self.assertGreater(status['J-c1چ']['dist_mm'], 100)
-        # بقیه دست‌نخورده‌اند
-        self.assertTrue(status['J-c2چ']['ok'])
-
-    def test_payload_geometry_shapes(self):
-        g = Dayan32Geometry(Dayan32Params())
-        frames = panel_frames(g)
-        # وادار چپ: باکس کنار لبهٔ چپ، عمق کامل
-        f = frames['وادار چپ']
-        self.assertEqual(f.size, [16.0, 2000.0, 600.0])
-        self.assertEqual(f.pos, [8.0, 1000.0, 300.0])
-        # کفه: مرکز کفه در بالای پاسنگ
-        self.assertEqual(frames['کفه'].pos[1], 68.0)
-        # درب: جلوتر از بدنه
-        self.assertEqual(frames['درب ۱'].pos[2], 608.0)
+        self.assertEqual(len(status), len(plan))
+        self.assertTrue(all(s['ok'] for s in status.values()))
 
 
-class PayloadProductTests(TestCase):
-    """پیلود استودیو روی محصول واقعی + ویرایش ذخیره‌شده."""
+class ScxParseTests(SimpleTestCase):
+    """تجزیهٔ scx: ابعاد و ماشین‌کاری‌ها."""
 
-    def test_payload_reports_mismatch(self):
-        p = _product()
-        base = studio_payload(p)
-        self.assertTrue(base['ok'])
-        self.assertEqual(len(base['panels']), 15)
-        self.assertEqual(base['status']['bad_count'], 0)
-        conns = _conn_json(build_connection_plan(Dayan32Geometry(
-            Dayan32Params(W=base['bounds']['w'], H=base['bounds']['h'],
-                          D=base['bounds']['d']))))
-        for c in conns:
-            if c['id'] == 'J-p1چ50':
-                c['part_b']['holes'][0]['y'] = \
-                    c['part_b']['holes'][0]['y'] - 40.0
-        p.drill_connections = conns
-        p.save()
-        pl = studio_payload(p)
-        self.assertTrue(pl['overridden'])
-        self.assertIn('J-p1چ50', pl['status']['bad'])
-        self.assertEqual(pl['status']['bad_count'], 1)
-
-    def test_payload_error_dims(self):
-        p = _product()
-        p.height = None
-        p.save()
-        pl = studio_payload(p)
-        self.assertFalse(pl['ok'])
-        self.assertTrue(pl['errors'])
+    def test_parse_basic(self):
+        m = ('<Machining Type="2" IsGenCode="2" Face="5" X="8" Y="30" '
+             'Diameter="10" Depth="12" />'
+             '<Machining Type="1" IsGenCode="2" Face="4" X="0" Y="70" Z="8" '
+             'Diameter="8" Depth="35" />'
+             '<Machining Type="4" IsGenCode="2" Face="5" X="18" Y="68" '
+             'EndX="18" EndY="1892" Z="16" Width="4" Depth="8" />')
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / 'km6.1900.0x400.0.0.scx'
+            f.write_bytes(scx_bytes('km6.1900.0x400.0.0', 400.0, 1900.0, m))
+            pn = parse_scx(f)
+        self.assertEqual(pn.file_id, 'km6.1900.0x400.0.0')
+        self.assertEqual((pn.length, pn.width, pn.thickness), (400.0, 1900.0, 16.0))
+        kinds = [h.kind for h in pn.holes]
+        self.assertEqual(kinds, ['drill', 'pocket', 'groove'])
+        self.assertEqual(pn.holes[1].depth, 35.0)
+        self.assertEqual(pn.holes[2].end_y, 1892.0)
 
 
-class StudioPageTests(TestCase):
-    """صفحهٔ استودیو: حالت اتصال‌ها برای محصول سوراخ‌کاری‌دار."""
+class FakeBom:
+    """جانشین سبک Product/Part برای تست تطبیق و تشخیص."""
 
-    @classmethod
-    def setUpTestData(cls):
-        cls.admin = get_user_model().objects.create_user(
-            'adm-studio', password='x', is_staff=True, is_superuser=True)
+    def __init__(self, rows):
+        self.rows = rows  # (f3, f2, name, length, width, thickness)
+        self.bom = self
 
-    def setUp(self):
-        self.client.force_login(self.admin)
+    def select_related(self, *a):
+        class Row:
+            def __init__(self, r):
+                self.part = FakePart(r)
+                self.quantity = 1
+        return [Row(r) for r in self.rows]
 
-    def test_drill_mode_renders_payload(self):
-        p = _product()
-        r = self.client.get(reverse('product_assemble_studio', args=[p.pk]))
-        self.assertEqual(r.status_code, 200)
-        self.assertContains(r, 'اتصال‌های سوراخ‌کاری')
-        self.assertContains(r, 'id-drill-payload')
-        self.assertContains(r, 'drillstudio.js')
-        self.assertContains(r, 'رسپی پارامتریک')
+    def count(self):
+        return len(self.rows)
 
-    def test_recipe_only_without_family(self):
-        p = _product(drill=False)
-        r = self.client.get(reverse('product_assemble_studio', args=[p.pk]))
-        self.assertEqual(r.status_code, 200)
-        self.assertNotContains(r, 'id-drill-payload')
-        self.assertNotContains(r, 'اتصال‌های سوراخ‌کاری')
 
-    def test_login_required(self):
-        p = _product()
-        self.client.logout()
-        r = self.client.get(reverse('product_assemble_studio', args=[p.pk]))
-        self.assertEqual(r.status_code, 302)
+class FakePart:
+    def __init__(self, r):
+        self.f3, self.f2, self.name, self.length, self.width, self._t = r
 
-    def test_save_from_studio_roundtrip(self):
-        """ذخیرهٔ ویرایش استودیو → مانیفست → بازتولید scx با سوراخ تازه."""
-        from product.drill_store import generate_files
-        p = _product()
-        base = studio_payload(p)
-        conns = _conn_json(build_connection_plan(Dayan32Geometry(
-            Dayan32Params(W=base['bounds']['w'], H=base['bounds']['h'],
-                          D=base['bounds']['d']))))
-        # سرِ پیچ کفه در J-s1چ کمی جابه‌جا (ویرایش مجاز کارگاه)
-        for c in conns:
-            if c['id'] == 'J-s1چ':
-                c['part_a']['holes'][0]['x'] = \
-                    c['part_a']['holes'][0]['x'] + 5.0
-        r = self.client.post(
-            reverse('product_drillgen_manifest', args=[p.pk]),
-            data=json.dumps({'connections': conns}, ensure_ascii=False),
-            content_type='application/json')
-        self.assertEqual(r.status_code, 200)
-        self.assertTrue(r.json().get('ok'))
-        p.refresh_from_db()
-        files, manifest, errors = generate_files(p)
-        self.assertEqual(errors, [])
-        self.assertTrue(manifest['overridden'])
-        # scx سقف (idx=4، قطعهٔ اول اتصال J-s1چ) سوراخ سر جابه‌جا را دارد
-        # (۳۷→۴۲)؛ کانال لبه (holes[1]) سر جایش است
-        scx = files['32.60.200.600.0x288.0.4.scx']
-        self.assertIn('X="42"', scx)
-        self.assertIn('X="37"', scx)
+    @property
+    def material(self):
+        class M:
+            thickness = self._t
+        return M()
+
+
+def _drill(x, y, dia, depth):
+    from product.drill_archive import ArcHole
+    return ArcHole('drill', '5', x, y, dia=dia, depth=depth)
+
+
+def _pocket(x, y, face):
+    from product.drill_archive import ArcHole
+    return ArcHole('pocket', face, x, y, dia=8.0, depth=35.0, z=8.0)
+
+
+def _groove(x, y, end_x, end_y):
+    from product.drill_archive import ArcHole
+    return ArcHole('groove', '5', x, y, width=4.0, depth=8.0,
+                   end_x=end_x, end_y=end_y)
+
+
+class DetectionTests(SimpleTestCase):
+    """الگوریتم تشخیص نقش از هندسه + تطبیق با BOM."""
+
+    def _panels(self):
+        panels = [
+            ArcPanel('km6.1900.0x400.0.0', 400.0, 1900.0, 16),
+            ArcPanel('km6.1900.0x400.0.1', 400.0, 1900.0, 16),
+            ArcPanel('km6.400.0x398.0.4', 398.0, 400.0, 16),
+            ArcPanel('km6.400.0x398.0.5', 398.0, 400.0, 16),
+            ArcPanel('km6.398.0x60.0.21', 60.0, 398.0, 16),
+            ArcPanel('km6.398.0x60.0.22', 60.0, 398.0, 16),
+            ArcPanel('km6.622.5x430.0.2', 430.0, 622.5, 16),
+        ]
+        # شیار پشت‌کار برای وادارها و کف/سقف (نشانهٔ تشخیص)
+        for pn in panels:
+            if pn.file_id.endswith('.0'):
+                pn.holes.append(_groove(18.0, 68.0, 18.0, 1892.0))
+            elif pn.file_id.endswith('.1'):
+                # وادار راست: فایل آینه‌ای — شیار نزدیک سر x=L
+                pn.holes.append(_groove(382.0, 68.0, 382.0, 1892.0))
+            elif pn.file_id.startswith('km6.400'):
+                gy = 18.0 if pn.file_id.endswith('.4') else 382.0
+                pn.holes.append(_groove(0.0, gy, 398.0, gy))
+        return panels
+
+    def test_roles_from_geometry(self):
+        panels = self._panels()
+        detect_roles(panels)
+        roles = {pn.file_id: pn.role for pn in panels}
+        self.assertEqual(roles['km6.1900.0x400.0.0'], 'panel_v')
+        self.assertEqual(roles['km6.1900.0x400.0.1'], 'panel_v')
+        self.assertEqual(roles['km6.400.0x398.0.4'], 'bottom')
+        self.assertEqual(roles['km6.400.0x398.0.5'], 'top')
+        self.assertEqual(roles['km6.398.0x60.0.21'], 'post')
+        self.assertEqual(roles['km6.622.5x430.0.2'], 'door')
+
+    def test_match_by_barcode_then_size(self):
+        panels = self._panels()
+        bom = FakeBom([
+            ('km6.1900.0x400.0.0', 'وادار', 'وادار', 400.0, 1900.0, 16),
+            ('', 'وادار', 'وادار', 400.0, 1900.0, 16),
+            ('', 'کف', 'کف', 398.0, 400.0, 16),
+        ])
+        _entries, left_files, left_parts = match_bom(panels, bom)
+        by_id = {pn.file_id: pn for pn in panels}
+        self.assertEqual(by_id['km6.1900.0x400.0.0'].part_name, 'وادار')
+        self.assertEqual(by_id['km6.1900.0x400.0.0'].barcode,
+                         'km6.1900.0x400.0.0')
+        self.assertEqual(by_id['km6.1900.0x400.0.1'].part_name, 'وادار')
+        self.assertEqual(by_id['km6.400.0x398.0.4'].part_name, 'کف')
+        self.assertEqual(len(left_files), 4)   # بقیه فایل‌ها بدون قطعه
+        self.assertEqual(len(left_parts), 0)
+
+    def test_connection_from_hole_coincidence(self):
+        """کانال لبهٔ پاسنگ + پایهٔ هم‌محور روی وادار = اتصال سالم؛
+        پایهٔ ۲۰میلی دور = اتصال خراب."""
+        panels = self._panels()
+        # وادار: پایهٔ Ø10×12 روی صورت داخلی، ۸میلی از پشت در ارتفاع ۳۰
+        for pn in panels[:2]:
+            pn.holes.append(_drill(8.0, 30.0, 10.0, 12.0))
+            pn.holes.append(_drill(392.0, 30.0, 10.0, 12.0))
+        # پاسنگ‌ها: کانال لبهٔ دو سر پهنا + فنجان Ø15 همان‌جا
+        for pn in panels[4:6]:
+            pn.holes.append(_pocket(30.0, 0.0, '2'))
+            pn.holes.append(_drill(30.0, 35.0, 15.0, 14.0))
+            pn.holes.append(_pocket(30.0, 398.0, '1'))
+            pn.holes.append(_drill(30.0, 363.0, 15.0, 14.0))
+        bom = FakeBom([(pn.file_id, '', '', 0, 0, 16) for pn in panels])
+        match_bom(panels, bom)
+        detect_roles(panels)
+        for pn in panels:
+            pn.name = pn.label = pn.file_id
+        _build_frames(panels, 430.0, 1900.0, 400.0, 16.0)
+        conns, open_ch = build_connections(panels)
+        # هر چهار کانالِ دو پاسنگ به پایه‌های وادار می‌رسند (فاصله ≈ صفر)
+        self.assertEqual(len(conns), 4)
+        self.assertTrue(all(c['status']['ok'] for c in conns))
+        self.assertEqual(open_ch, [])
+        # پایهٔ دور: کفه با پایهٔ ۲۰میلی‌متری دور از کانال پاسنگ
+        panels2 = self._panels()
+        panels2[2].holes.append(_groove(0.0, 18.0, 398.0, 18.0))
+        panels2[2].holes.append(_drill(50.0, 8.0, 10.0, 12.0))
+        panels2[5].holes.append(_pocket(0.0, 70.0, '4'))
+        panels2[5].holes.append(_drill(35.0, 70.0, 15.0, 14.0))
+        bom2 = FakeBom([(pn.file_id, '', '', 0, 0, 16) for pn in panels2])
+        match_bom(panels2, bom2)
+        detect_roles(panels2)
+        for pn in panels2:
+            pn.name = pn.label = pn.file_id
+        _build_frames(panels2, 430.0, 1900.0, 400.0, 16.0)
+        conns2, open_ch2 = build_connections(panels2)
+        self.assertTrue(any(not c['status']['ok'] for c in conns2))

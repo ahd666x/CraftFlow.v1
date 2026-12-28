@@ -7472,9 +7472,18 @@ def product_assemble_studio(request, product_id):
     # استودیو سوراخ‌کاری: محصولی که خانوادهٔ سوراخ‌کاری دارد با قطعه‌ها و
     # اتصال‌های واقعی خودش باز می‌شود (اصلاح شمارهٔ سوراخ‌ها، نه ساخت از صفر)
     drill_payload = None
+    archive_report = None
     if getattr(product, 'drill_family', ''):
         from .drill_studio import studio_payload
         drill_payload = studio_payload(product)
+    else:
+        # آرشیو سوراخکاری: خواندن scxهای واقعی کارگاه از آرشیو، تطبیق با
+        # BOM برش، تشخیص خودکار نقش قطعه‌ها و اسمبل با الگوریتم پیش‌فرض —
+        # طراح فقط مشکل‌های اسمبل را در همین صفحه اصلاح می‌کند
+        from .drill_archive import archive_payload
+        drill_payload = archive_payload(product)
+        if drill_payload and drill_payload.get('ok'):
+            archive_report = drill_payload.get('report')
     context = {
         'product': product,
         'initial_recipe': initial,
@@ -7482,8 +7491,37 @@ def product_assemble_studio(request, product_id):
         'starter_template': STARTER_RECIPE,
         'studio_kinds': STUDIO_KINDS,
         'drill_payload': drill_payload,
+        'archive_report': archive_report,
     }
     return render(request, 'product_studio_assemble.html', context)
+
+
+@login_required
+@admin_required
+@require_POST
+def product_drill_archive_save(request, product_id):
+    """ذخیرهٔ اصلاح‌های اسمبل محصول آرشیوی (بدون خانوادهٔ مولد).
+
+    بدنهٔ POST: {"connections": [...]} — شماره/جابه‌جایی/حذف اتصال‌ها؛
+    آرایهٔ خالی = بازگشت به اسمبل خودکار. در Product.drill_connections
+    ذخیره می‌شود و در پیلود بعدی اعمال می‌شود."""
+    product = get_object_or_404(Product, pk=product_id)
+    try:
+        body = json.loads(request.body.decode('utf-8') or '{}')
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({'ok': False, 'errors': ['بدنهٔ JSON معتبر نیست']},
+                            status=400)
+    connections = body.get('connections') if isinstance(body, dict) else None
+    if connections == []:
+        product.drill_connections = None
+        product.save(update_fields=['drill_connections'])
+        return JsonResponse({'ok': True, 'reset': True})
+    if not isinstance(connections, list):
+        return JsonResponse({'ok': False, 'errors': ['connections باید آرایه باشد']},
+                            status=400)
+    product.drill_connections = connections
+    product.save(update_fields=['drill_connections'])
+    return JsonResponse({'ok': True, 'saved': len(connections)})
 
 
 @login_required

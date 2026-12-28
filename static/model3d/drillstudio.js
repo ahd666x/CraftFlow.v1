@@ -1,569 +1,466 @@
-// drillstudio.js — استودیو اسمبل سوراخ‌کاری: بارگذاری محصول واقعی و اصلاح
-// شمارهٔ سوراخ‌ها. صحنهٔ مستقل (رندر فروشگاه بی‌تأثیر)؛ پیلود از سرور با
-// فریم جهانی هر قطعه می‌آید: مکان/اندازهٔ باکس + سوراخ‌ها با نقطهٔ ورود و
-// جهت محور در فضای جهانی. کلیک روی برچسب/سوراخ = انتخاب اتصال؛ ویرایش در
-// فرم کناری؛ ذخیره = POST مانیفست به product_drillgen_manifest و بازخوانی.
-//
-// ویرایش مختصات scx (x/y) سوراخ‌ها را هم پشتیبانی می‌کند؛ نقطهٔ جهانی با
-// همان فرمول سرور (entry) بازمحاسبه می‌شود تا برچسب‌ها و نشانگرها همان
-// لحظه جابه‌جا شوند.
-
+/* استودیو سوراخ‌کاری — نمای سه‌بعدی محصول واقعی + اصلاح اتصال‌ها.
+ *
+ * پیلود از #id-drill-payload می‌آید (drill_studio.studio_payload برای
+ * خانوادهٔ مولد، drill_archive.archive_payload برای آرشیو سوراخکاری) —
+ * هر دو یک اسکیما: panels (باکس + فریم + سوراخ‌های جهانی) و connections
+ * (شناسهٔ عددی، دو سر، وضعیت جفت‌شدن).
+ *
+ * درخواست‌های کارگاه (r54b):
+ *  - شناسهٔ سوراخ/اتصال فقط عددی نمایش داده می‌شود.
+ *  - برچسب شناسه‌ها پیش‌فرض خاموش است (دکمهٔ «برچسب شناسه‌ها»).
+ *  - برچسب اندازه فقط عدد و cm — بدون کلمهٔ فارسی و بدون پس‌زمینهٔ سفید.
+ */
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-const el = (id) => document.getElementById(id);
-const payloadEl = el('id-drill-payload');
-const canvasHost = el('drill-canvas');
-if (!payloadEl || !canvasHost) throw new Error('drill payload missing');
+const cm = (mm) => Math.round(mm / 10);
+const toFa = (s) => String(s).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]);
 
-const payload = JSON.parse(payloadEl.textContent);
-if (!payload.ok) throw new Error(payload.errors && payload.errors.join('، '));
+const payload = JSON.parse(
+  document.getElementById('id-drill-payload').textContent);
+const host = document.getElementById('drill-canvas');
+const listEl = document.getElementById('drill-list');
+const editorEl = document.getElementById('drill-editor');
+const alertEl = document.getElementById('drill-alert');
+const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value ||
+  (document.cookie.split('; ').find((r) => r.startsWith('csrftoken=')) || '')
+    .split('=')[1];
+const SAVE_URL = window.__DRILL_FAMILY__ === 'archive'
+  ? window.__DRILL_SAVE_URL__ : window.__DRILL_MANIFEST_URL__;
 
-// ── وضعیت ────────────────────────────────────────────────────────────
-// conns = کپی ویرایش‌پذیر اتصال‌ها (شکل مانیفست + فیلدهای نمایشی)
-const conns = payload.connections.map((c) => JSON.parse(JSON.stringify(c)));
-const panelsByName = {};
-payload.panels.forEach((p) => { panelsByName[p.name] = p; });
-const csrf = (document.cookie.split('; ').find((r) => r.startsWith('csrftoken=')) || '').split('=')[1];
-const postUrl = `/product/${window.__DRILL_PID__}/drillgen/manifest/`;
+/* ── وضعیت ─────────────────────────────────────────────────────────── */
+let connections = JSON.parse(JSON.stringify(payload.connections || []));
+let selected = null;          // شناسهٔ اتصال انتخاب‌شده
+let labelsOn = false;         // برچسب شناسه‌ها: پیش‌فرض خاموش
+const panelByName = {};
+(payload.panels || []).forEach((p) => { panelByName[p.name] = p; });
 
-let selectedId = null;
-let dirty = false;
+const ROLE_COLORS = {
+  panel_v: 0xd9c9a3, bottom: 0xc9b28c, top: 0xc9b28c, shelf: 0xe3d4b0,
+  post: 0xb8a47e, door: 0xa8b5c2, drawer_front: 0xa8b5c2,
+  drawer_box: 0xcdb891, back: 0x9aa08f, part: 0xd0c8b8, slide: 0x8a94a6,
+};
+const HOLE_COLORS = {
+  pocket: 0x2b6cb0,     // کانال لبه
+  drill: 0x444444,      // پایه
+  groove: 0x7c6f5a,
+};
+const A_COLOR = 0xd64545;
+const B_COLOR = 0x2b6cb0;
 
-const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
-  (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
-function colorFor(id) {
-  let h = 0;
-  for (const ch of id) h = (h * 31 + ch.charCodeAt(0)) % 360;
-  return new THREE.Color().setHSL(h / 360, 0.62, 0.5);
-}
-const isConn = (tag) => String(tag || '').startsWith('J-');
-
-// ── صحنه ─────────────────────────────────────────────────────────────
+/* ── صحنه ──────────────────────────────────────────────────────────── */
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xf3efe8);
-const camera = new THREE.PerspectiveCamera(38, 1, 10, 30000);
+scene.background = new THREE.Color(0xf4f1ea);
+const camera = new THREE.PerspectiveCamera(45, 1, 1, 20000);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-canvasHost.appendChild(renderer.domElement);
-
-const controls = new OrbitControls(camera, renderer.domElement);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+host.appendChild(renderer.domElement);
+const controls = new (await import('three/addons/controls/OrbitControls.js'))
+  .OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
-controls.dampingFactor = 0.08;
 
-scene.add(new THREE.AmbientLight(0xffffff, 0.85));
-const sun = new THREE.DirectionalLight(0xffffff, 0.75);
-sun.position.set(900, 2600, 2400);
+const u = (v) => v / 10;                       // میلی‌متر → واحد صحنه
+const bounds = payload.bounds || { w: 800, h: 1800, d: 500 };
+const C = new THREE.Vector3(u(bounds.w) / 2, u(bounds.h) / 2, u(bounds.d) / 2);
+
+const worldG = new THREE.Group(); scene.add(worldG);   // قطعه‌ها
+const holeG = new THREE.Group(); scene.add(holeG);     // سوراخ‌ها
+const labelG = new THREE.Group(); scene.add(labelG);   // برچسب‌های شناسه
+const selG = new THREE.Group(); scene.add(selG);       // هایلایت انتخاب
+const dimG = new THREE.Group(); scene.add(dimG);       // برچسب اندازهٔ قطعه
+
+/* نورپردازی — بدون آن استاندارد-متریال سیاه می‌افتد */
+scene.add(new THREE.AmbientLight(0xffffff, 0.75));
+const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+sun.position.set(1.6, 2.2, 1.9).multiplyScalar(Math.max(u(bounds.w), u(bounds.h)));
 scene.add(sun);
-const sun2 = new THREE.DirectionalLight(0xffffff, 0.3);
-sun2.position.set(-1400, 900, -1800);
+const sun2 = new THREE.DirectionalLight(0xfff2dd, 0.45);
+sun2.position.set(-1.2, 0.8, -1.5).multiplyScalar(Math.max(u(bounds.w), u(bounds.h)));
 scene.add(sun2);
 
-// زمین مرجع
-const B = payload.bounds;
-const grid = new THREE.GridHelper(Math.max(B.w, B.h, B.d) * 2.2, 22, 0xcfc8ba, 0xe3ddd0);
-grid.position.y = -2;
-scene.add(grid);
-
-const PALETTE = {
-  'وادار': 0xc9a876, 'کفه': 0xb8956a, 'سقف': 0xb8956a,
-  'طبقه': 0xd6b98c, 'پشت': 0x9c8a6e, 'پاسنگ': 0xa99172, 'درب': 0xcbb189,
+const matFor = (role) => {
+  const c = ROLE_COLORS[role] || ROLE_COLORS.part;
+  return new THREE.MeshStandardMaterial({
+    color: c, roughness: 0.9, metalness: 0.05,
+    transparent: true, opacity: 0.92,
+  });
 };
-function panelColor(name) {
-  for (const key in PALETTE) if (name.includes(key)) return PALETTE[key];
-  return 0xcbb189;
+const edgeMat = new THREE.LineBasicMaterial({ color: 0x5d5240 });
+
+/* ── برچسب: فقط عدد و cm، بدون پس‌زمینه ────────────────────────────── */
+function makeLabel(text, color = '#1d1503', size = 84) {
+  const cv = document.createElement('canvas');
+  cv.width = 1024; cv.height = 200;
+  const ctx = cv.getContext('2d');
+  ctx.font = `800 ${size}px Vazirmatn, sans-serif`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 14; ctx.strokeStyle = 'rgba(255,253,248,0.9)';
+  ctx.strokeText(text, 512, 100);          // هالهٔ روشن به‌جای پس‌زمینه
+  ctx.fillStyle = color;
+  ctx.fillText(text, 512, 100);
+  const t = new THREE.CanvasTexture(cv);
+  t.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: t, depthTest: false, sizeAttenuation: false, transparent: true,
+  }));
+  sp.scale.set(0.22, 0.043, 1);
+  return sp;
 }
 
-const boxMeshes = [];
-const holeMeshes = [];     // {mesh, tag}
-const labelSprites = [];   // {sprite, cid}
-const connGroup = new THREE.Group();
-const holeGroup = new THREE.Group();
-const labelGroup = new THREE.Group();
-scene.add(connGroup, holeGroup, labelGroup);
+/* ── ساخت قطعه‌ها و سوراخ‌ها ───────────────────────────────────────── */
+const holeMeshes = [];   // {mesh, panel, hole}
+const panelMeshes = [];
+let holeConn = {};       // «name|x|y|face» → شناسهٔ اتصال
 
-function buildBoxes() {
-  connGroup.clear(); holeGroup.clear(); labelGroup.clear();
-  boxMeshes.length = 0; holeMeshes.length = 0; labelSprites.length = 0;
-  payload.panels.forEach((p) => {
-    const geo = new THREE.BoxGeometry(p.size[0], p.size[1], p.size[2]);
-    // درب شفاف تا اتصال‌های داخل کابینت هنگام ویرایش دیده بمانند
-    const transparent = p.name.includes('درب');
-    const mat = new THREE.MeshLambertMaterial({
-      color: panelColor(p.name),
-      transparent, opacity: transparent ? 0.22 : 1,
-      depthWrite: !transparent,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(p.pos[0], p.pos[1], p.pos[2]);
-    mesh.userData.panel = p.name;
-    connGroup.add(mesh);
-    boxMeshes.push(mesh);
-    const edges = new THREE.LineSegments(
-      new THREE.EdgesGeometry(geo),
-      new THREE.LineBasicMaterial({
-        color: transparent ? 0x9a8f7d : 0x6e6255,
-        transparent, opacity: transparent ? 0.5 : 1 }));
-    mesh.add(edges);
-  });
-  rebuildHoles();
+function boxEdges(mesh) {
+  const eg = new THREE.EdgesGeometry(mesh.geometry);
+  const lines = new THREE.LineSegments(eg, edgeMat);
+  lines.position.copy(mesh.position);
+  return lines;
 }
 
-// نقطهٔ ورود جهانی — همان فرمول سرور
-function worldEntry(panel, u, v, face, zOff) {
-  const sum = (hat, len) => [0, 1, 2].map((i) => hat[i] * len);
-  const add = (a, b) => a.map((x, i) => x + b[i]);
-  const L = Math.abs(panel.u_hat[0]) * panel.size[0] + Math.abs(panel.u_hat[1]) * panel.size[1] + Math.abs(panel.u_hat[2]) * panel.size[2];
-  const Wd = Math.abs(panel.v_hat[0]) * panel.size[0] + Math.abs(panel.v_hat[1]) * panel.size[1] + Math.abs(panel.v_hat[2]) * panel.size[2];
-  const t = Math.abs(panel.n6[0]) * panel.size[0] + Math.abs(panel.n6[1]) * panel.size[1] + Math.abs(panel.n6[2]) * panel.size[2];
-  let p = [panel.pos[0], panel.pos[1], panel.pos[2]];
-  p = add(p, sum(panel.u_hat, u - L / 2));
-  p = add(p, sum(panel.v_hat, v - Wd / 2));
-  const off = zOff != null ? zOff - t / 2 : 0;
-  const f = String(face);
-  if (f === '6') p = add(p, sum(panel.n6, t / 2));
-  else if (f === '5') p = add(p, sum(panel.n6, -t / 2));
-  else if (f === '3') p = add(add(p, sum(panel.u_hat, L / 2)), sum(panel.n6, off));
-  else if (f === '4') p = add(add(p, sum(panel.u_hat, -L / 2)), sum(panel.n6, off));
-  else if (f === '1') p = add(add(p, sum(panel.v_hat, Wd / 2)), sum(panel.n6, off));
-  else if (f === '2') p = add(add(p, sum(panel.v_hat, -Wd / 2)), sum(panel.n6, off));
-  return p;
-}
-function worldDir(panel, face) {
-  const n = [0, 1, 0];
-  const f = String(face);
-  const neg = (a) => a.map((x) => -x);
-  if (f === '6') return neg(panel.n6);
-  if (f === '5') return panel.n6.slice();
-  if (f === '3') return neg(panel.u_hat);
-  if (f === '4') return panel.u_hat.slice();
-  if (f === '1') return neg(panel.v_hat);
-  if (f === '2') return panel.v_hat.slice();
-  return n;
-}
-
-function makeMarker(hole, panelName) {
-  if (hole.kind === 'groove') return null;
-  const dia = hole.dia || 6;
-  const depth = hole.depth || 8;
-  const dir = hole.dir || worldDir(panelsByName[panelName], hole.face);
-  const world = hole.world || worldEntry(panelsByName[panelName], hole.x, hole.y, hole.face, hole.z);
-  const geo = new THREE.CylinderGeometry(Math.max(dia / 2, 1.2), Math.max(dia / 2, 1.2), depth, 14);
-  const mat = new THREE.MeshLambertMaterial({ color: 0x555555 });
-  const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.set(
-    world[0] + dir[0] * depth / 2,
-    world[1] + dir[1] * depth / 2,
-    world[2] + dir[2] * depth / 2);
-  const q = new THREE.Quaternion().setFromUnitVectors(
-    new THREE.Vector3(0, 1, 0), new THREE.Vector3(dir[0], dir[1], dir[2]).normalize());
-  mesh.quaternion.copy(q);
-  mesh.userData = { tag: hole.tag || '', panel: panelName };
-  return mesh;
-}
-
-function makeLabel(text, pos, color, cid) {
-  const cnv = document.createElement('canvas');
-  const ctx = cnv.getContext('2d');
-  const font = '700 44px Vazirmatn, Tahoma, sans-serif';
-  ctx.font = font;
-  const w = Math.ceil(ctx.measureText(text).width) + 36;
-  cnv.width = w; cnv.height = 72;
-  const ctx2 = cnv.getContext('2d');
-  ctx2.font = font;
-  ctx2.fillStyle = color;
-  ctx2.beginPath();
-  ctx2.roundRect(0, 0, w, 72, 14);
-  ctx2.fill();
-  ctx2.fillStyle = '#fff';
-  ctx2.textBaseline = 'middle';
-  ctx2.textAlign = 'center';
-  ctx2.fillText(text, w / 2, 38);
-  const tex = new THREE.CanvasTexture(cnv);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
-  sprite.userData = { cid, w };
-  sprite.scale.set(w * 1.05, 72 * 1.05, 1);
-  sprite.position.set(pos[0], pos[1], pos[2]);
-  return sprite;
-}
-
-function connPoint(c) {
-  // نقطهٔ برچسب: ورود پایهٔ قطعهٔ دوم (یا کانال قطعهٔ اول) + بیرون‌زدگی
-  const pb = panelsByName[c.part_b && c.part_b.name];
-  const hb = c.part_b && c.part_b.holes && c.part_b.holes[0];
-  if (pb && hb) {
-    const dir = worldDir(pb, hb.face);
-    return [hb.world[0] + dir[0] * 26, hb.world[1] + dir[1] * 26, hb.world[2] + dir[2] * 26];
-  }
-  const pa = panelsByName[c.part_a && c.part_a.name];
-  const ha = c.part_a && c.part_a.holes && c.part_a.holes.find((h) => h.kind === 'pocket') || (c.part_a && c.part_a.holes && c.part_a.holes[0]);
-  if (pa && ha) {
-    const dir = worldDir(pa, ha.face);
-    return [ha.world[0] + dir[0] * 26, ha.world[1] + dir[1] * 26, ha.world[2] + dir[2] * 26];
-  }
-  return [B.w / 2, B.h / 2, B.d];
-}
-
-function rebuildHoles() {
-  holeGroup.clear(); labelGroup.clear();
-  holeMeshes.length = 0; labelSprites.length = 0;
-  // سوراخ‌های ثابت قطعه‌ها (شیار/پایه/علامت)؛ سوراخ‌های اتصال از conns
-  // می‌آیند تا همیشه آخرین ویرایش را نشان بدهند
-  payload.panels.forEach((p) => {
-    p.holes.forEach((h) => {
-      if (isConn(h.tag)) return;
-      const m = makeMarker(h, p.name);
-      if (m) { holeGroup.add(m); holeMeshes.push(m); }
+function buildPanels() {
+  const selectedSet = selectedHoles();
+  (payload.panels || []).forEach((p) => {
+    const geo = new THREE.BoxGeometry(u(p.size[0]), u(p.size[1]), u(p.size[2]));
+    const mesh = new THREE.Mesh(geo, matFor(p.role));
+    mesh.position.set(u(p.pos[0]), u(p.pos[1]), u(p.pos[2]));
+    mesh.userData.panel = p;
+    worldG.add(mesh);
+    worldG.add(boxEdges(mesh));
+    panelMeshes.push(mesh);
+    (p.holes || []).forEach((h) => {
+      const k = `${p.name}|${h.x}|${h.y}|${h.face}`;
+      const isSel = selectedSet.get(k);
+      const col = isSel ? (isSel === 'a' ? A_COLOR : B_COLOR)
+        : (HOLE_COLORS[h.kind] || 0x444444);
+      const marker = new THREE.Mesh(
+        new THREE.SphereGeometry(u(4.5), 12, 10),
+        new THREE.MeshBasicMaterial({ color: col }),
+      );
+      marker.position.set(u(h.world[0]), u(h.world[1]), u(h.world[2]));
+      marker.userData = { panel: p, hole: h };
+      holeG.add(marker);
+      holeMeshes.push(marker);
+      if (labelsOn && holeConn[k]) {
+        const sp = makeLabel(toFa(holeConn[k]), '#3a2f1d', 70);
+        sp.position.copy(marker.position).add(new THREE.Vector3(0, 0.5, 0));
+        labelG.add(sp);
+      }
     });
   });
-  conns.forEach((c) => {
-    ['part_a', 'part_b'].forEach((side) => {
-      const pn = panelsByName[c[side].name];
-      (c[side].holes || []).forEach((h) => {
-        if (!pn) return;
-        if (h.world == null) {
-          h.world = worldEntry(pn, Number(h.x) || 0, Number(h.y) || 0, h.face, h.z);
-          h.dir = worldDir(pn, h.face);
-        }
-        const m = makeMarker(Object.assign({}, h, { tag: c.id }), c[side].name);
-        if (m) { holeGroup.add(m); holeMeshes.push(m); }
-      });
+}
+
+function selectedHoles() {
+  const set = new Map();
+  if (!selected) return set;
+  const c = connections.find((x) => x.id === selected);
+  if (!c) return set;
+  const key = (p, h, side) => set.set(`${p}|${h.x}|${h.y}|${h.face}`, side);
+  (c.part_a?.holes || []).forEach((h) => key(c.part_a.name, h, 'a'));
+  (c.part_b?.holes || []).forEach((h) => key(c.part_b.name, h, 'b'));
+  return set;
+}
+
+function indexHoleConns() {
+  holeConn = {};
+  connections.forEach((c) => {
+    (c.part_a?.holes || []).forEach((h) => {
+      holeConn[`${c.part_a.name}|${h.x}|${h.y}|${h.face}`] = c.id;
     });
-    const bad = c.status && c.status.ok === false;
-    const spr = makeLabel(c.id, connPoint(c), bad ? '#c62828' : '#2e7d32', c.id);
-    labelGroup.add(spr);
-    labelSprites.push(spr);
-  });
-  applySelection();
-}
-
-function applySelection() {
-  // نشانگرها: اتصال انتخاب‌شده قرمز، بقیهٔ اتصال‌ها نارنجی/کرم، ثابت خاکستری
-  holeMeshes.forEach((m) => {
-    const tag = m.userData.tag;
-    const mat = m.material;
-    if (selectedId && tag === selectedId) mat.color.set(0xd32f2f);
-    else if (isConn(tag)) mat.color.set(0xe8a13a);
-    else mat.color.set(0x6d6d6d);
-  });
-  labelSprites.forEach((s) => {
-    const sel = s.userData.cid === selectedId;
-    s.scale.set(s.userData.w * (sel ? 1.5 : 1.05), 72 * (sel ? 1.5 : 1.05), 1);
+    (c.part_b?.holes || []).forEach((h) => {
+      holeConn[`${c.part_b.name}|${h.x}|${h.y}|${h.face}`] = c.id;
+    });
   });
 }
 
-// دوربین: کل کابینت در قاب (بلندترین بعد تعیین‌کننده است)
-function fitCamera() {
-  const h = B.h, w = B.w, d = B.d;
-  const target = new THREE.Vector3(w / 2, h * 0.45, d / 2);
-  const dir = new THREE.Vector3(1.15, 0.42, 1.5).normalize();
-  const dist = Math.max(h / (2 * Math.tan((camera.fov / 2) * Math.PI / 180)) * 1.28, w * 3);
-  camera.position.copy(target).addScaledVector(dir, dist);
-  controls.target.copy(target);
+function refreshScene() {
+  [worldG, holeG, labelG, selG, dimG].forEach((g) => {
+    while (g.children.length) {
+      const o = g.children.pop();
+      if (o.geometry) o.geometry.dispose();
+      if (o.material) {
+        if (o.material.map) o.material.map.dispose();
+        o.material.dispose();
+      }
+    }
+  });
+  holeMeshes.length = 0;
+  indexHoleConns();
+  buildPanels();
+  if (selected) highlightSelected();
+  renderList();
+  renderEditor();
+}
+
+function highlightSelected() {
+  const c = connections.find((x) => x.id === selected);
+  if (!c) return;
+  const pa = panelByName[c.part_a?.name];
+  const pb = panelByName[c.part_b?.name];
+  const mk = (p, color) => {
+    if (!p) return;
+    const box = new THREE.Mesh(
+      new THREE.BoxGeometry(u(p.size[0]) + 0.4, u(p.size[1]) + 0.4, u(p.size[2]) + 0.4),
+      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.18 }),
+    );
+    box.position.set(u(p.pos[0]), u(p.pos[1]), u(p.pos[2]));
+    selG.add(box);
+  };
+  mk(pa, A_COLOR); mk(pb, B_COLOR);
+  // برچسب اندازهٔ دو قطعه: فقط عدد و cm، بدون پس‌زمینه
+  [pa, pb].forEach((p, i) => {
+    if (!p) return;
+    const txt = `${toFa(cm(p.size[0]))}×${toFa(cm(p.size[1]))}×${toFa(cm(p.size[2]))} cm`;
+    const sp = makeLabel(txt, i === 0 ? '#8a2b2b' : '#1f4f8a', 64);
+    sp.position.set(u(p.pos[0]), u(p.pos[1] + p.size[1] / 2) + 1.2, u(p.pos[2]));
+    dimG.add(sp);
+  });
+}
+
+/* ── دوربین و حلقهٔ رندر ───────────────────────────────────────────── */
+function frameCamera() {
+  const dist = Math.max(u(bounds.w), u(bounds.h), u(bounds.d)) * 2.1;
+  camera.position.set(C.x + dist * 0.75, C.y + dist * 0.55, C.z + dist * 0.85);
+  controls.target.copy(C);
   controls.update();
 }
 
 function resize() {
-  const w = canvasHost.clientWidth || 600;
-  const h = canvasHost.clientHeight || 420;
+  const w = host.clientWidth || 600, h = host.clientHeight || 420;
+  camera.aspect = w / h; camera.updateProjectionMatrix();
   renderer.setSize(w, h);
-  camera.aspect = w / h;
-  camera.updateProjectionMatrix();
 }
+
+/* حلقهٔ رندر — چرخش/دَمپ کنترل‌ها و رندر پیوسته */
+(function loop() {
+  requestAnimationFrame(loop);
+  controls.update();
+  renderer.render(scene, camera);
+})();
 window.addEventListener('resize', resize);
 
-let needsRender = true;
-controls.addEventListener('change', () => { needsRender = true; });
-function tick() {
-  requestAnimationFrame(tick);
-  if (needsRender) { needsRender = false; controls.update(); renderer.render(scene, camera); }
+/* ── فهرست اتصال‌ها ────────────────────────────────────────────────── */
+function renderList() {
+  const okCount = connections.filter((c) => c.status?.ok !== false).length;
+  const badCount = connections.length - okCount;
+  const okB = document.getElementById('drill-count-ok');
+  const badB = document.getElementById('drill-count-bad');
+  const tabB = document.getElementById('drill-tab-bad');
+  if (okB) okB.textContent = `${toFa(okCount)} سالم`;
+  if (badB) {
+    badB.hidden = badCount === 0;
+    badB.textContent = `${toFa(badCount)} خراب`;
+  }
+  if (tabB) {
+    tabB.hidden = badCount === 0;
+    tabB.textContent = toFa(badCount);
+  }
+  const fid = document.getElementById('drill-fid');
+  if (fid) fid.textContent = payload.fid || '';
+
+  listEl.innerHTML = connections.map((c) => {
+    const bad = c.status?.ok === false;
+    const dist = c.status?.dist_mm;
+    return `<button type="button" class="list-group-item list-group-item-action ${c.id === selected ? 'active' : ''}" data-cid="${c.id}">
+      <span class="dc-id">${toFa(c.id)}</span>
+      <span class="dc-desc"><b>${c.desc || ''}</b>
+        ${bad ? `<span class="badge bg-danger dc-bad">فاصله ${toFa(dist)} میلی‌متر</span>` : ''}
+      </span>
+      ${bad ? '<span class="dc-bad badge bg-danger">✕</span>' : '<span class="dc-bad badge bg-success">✓</span>'}
+    </button>`;
+  }).join('') || '<div class="p-3 small text-muted">اتصالی یافت نشد</div>';
 }
 
-// ── کلیک: انتخاب اتصال ───────────────────────────────────────────────
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-let downAt = null;
-renderer.domElement.addEventListener('pointerdown', (e) => { downAt = [e.clientX, e.clientY]; });
-renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) return;
-  const r = renderer.domElement.getBoundingClientRect();
-  pointer.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
-  raycaster.setFromCamera(pointer, camera);
-  const hits = raycaster.intersectObjects([...labelSprites, ...holeMeshes], false);
-  for (const hit of hits) {
-    const cid = hit.object.userData.cid || hit.object.userData.tag;
-    if (isConn(cid)) { select(cid); return; }
-  }
+listEl.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-cid]');
+  if (!btn) return;
+  selected = btn.dataset.cid;
+  refreshScene();
 });
 
-// ── فهرست و ویرایشگر ─────────────────────────────────────────────────
-const listEl = el('drill-list');
-const editorEl = el('drill-editor');
-const alertEl = el('drill-alert');
+/* ── ویرایش اتصال ──────────────────────────────────────────────────── */
+const NUDGES = [['-5', '−۵'], ['-1', '−۱'], ['+1', '+۱'], ['+5', '+۵']];
 
-function connLabel(c) {
-  return `<span class="dc-id">${esc(c.id)}</span>
-    <span class="dc-desc">${esc(c.desc || '')}</span>
-    ${c.status && c.status.ok === false
-    ? `<span class="badge bg-danger dc-bad">${esc(c.status.dist_mm)}mm</span>`
-    : (c.status && c.status.dist_mm != null
-      ? '<span class="badge bg-success dc-bad">✓</span>'
-      : '<span class="badge bg-secondary dc-bad">—</span>')}`;
-}
-
-function renderList() {
-  listEl.innerHTML = conns.map((c, i) => `
-    <div class="list-group-item ${c.id === selectedId ? 'active' : ''}" data-i="${i}">
-      ${connLabel(c)}
-    </div>`).join('');
-  const okN = conns.filter((c) => !c.status || c.status.ok !== false).length;
-  const badN = conns.length - okN;
-  el('drill-count-ok').textContent = `${okN} هم‌راستا`;
-  const badBadge = el('drill-count-bad');
-  badBadge.hidden = badN === 0;
-  badBadge.textContent = `${badN} ناهم‌راستا`;
-  const tabBad = el('drill-tab-bad');
-  tabBad.hidden = badN === 0;
-  tabBad.textContent = badN ? String(badN) : '';
-}
-
-function holeRow(h, side, idx) {
-  return `<tr data-side="${side}" data-hi="${idx}">
-    <td><input class="form-control form-control-sm" data-hf="x" value="${esc(h.x)}"></td>
-    <td><input class="form-control form-control-sm" data-hf="y" value="${esc(h.y)}"></td>
-    <td><input class="form-control form-control-sm" data-hf="dia" value="${esc(h.dia == null ? '' : h.dia)}"></td>
-    <td><input class="form-control form-control-sm" data-hf="depth" value="${esc(h.depth == null ? '' : h.depth)}"></td>
-    <td><input class="form-control form-control-sm" data-hf="face" value="${esc(h.face)}" style="width:44px"></td>
-    <td>
-      <button type="button" class="btn btn-outline-secondary btn-sm btn-move" data-move="${side}:${idx}" title="انتقال به اتصال دیگر">⇄</button>
-      <button type="button" class="btn btn-outline-danger btn-sm" data-del-hole="${side}:${idx}" title="حذف سوراخ">✕</button>
-    </td></tr>`;
+function holeRow(sideName, sideLabel, hole, hidx) {
+  if (!hole) return '';
+  const nudge = (f) => NUDGES.map(([d, l]) =>
+    `<button type="button" class="btn btn-outline-secondary btn-move" data-nudge="${sideName}|${hidx}|${f}|${d}">${l}</button>`
+  ).join('');
+  return `<div class="border rounded p-2 mb-2">
+    <div class="part-name">${sideLabel}
+      <span class="badge bg-light text-dark">صورت ${toFa(hole.face)}</span>
+      ${hole.dia ? `<span class="badge bg-light text-dark">Ø${toFa(hole.dia)}</span>` : ''}
+      ${hole.kind === 'pocket' ? '<span class="badge bg-primary">کانال</span>' : ''}
+    </div>
+    <table class="table table-sm mb-1"><tbody><tr>
+      <td><label class="small">x (طول)</label><input class="form-control form-control-sm" data-hole="${sideName}|${hidx}|x" value="${hole.x}"></td>
+      <td><label class="small">y (عرض)</label><input class="form-control form-control-sm" data-hole="${sideName}|${hidx}|y" value="${hole.y}"></td>
+      <td class="align-bottom">${nudge('x')}</td>
+      <td class="align-bottom">${nudge('y')}</td>
+    </tr></tbody></table>
+  </div>`;
 }
 
 function renderEditor() {
-  const c = conns.find((x) => x.id === selectedId);
+  const c = connections.find((x) => x.id === selected);
   if (!c) {
     editorEl.innerHTML = '<div class="small text-muted">اتصالی از فهرست انتخاب کنید</div>';
     return;
   }
+  const bad = c.status?.ok === false;
   editorEl.innerHTML = `
-    <div class="row g-2 mb-1">
-      <div class="col-4"><label class="form-label mb-0 small">شناسه</label>
-        <input class="form-control form-control-sm" data-cf="id" value="${esc(c.id)}" style="direction:ltr"></div>
-      <div class="col-8"><label class="form-label mb-0 small">توضیح</label>
-        <input class="form-control form-control-sm" data-cf="desc" value="${esc(c.desc || '')}"></div>
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <span class="badge bg-dark">اتصال ${toFa(c.id)}</span>
+      <span class="small flex-grow-1">${c.desc || ''}</span>
+      ${bad ? `<span class="badge bg-danger">فاصلهٔ جفت‌شدن ${toFa(c.status.dist_mm)} میلی‌متر</span>`
+            : '<span class="badge bg-success">جفت‌شدن سالم</span>'}
+      <button type="button" id="drill-del" class="btn btn-sm btn-outline-danger">حذف اتصال</button>
     </div>
-    <div class="dh">${esc(c.part_a.name)} — ۲ سوراخ</div>
-    <table class="table table-sm mb-1"><thead><tr><th>x</th><th>y</th><th>قطر</th><th>عمق</th><th>صورت</th><th></th></tr></thead>
-      <tbody>${(c.part_a.holes || []).map((h, i) => holeRow(h, 'a', i)).join('')}</tbody></table>
-    <button type="button" class="btn btn-sm btn-outline-primary" data-add-hole="a">+ سوراخ</button>
-    <div class="dh">${esc(c.part_b.name)} — ۱ سوراخ</div>
-    <table class="table table-sm mb-1"><thead><tr><th>x</th><th>y</th><th>قطر</th><th>عمق</th><th>صورت</th><th></th></tr></thead>
-      <tbody>${(c.part_b.holes || []).map((h, i) => holeRow(h, 'b', i)).join('')}</tbody></table>
-    <button type="button" class="btn btn-sm btn-outline-primary" data-add-hole="b">+ سوراخ</button>
-    <div class="d-flex gap-2 mt-3">
-      <button type="button" class="btn btn-sm btn-outline-danger" data-del-conn>حذف اتصال</button>
-      <span class="small text-muted ms-auto align-self-center">x/y بر حسب mm در فریم scx قطعه</span>
-    </div>`;
+    <div class="dh">قطعهٔ اول (کانال/سر پیچ): ${c.part_a?.name || '—'}</div>
+    ${(c.part_a?.holes || []).map((h, i) => holeRow('part_a', c.part_a.name, h, i)).join('')}
+    <div class="dh">قطعهٔ دوم (پایه): ${c.part_b?.name || '—'}</div>
+    ${(c.part_b?.holes || []).map((h, i) => holeRow('part_b', c.part_b.name, h, i)).join('')}
+    <div class="small text-muted mt-2">مختصات روی فایل scx همان قطعه است (میلی‌متر)؛ با دکمه‌ها یا تایپ جابه‌جا کنید و «ذخیره» بزنید.</div>`;
 }
 
-function refreshSceneFor(cid) {
-  // بازمحاسبهٔ نقاط جهانی سوراخ‌های قطعه‌ها از scx و بازساخت نشانگرها
-  payload.panels.forEach((p) => {
-    p.holes.forEach((h) => {
-      h.world = worldEntry(p, Number(h.x) || 0, Number(h.y) || 0, h.face, h.z);
-    });
-  });
-  conns.forEach((c) => {
-    ['part_a', 'part_b'].forEach((side) => {
-      const pn = panelsByName[c[side].name];
-      if (!pn) return;
-      (c[side].holes || []).forEach((h) => {
-        h.world = worldEntry(pn, Number(h.x) || 0, Number(h.y) || 0, h.face, h.z);
-        h.dir = worldDir(pn, h.face);
-      });
-    });
-  });
-  rebuildHoles();
-  if (cid) select(cid, true);
+function editHole(side, hidx, field, value) {
+  const c = connections.find((x) => x.id === selected);
+  if (!c) return;
+  const h = (c[side]?.holes || [])[hidx];
+  if (!h) return;
+  const v = parseFloat(value);
+  if (field === 'x' || field === 'y') {
+    if (!isNaN(v)) h[field] = v;
+  }
 }
-
-function select(cid, keepList) {
-  selectedId = cid;
-  if (!keepList) renderList();
-  renderEditor();
-  applySelection();
-  needsRender = true;
-}
-
-listEl.addEventListener('click', (e) => {
-  const item = e.target.closest('[data-i]');
-  if (!item) return;
-  const c = conns[Number(item.dataset.i)];
-  if (c) select(c.id);
-});
 
 editorEl.addEventListener('input', (e) => {
-  const c = conns.find((x) => x.id === selectedId);
-  if (!c) return;
-  const t = e.target;
-  if (t.dataset.cf === 'id') {
-    const nv = t.value.trim();
-    if (nv && nv !== c.id) {
-      // تغییر شناسه = ادغام با اتصال هم‌نام (اصلاح شمارهٔ اشتباه)
-      const other = conns.find((x) => x.id === nv);
-      if (other) {
-        other.part_a.holes = (other.part_a.holes || []).concat(c.part_a.holes || []);
-        other.part_b.holes = (other.part_b.holes || []).concat(c.part_b.holes || []);
-        conns.splice(conns.indexOf(c), 1);
-        selectedId = nv;
-        markDirty(); renderList(); renderEditor(); refreshSceneFor(nv);
-      } else {
-        c.id = nv;
-        markDirty(); renderList(); needsRender = true;
-      }
-      return;
-    }
-  } else if (t.dataset.cf === 'desc') c.desc = t.value;
-  markDirty();
-});
-
-editorEl.addEventListener('change', (e) => {
-  const c = conns.find((x) => x.id === selectedId);
-  if (!c) return;
-  const t = e.target;
-  if (t.dataset.cf) return;
-  const tr = t.closest('tr[data-hi]');
-  if (!tr) return;
-  const side = tr.dataset.side === 'a' ? 'part_a' : 'part_b';
-  const h = c[side].holes[Number(tr.dataset.hi)];
-  if (!h) return;
-  const f = t.dataset.hf;
-  if (f === 'face') h.face = String(t.value.trim() || '6');
-  else if (f === 'dia' || f === 'depth') h[f] = t.value === '' ? null : Number(t.value);
-  else h[f] = Number(t.value) || 0;
-  h.tag = c.id;
-  markDirty();
-  refreshSceneFor(c.id);
+  const t = e.target.closest('[data-hole]');
+  if (!t) return;
+  const [side, hidx, field] = t.dataset.hole.split('|');
+  editHole(side, Number(hidx), field, t.value);
 });
 
 editorEl.addEventListener('click', (e) => {
-  const c = conns.find((x) => x.id === selectedId);
-  if (!c) return;
-  const mv = e.target.closest('[data-move]');
-  const dh = e.target.closest('[data-del-hole]');
-  const ah = e.target.closest('[data-add-hole]');
-  if (e.target.closest('[data-del-conn]')) {
-    conns.splice(conns.indexOf(c), 1);
-    selectedId = null;
-    markDirty(); renderList(); renderEditor(); rebuildHoles();
+  const nb = e.target.closest('[data-nudge]');
+  if (nb) {
+    const [side, hidx, field, d] = nb.dataset.nudge.split('|');
+    const c = connections.find((x) => x.id === selected);
+    const h = c?.[side]?.holes?.[Number(hidx)];
+    if (h) {
+      h[field] = Math.round(((h[field] || 0) + Number(d)) * 10) / 10;
+      refreshScene();
+    }
     return;
   }
-  if (mv) {
-    const [side, idx] = mv.dataset.move.split(':');
-    const part = side === 'a' ? 'part_a' : 'part_b';
-    const target = window.prompt('شناسهٔ اتصال مقصد (مثلاً J-c2چ):', '');
-    if (!target) return;
-    const tc = conns.find((x) => x.id === target.trim());
-    if (!tc) { alertEl.textContent = 'اتصال مقصد پیدا نشد'; return; }
-    const [h] = c[part].holes.splice(Number(idx), 1);
-    if (h) { h.tag = tc.id; tc[part].holes.push(h); }
-    markDirty(); renderList(); renderEditor(); refreshSceneFor(tc.id);
-    return;
-  }
-  if (dh) {
-    const [side, idx] = dh.dataset.delHole.split(':');
-    const part = side === 'a' ? 'part_a' : 'part_b';
-    c[part].holes.splice(Number(idx), 1);
-    markDirty(); renderEditor(); rebuildHoles();
-    return;
-  }
-  if (ah) {
-    const part = ah.dataset.addHole === 'a' ? 'part_a' : 'part_b';
-    const pn = panelsByName[c[part].name];
-    c[part].holes.push({ x: 0, y: 0, dia: 10, depth: 12, kind: 'drill',
-      face: pn && Math.abs(pn.size[2]) < Math.abs(pn.size[1]) ? '6' : '6', tag: c.id,
-      world: [pn ? pn.pos[0] : 0, pn ? pn.pos[1] : 0, pn ? pn.pos[2] : 0] });
-    markDirty(); renderEditor(); refreshSceneFor(c.id);
+  if (e.target.closest('#drill-del')) {
+    connections = connections.filter((x) => x.id !== selected);
+    selected = null;
+    refreshScene();
   }
 });
 
-// ── ذخیره ────────────────────────────────────────────────────────────
-function markDirty() {
-  dirty = true;
-  const b = el('drill-save');
-  b.classList.remove('btn-primary');
-  b.classList.add('btn-warning');
-}
+/* ── کلیک روی صحنه → انتخاب اتصال همان سوراخ ───────────────────────── */
+const ray = new THREE.Raycaster();
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  const r = renderer.domElement.getBoundingClientRect();
+  const p = new THREE.Vector2(
+    ((e.clientX - r.left) / r.width) * 2 - 1,
+    -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(p, camera);
+  const hits = ray.intersectObjects(holeMeshes, false);
+  if (!hits.length) return;
+  const { panel, hole } = hits[0].object.userData;
+  const cid = holeConn[`${panel.name}|${hole.x}|${hole.y}|${hole.face}`];
+  if (cid) { selected = cid; refreshScene(); }
+});
 
-function serialize() {
-  const clean = (h) => {
-    const o = { x: Number(h.x) || 0, y: Number(h.y) || 0,
-      dia: h.dia == null ? 0 : Number(h.dia),
-      depth: h.depth == null ? 0 : Number(h.depth),
-      kind: h.kind || 'drill', face: String(h.face || '6') };
-    if (h.z != null) o.z = Number(h.z);
-    return o;
-  };
-  return conns.map((c) => ({
+/* ── ذخیره و بازنشانی ──────────────────────────────────────────────── */
+function serializeConnections() {
+  return connections.map((c) => ({
     id: c.id, kind: c.kind || 'confirmat', desc: c.desc || '',
-    part_a: { name: c.part_a.name, holes: (c.part_a.holes || []).map(clean) },
-    part_b: { name: c.part_b.name, holes: (c.part_b.holes || []).map(clean) },
+    part_a: {
+      name: c.part_a?.name || '',
+      holes: (c.part_a?.holes || []).map((h) => ({
+        x: h.x, y: h.y, face: h.face, kind: h.kind,
+        dia: h.dia ?? null, depth: h.depth ?? null, z: h.z ?? null,
+        width: h.width ?? null, end_x: h.end_x ?? null, end_y: h.end_y ?? null,
+      })),
+    },
+    part_b: {
+      name: c.part_b?.name || '',
+      holes: (c.part_b?.holes || []).map((h) => ({
+        x: h.x, y: h.y, face: h.face, kind: h.kind,
+        dia: h.dia ?? null, depth: h.depth ?? null, z: h.z ?? null,
+        width: h.width ?? null, end_x: h.end_x ?? null, end_y: h.end_y ?? null,
+      })),
+    },
   }));
 }
 
-el('drill-save').addEventListener('click', async () => {
+async function saveConnections(connectionsBody) {
   alertEl.textContent = '';
-  const btn = el('drill-save');
-  btn.disabled = true;
-  btn.textContent = 'در حال ذخیره…';
-  try {
-    const res = await fetch(postUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-      body: JSON.stringify({ connections: serialize() }),
-    });
-    const data = await res.json().catch(() => null);
-    if (res.ok && data && data.ok) {
-      dirty = false;
-      location.reload();          // بازخوانی پیلود با وضعیت تازه از سرور
-      return;
-    }
-    alertEl.innerHTML = (data && data.errors ? data.errors : ['ذخیره نشد'])
-      .map((e) => `<div>• ${esc(e)}</div>`).join('');
-  } catch {
-    alertEl.textContent = 'خطای شبکه';
-  }
-  btn.disabled = false;
-  btn.textContent = 'ذخیره';
-});
+  const res = await fetch(SAVE_URL, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json', 'X-CSRFToken': csrf,
+      'X-Requested-With': 'XMLHttpRequest',
+    },
+    body: JSON.stringify({ connections: connectionsBody }),
+  });
+  const data = await res.json().catch(() => null);
+  if (res.ok && data?.ok) return { ok: true, data };
+  return {
+    ok: false,
+    errors: data?.errors || ['ذخیره انجام نشد — دوباره تلاش کنید'],
+  };
+}
 
-el('drill-reset').addEventListener('click', async () => {
-  if (!payload.overridden) return;
-  alertEl.textContent = '';
-  try {
-    const res = await fetch(postUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-      body: JSON.stringify({ connections: [] }),
-    });
-    const data = await res.json().catch(() => null);
-    if (res.ok && data && data.ok) { location.reload(); return; }
-    alertEl.innerHTML = (data && data.errors ? data.errors : ['بازگشت انجام نشد'])
-      .map((e) => `<div>• ${esc(e)}</div>`).join('');
-  } catch {
-    alertEl.textContent = 'خطای شبکه';
+document.getElementById('drill-save').addEventListener('click', async () => {
+  const body = serializeConnections();
+  const r = await saveConnections(body);
+  if (r.ok) {
+    alertEl.innerHTML = '<div class="text-success small">ذخیره شد — صفحه برای اعمال بازتولید می‌شود…</div>';
+    setTimeout(() => window.location.reload(), 700);
+  } else {
+    alertEl.innerHTML = (r.errors || []).map((x) => `<div>• ${x}</div>`).join('');
   }
 });
 
-// ── شروع ─────────────────────────────────────────────────────────────
-el('drill-fid').textContent = payload.fid || '';
-buildBoxes();
-fitCamera();
-resize();
-renderList();
-renderEditor();
-tick();
-window.DrillStudio = { select };
+document.getElementById('drill-reset').addEventListener('click', async () => {
+  const r = await saveConnections([]);
+  if (r.ok) {
+    alertEl.innerHTML = '<div class="text-success small">ویرایش‌ها حذف شد — بازگشت به اسمبل خودکار…</div>';
+    setTimeout(() => window.location.reload(), 700);
+  } else {
+    alertEl.innerHTML = (r.errors || []).map((x) => `<div>• ${x}</div>`).join('');
+  }
+});
+
+/* ── دکمهٔ برچسب شناسه‌ها (پیش‌فرض خاموش) ──────────────────────────── */
+const headBtns = host.closest('.card')?.querySelector('.card-header .ms-auto');
+if (headBtns) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'btn btn-sm btn-outline-light';
+  b.textContent = 'برچسب شناسه‌ها: خاموش';
+  b.addEventListener('click', () => {
+    labelsOn = !labelsOn;
+    b.textContent = `برچسب شناسه‌ها: ${labelsOn ? 'روشن' : 'خاموش'}`;
+    refreshScene();
+  });
+  headBtns.appendChild(b);
+}
+
+/* ── شروع ──────────────────────────────────────────────────────────── */
+window.__drillScene = scene;   // برای اشکال‌زدایی در کنسول
+if (payload.ok === false) {
+  host.innerHTML = `<div class="p-4 small text-danger">${(payload.errors || []).map((x) => `<div>• ${x}</div>`).join('')}</div>`;
+} else {
+  refreshScene();
+  frameCamera();
+  resize();
+  if (payload.override_errors?.length) {
+    alertEl.innerHTML = payload.override_errors.map((x) => `<div>• ${x}</div>`).join('');
+  }
+}

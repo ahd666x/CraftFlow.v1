@@ -36,6 +36,8 @@
   #drill-editor input { min-width: 64px; font-size: 12px; font-family: monospace; direction: ltr; text-align: left; }
   #drill-editor .part-name { font-weight: 700; font-size: 13px; }
   #drill-editor .btn-move { padding: 0 6px; font-size: 11px; }
+  .arc-rep table { font-size: 12px; }
+  .arc-rep .ev { color: #6b6b6b; font-size: 11px; }
   @media (max-width: 1200px) { #drill-canvas { height: 420px !important; } }
 </style>
 {% endblock %}
@@ -64,6 +66,48 @@
   </ul>
 
   <div id="tab-drill" class="asu-tab">
+    {% if archive_report %}
+    <div class="card card-modern mb-3 arc-rep">
+      <div class="card-header bg-dark text-white d-flex align-items-center flex-wrap gap-2">
+        <h5 class="mb-0">تحلیل آرشیو سوراخکاری</h5>
+        <div class="ms-auto d-flex gap-2 small">
+          <span class="badge bg-light text-dark">{{ archive_report.files_found }} فایل scx</span>
+          <span class="badge bg-warning text-dark">{{ archive_report.warnings|length }} هشدار</span>
+        </div>
+      </div>
+      <div class="card-body p-2">
+        <div class="row g-2">
+          <div class="col-lg-7">
+            <table class="table table-sm table-striped mb-0">
+              <thead><tr><th>فایل scx</th><th>قطعهٔ BOM</th><th>نقش تشخیصی</th><th>شواهد</th></tr></thead>
+              <tbody>
+                {% for m in archive_report.matched %}
+                <tr>
+                  <td class="small" dir="ltr">{{ m.file }}</td>
+                  <td class="small">{{ m.part|default:"—" }}</td>
+                  <td><span class="badge {% if m.confidence == 'high' %}bg-success{% else %}bg-secondary{% endif %}">{{ m.role }}</span></td>
+                  <td class="ev">{{ m.evidence|join:"؛ " }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <div class="col-lg-5">
+            <div class="small fw-bold mb-1">هشدارهای اسمبل (این‌ها را در استودیو اصلاح کن)</div>
+            <ul class="small ps-3 mb-2">
+              {% for w in archive_report.role_warnings %}<li>{{ w }}</li>{% endfor %}
+              {% for w in archive_report.open_channels %}<li class="text-danger">کانال بی‌پایه: {{ w }}</li>{% endfor %}
+              {% for w in warnings %}<li class="text-warning-emphasis">{{ w }}</li>{% endfor %}
+            </ul>
+            <div class="small text-muted">
+              بدنه: {{ archive_report.bounds.w|floatformat:0 }}×{{ archive_report.bounds.h|floatformat:0 }}×{{ archive_report.bounds.d|floatformat:0 }} میلی‌متر ·
+              دهانهٔ کشو: {{ archive_report.openings|length }} عدد
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    {% endif %}
     <div class="row g-3">
       <div class="col-xl-7">
         <div class="card card-modern">
@@ -79,7 +123,7 @@
             <div id="drill-canvas" style="height: 560px; border-radius: 8px; overflow: hidden;"></div>
           </div>
           <div class="card-footer small text-muted">
-            کلیک روی برچسب یا سوراخ = انتخاب اتصال · درگ = چرخش · اسکرول = بزرگ‌نمایی
+            کلیک روی قطعه یا سوراخ = انتخاب اتصال · درگ = چرخش · اسکرول = بزرگ‌نمایی · برچسب شناسه‌ها پیش‌فرض خاموش است
           </div>
         </div>
       </div>
@@ -191,10 +235,15 @@
 <script type="importmap">
 { "imports": { "three": "/static/model3d/three.module.min.js", "three/addons/": "/static/model3d/addons/" } }
 </script>
-<script type="module" src="{% static 'model3d/model3d.js' %}?v=38"></script>
+<script type="module" src="{% static 'model3d/model3d.js' %}?v=39"></script>
 {% if drill_payload %}
-<script>window.__DRILL_PID__ = {{ product.id }};</script>
-<script type="module" src="{% static 'model3d/drillstudio.js' %}?v=2"></script>
+<script>
+  window.__DRILL_PID__ = {{ product.id }};
+  window.__DRILL_FAMILY__ = "{{ drill_payload.family }}";
+  window.__DRILL_MANIFEST_URL__ = "{% url 'product_drillgen_manifest' product.id %}";
+  window.__DRILL_SAVE_URL__ = "{% url 'product_drill_archive_save' product.id %}";
+</script>
+<script type="module" src="{% static 'model3d/drillstudio.js' %}?v=8"></script>
 <script>
 (function () {
   'use strict';
