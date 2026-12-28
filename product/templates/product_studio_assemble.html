@@ -24,6 +24,19 @@
   .asu-err:empty { display: none; }
   .asu-ok { color: #0f5132; }
   @media (max-width: 1200px) { .asu-table input, .asu-table select { min-width: 56px; } }
+  /* ── استودیو سوراخ‌کاری ── */
+  .drill-list .list-group-item { cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 7px 12px; }
+  .drill-list .list-group-item.active { background: #2b2b2b; border-color: #2b2b2b; }
+  .drill-list .dc-id { font-weight: 700; min-width: 92px; direction: ltr; text-align: left; font-size: 13px; }
+  .drill-list .dc-desc { flex: 1; font-size: 12px; color: #6b6b6b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .drill-list .dc-desc b { color: #444; }
+  .drill-list .dc-bad { font-size: 11px; }
+  #drill-editor .dh { font-size: 12px; font-weight: 700; color: #8a6d3b; margin: 10px 0 6px; }
+  #drill-editor table { font-size: 12px; }
+  #drill-editor input { min-width: 64px; font-size: 12px; font-family: monospace; direction: ltr; text-align: left; }
+  #drill-editor .part-name { font-weight: 700; font-size: 13px; }
+  #drill-editor .btn-move { padding: 0 6px; font-size: 11px; }
+  @media (max-width: 1200px) { #drill-canvas { height: 420px !important; } }
 </style>
 {% endblock %}
 
@@ -38,7 +51,65 @@
     </div>
   </div>
 
-  <div class="alert alert-light border small asu-intro">
+  {% if drill_payload %}
+  <ul class="nav nav-pills mb-3 asu-tabs">
+    <li class="nav-item">
+      <button type="button" class="nav-link active" data-tab="drill">
+        اتصال‌های سوراخ‌کاری <span id="drill-tab-bad" class="badge bg-danger ms-1" hidden></span>
+      </button>
+    </li>
+    <li class="nav-item">
+      <button type="button" class="nav-link" data-tab="recipe">رسپی پارامتریک</button>
+    </li>
+  </ul>
+
+  <div id="tab-drill" class="asu-tab">
+    <div class="row g-3">
+      <div class="col-xl-7">
+        <div class="card card-modern">
+          <div class="card-header bg-dark text-white d-flex align-items-center flex-wrap gap-2">
+            <h5 class="mb-0">محصول واقعی</h5>
+            <div class="ms-auto d-flex gap-2 small">
+              <span class="badge bg-success" id="drill-count-ok">—</span>
+              <span class="badge bg-danger" id="drill-count-bad" hidden>—</span>
+              <span class="badge bg-light text-dark" id="drill-fid">—</span>
+            </div>
+          </div>
+          <div class="card-body p-2">
+            <div id="drill-canvas" style="height: 560px; border-radius: 8px; overflow: hidden;"></div>
+          </div>
+          <div class="card-footer small text-muted">
+            کلیک روی برچسب یا سوراخ = انتخاب اتصال · درگ = چرخش · اسکرول = بزرگ‌نمایی
+          </div>
+        </div>
+      </div>
+      <div class="col-xl-5">
+        <div class="card card-modern mb-3">
+          <div class="card-header bg-dark text-white d-flex align-items-center">
+            <h5 class="mb-0">اتصال‌ها</h5>
+            <div class="ms-auto d-flex gap-2">
+              <button type="button" id="drill-reset" class="btn btn-sm btn-outline-light">حذف ویرایش‌ها</button>
+              <button type="button" id="drill-save" class="btn btn-sm btn-primary">ذخیره</button>
+            </div>
+          </div>
+          <div class="card-body p-0">
+            <div id="drill-list" class="list-group list-group-flush drill-list" style="max-height: 300px; overflow-y: auto;"></div>
+          </div>
+        </div>
+        <div class="card card-modern" id="drill-editor-card">
+          <div class="card-header bg-dark text-white"><h5 class="mb-0">ویرایش اتصال</h5></div>
+          <div class="card-body p-3" id="drill-editor">
+            <div class="small text-muted">اتصالی از فهرست انتخاب کنید</div>
+          </div>
+        </div>
+        <div id="drill-alert" class="asu-err mt-3"></div>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  <div id="tab-recipe" class="asu-tab" {% if drill_payload %}hidden{% endif %}>
+    <div class="alert alert-light border small asu-intro">
     مبدأ گوشهٔ پایین-چپ-عقب محصول است؛ <b>x</b> به راست، <b>y</b> به بالا، <b>z</b> به جلو.
     همهٔ عبارت‌ها بر حسب <b>میلی‌متر</b> و مکان هر قطعه، مختصات <b>مرکز</b> آن است.
     در قطعه‌های چندتایی <b>i</b> شمارهٔ قطعه از صفر و <b>n</b> تعداد کل همان قطعه است.
@@ -107,11 +178,13 @@
       <div id="err-panel" class="asu-err mt-3"></div>
     </div>
   </div>
+  </div><!-- /tab-recipe -->
 </div>
 
 {{ initial_recipe|json_script:"id-initial-recipe" }}
 {{ wall_shelf_template|json_script:"id-wall-template" }}
 {{ starter_template|json_script:"id-starter-template" }}
+{% if drill_payload %}{{ drill_payload|json_script:"id-drill-payload" }}{% endif %}
 {% endblock %}
 
 {% block extra_js %}
@@ -119,6 +192,23 @@
 { "imports": { "three": "/static/model3d/three.module.min.js", "three/addons/": "/static/model3d/addons/" } }
 </script>
 <script type="module" src="{% static 'model3d/model3d.js' %}?v=38"></script>
+{% if drill_payload %}
+<script>window.__DRILL_PID__ = {{ product.id }};</script>
+<script type="module" src="{% static 'model3d/drillstudio.js' %}?v=2"></script>
+<script>
+(function () {
+  'use strict';
+  // تب‌ها
+  document.querySelectorAll('.asu-tabs [data-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      document.querySelectorAll('.asu-tabs [data-tab]').forEach((b) => b.classList.toggle('active', b === btn));
+      document.querySelectorAll('.asu-tab').forEach((t) => { t.hidden = t.id !== 'tab-' + btn.dataset.tab; });
+      window.dispatchEvent(new Event('resize'));
+    });
+  });
+})();
+</script>
+{% endif %}
 <script>
 (function () {
   'use strict';

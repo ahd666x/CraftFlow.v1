@@ -7469,12 +7469,19 @@ def product_assemble_studio(request, product_id):
     if not isinstance(initial, dict) or not initial.get('parts'):
         # اگر خانواده دارد، استودیو با قالب همان خانواده شروع می‌شود
         initial = WALL_SHELF_RECIPE_TEMPLATE if product.model3d_family == 'wall_shelf' else STARTER_RECIPE
+    # استودیو سوراخ‌کاری: محصولی که خانوادهٔ سوراخ‌کاری دارد با قطعه‌ها و
+    # اتصال‌های واقعی خودش باز می‌شود (اصلاح شمارهٔ سوراخ‌ها، نه ساخت از صفر)
+    drill_payload = None
+    if getattr(product, 'drill_family', ''):
+        from .drill_studio import studio_payload
+        drill_payload = studio_payload(product)
     context = {
         'product': product,
         'initial_recipe': initial,
         'wall_shelf_template': WALL_SHELF_RECIPE_TEMPLATE,
         'starter_template': STARTER_RECIPE,
         'studio_kinds': STUDIO_KINDS,
+        'drill_payload': drill_payload,
     }
     return render(request, 'product_studio_assemble.html', context)
 
