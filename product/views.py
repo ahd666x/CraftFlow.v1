@@ -3666,6 +3666,9 @@ def product_bom_edit(request, product_id):
         'all_parts': Part.objects.all(),
         'model3d_families': FAMILY_CHOICES,
     }
+    if product.drill_family:
+        from .drill_store import stored_files
+        context['drill_files'] = stored_files(product)
     return render(request, 'product_bom_edit.html', context)
 
 
@@ -7496,3 +7499,98 @@ def product_assemble_preview(request, product_id):
         return JsonResponse({'ok': False, 'errors': [
             {'where': '', 'message': 'رسپی قطعه‌ای ندارد یا هنوز کامل نیست'}]}, status=200)
     return JsonResponse(payload)
+
+
+# ------------------------------------------------------------------
+# فایل‌های سوراخ‌کاری (پیچ الیت) — تولید خودکار با تغییر اندازه + ویرایش
+# دستی اتصال‌ها در همین صفحه (r53)
+# ------------------------------------------------------------------
+
+def _drill_product(request, product_id):
+    return get_object_or_404(Product, pk=product_id)
+
+
+@login_required
+@admin_required
+def product_drillgen_zip(request, product_id):
+    """دانلود ZIP فایل‌های سوراخ‌کاری برای اندازهٔ دلخواه (سانتی‌متر).
+
+    بدون پارامتر = ابعاد پیش‌فرض محصول؛ w/h/d = پهنا/ارتفاع/عمق سفارشی.
+    اگر خانوادهٔ سوراخ‌کاری روشن باشد، همین تولید مجموعهٔ ذخیره‌شده را هم
+    به‌روز می‌کند تا فایل‌های صفحه همیشه با آخرین اندازه یکی باشند."""
+    product = _drill_product(request, product_id)
+    from .drill_store import generate_files, regenerate, zip_response
+    w = request.GET.get('w') or None
+    h = request.GET.get('h') or None
+    d = request.GET.get('d') or None
+    files, manifest, errors = generate_files(product, w_cm=w, h_cm=h, d_cm=d)
+    if errors:
+        return JsonResponse({'ok': False, 'errors': errors}, status=400)
+    if product.drill_family and not (w or h or d):
+        regenerate(product)
+    return zip_response(files, manifest, manifest['fid'])
+
+
+@login_required
+@admin_required
+def product_drillgen_manifest(request, product_id):
+    """مانیفست اتصال‌ها: GET = مانیفست فعلی؛ POST = ذخیرهٔ ویرایش دستی.
+
+    بدنهٔ POST: {"connections": [...]} — همان آرایهٔ connections مانیفست؛
+    ویرایش قابل‌قبول ذخیره و فایل‌ها بازتولید می‌شود."""
+    product = _drill_product(request, product_id)
+    from .drill_store import generate_files, validate_and_save_connections
+    if request.method == 'GET':
+        files, manifest, errors = generate_files(product)
+        if errors:
+            return JsonResponse({'ok': False, 'errors': errors}, status=400)
+        return JsonResponse({'ok': True, 'manifest': manifest})
+    try:
+        body = json.loads(request.body.decode('utf-8') or '{}')
+    except (ValueError, UnicodeDecodeError):
+        return JsonResponse({'ok': False, 'errors': ['بدنهٔ JSON معتبر نیست']},
+                            status=400)
+    manifest, errors = validate_and_save_connections(
+        product, body.get('connections') if isinstance(body, dict) else None)
+    if errors:
+        return JsonResponse({'ok': False, 'errors': errors}, status=400)
+    return JsonResponse({'ok': True, 'manifest': manifest})
+
+
+@login_required
+@admin_required
+def product_drillgen_file(request, product_id, name):
+    """تحویل یک فایل ذخیره‌شدهٔ سوراخ‌کاری (فقط ادمین)."""
+    product = _drill_product(request, product_id)
+    from .drill_store import read_stored
+    path = read_stored(product, name)
+    if path is None:
+        raise Http404
+    content_type = ('text/plain; charset=utf-16'
+                    if name.endswith('.CUT')
+                    else 'application/json' if name.endswith('.json')
+                    else 'text/plain; charset=utf-8')
+    with open(path, 'rb') as fh:
+        resp = HttpResponse(fh.read(), content_type=content_type)
+    if not name.endswith('.json'):
+        resp['Content-Disposition'] = f'attachment; filename="{name}"'
+    return resp
+
+
+@login_required
+@admin_required
+@require_POST
+def product_drillgen_enable(request, product_id):
+    """روشن‌کردن خانوادهٔ سوراخ‌کاری دایان۳۲ برای محصول + تولید اولیه."""
+    product = _drill_product(request, product_id)
+    from .drill_store import DRILL_FAMILY_DAYAN32, regenerate
+    product.drill_family = DRILL_FAMILY_DAYAN32
+    product.save(update_fields=['drill_family'])
+    path = regenerate(product)
+    if path:
+        messages.success(request, 'فایل‌های سوراخ‌کاری تولید شد.')
+    else:
+        messages.warning(
+            request,
+            'خانوادهٔ سوراخ‌کاری روشن شد؛ تولید فایل‌ها به ابعاد کامل نیاز دارد.')
+    return redirect('product_bom_edit', product_id=product.id)

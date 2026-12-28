@@ -549,6 +549,15 @@ class Product(models.Model):
     model3d_recipe = models.JSONField(
         null=True, blank=True, verbose_name="رسپی استودیو اسمبل",
     )
+    # مولد فایل‌های سوراخ‌کاری (scx/CUT/اتصال‌ها): خالی = غیرفعال
+    drill_family = models.CharField(
+        max_length=20, blank=True, default='',
+        verbose_name="خانوادهٔ سوراخ‌کاری",
+    )
+    # ویرایش دستی اتصال‌ها (آرایهٔ connections مانیفست)؛ خالی = اتصال‌های محاسبه‌شده
+    drill_connections = models.JSONField(
+        null=True, blank=True, verbose_name="ویرایش اتصال‌های سوراخ‌کاری",
+    )
 
     # ---- ابعاد سفارشی و قیمت‌گذاری فروشگاه ----
     # r44: قیمت‌گذاری ابعاد «دو اهرم» دارد و هر دو با هم کار می‌کنند:

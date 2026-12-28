@@ -4,14 +4,51 @@ from io import BytesIO
 
 from django.conf import settings
 from django.core.files.base import ContentFile
-from django.db.models.signals import post_save
+from django.db.models.signals import post_save, pre_save
 from django.dispatch import receiver
 from django.urls import reverse
 import qrcode
 
-from .models import OrderItem, PackagingUnit
+from .models import OrderItem, PackagingUnit, Product
 
 logger = logging.getLogger(__name__)
+
+
+@receiver(pre_save, sender=Product)
+def _remember_product_size(sender, instance, **kwargs):
+    """اندازهٔ قبلی محصول را برای تشخیص تغییر در سیگنال پس از ذخیره نگه می‌دارد."""
+    if instance.pk and not getattr(instance, '_size_loaded', False):
+        try:
+            old = Product.objects.filter(pk=instance.pk).values_list(
+                'length', 'width', 'height').first()
+        except Exception:
+            old = None
+        instance._old_size = old
+    else:
+        instance._old_size = None
+
+
+@receiver(post_save, sender=Product)
+def regenerate_drill_files_on_size_change(sender, instance, **kwargs):
+    """تولید خودکار فایل‌های سوراخ‌کاری پس از تغییر ابعاد پیش‌فرض محصول.
+
+    اگر خانوادهٔ سوراخ‌کاری روشن باشد و طول/عرض/ارتفاع تغییر کرده باشد،
+    مجموعهٔ scx/CUT/اتصال‌ها بی‌درنگ با اندازهٔ تازه بازتولید می‌شود — بدون
+    هیچ دخالت دستی. خرابی سیگنال هرگز ذخیرهٔ محصول را نمی‌شکند."""
+    try:
+        old = getattr(instance, '_old_size', None)
+        new = (instance.length, instance.width, instance.height)
+        if old is None or old == new:
+            return
+        if not getattr(instance, 'drill_family', ''):
+            return
+        from .drill_store import regenerate
+        path = regenerate(instance)
+        if path:
+            logger.info('فایل‌های سوراخ‌کاری محصول %s برای اندازهٔ تازه %s '
+                        'بازتولید شد', instance.pk, new)
+    except Exception:
+        logger.exception('بازتولید سوراخ‌کاری محصول %s شکست خورد', instance.pk)
 
 
 @receiver(post_save, sender=OrderItem)
