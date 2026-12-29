@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import copy
 import hashlib
 
 from .core.assemble import blueprint_from_analysis
@@ -225,6 +226,92 @@ def bootstrap_product_blueprint(product, user=None,
             report['approved'] = False
             report['approve_error'] = str(e)
     return report, errors
+
+
+# ── ویرایشگر هندسی (مرحلهٔ دوم ممیزی — r72) ───────────────────────────
+
+def editor_revision(product):
+    """بازنگریِ مبنای ویرایش: پیش‌نویس اگر هست، وگرنه نسخهٔ تأییدشده.
+
+    خروجی: None یا (بازنگری، 'draft' | 'approved')."""
+    rev = draft_revision(product)
+    if rev is not None:
+        return rev, 'draft'
+    rev = approved_revision(product)
+    if rev is not None:
+        return rev, 'approved'
+    return None
+
+
+def editor_state(product):
+    """سند ویرایش + زمینهٔ بازبینی برای ویرایشگر (فقط خواندن).
+
+    خروجی: None یا دکشنری با سند خام (لنگر/جهت/اتصال با شناسهٔ پایدار)،
+    فهرست آیتم‌های هنوز-تأییدنشده و خطاهای اسکیمای سندِ فعلی."""
+    base = editor_revision(product)
+    if base is None:
+        return None
+    rev, shown = base
+    doc = copy.deepcopy(rev.data)
+    _errors, (parts, joints) = unapproved_items(rev)
+    _, schema_errors = validate_blueprint(doc)
+    return {
+        'revision': rev, 'shown': shown, 'doc': doc,
+        'unapproved_parts': parts, 'unapproved_joints': joints,
+        'schema_errors': schema_errors,
+    }
+
+
+def preview_blueprint(product, doc, given=None):
+    """پیش‌نمایش نقشهٔ ویرایش‌شده بدون ذخیره — اعتبارسنجی + solve.
+
+    همان محرکی که تأیید را می‌پاید: خطای اسکیما/اتصال پیش از ذخیره دیده
+    می‌شود. هیچ رکوردی ساخته نمی‌شود.
+    خروجی: (solved یا None، خطاهای اسکیما)."""
+    if not isinstance(doc, dict):
+        raise RevisionError('سند نقشه باید آبجکت JSON باشد')
+    _, errors = validate_blueprint(doc)
+    if errors:
+        return None, errors
+    return solve(doc, given), []
+
+
+def approve_blueprint_items(product, kind, ids, user=None):
+    """تأیید آیتم‌به‌آیتم قطعه/اتصال مبهم (الزام ممیزی: تأیید صریح طراح).
+
+    مرز همان unapproved_items است: هر آیتمی که approved نیست (proposed یا
+    بی‌وضعیت) با تأیید صریح طراح approved می‌شود؛ آیتم‌های تأییدشده لمس
+    نمی‌شوند؛
+    هر تغییر = بازنگری تازه با origin=item_ok و parent=مبنای ویرایش —
+    اسنپ‌شات تغییرناپذیر و زنجیرهٔ ممیزی سالم. مبنای تغییر: پیش‌نویس اگر
+    هست وگرنه نسخهٔ تأییدشده (حاصل، پیش‌نویس تازه می‌شود؛ نسخهٔ فعال
+    هرگز لمس نمی‌شود).
+    خروجی: (بازنگری، تعداد تأییدشده‌ها)."""
+    if kind not in ('part', 'joint'):
+        raise RevisionError('نوع آیتم فقط part یا joint است')
+    base = editor_revision(product)
+    if base is None:
+        raise RevisionError('این محصول هنوز نقشهٔ هندسی ندارد')
+    base_rev, _shown = base
+    if isinstance(ids, str):
+        ids = [ids]
+    ids = {x for x in (ids or []) if isinstance(x, str)}
+    if not ids:
+        raise RevisionError('شناسه‌ای برای تأیید داده نشد')
+    key = 'parts' if kind == 'part' else 'joints'
+    doc = copy.deepcopy(base_rev.data)
+    changed = 0
+    for item in doc.get(key) or []:
+        # همان مرز unapproved_items: هر وضعیتی جز approved یعنی هنوز
+        # تأییدنشده (اسکیما وضعیت غایب را proposed می‌خواند)
+        if item.get('id') in ids and item.get('status') != 'approved':
+            item['status'] = 'approved'
+            changed += 1
+    if not changed:
+        # هیچ‌کدام از شناسه‌ها proposed نبود — رکورد تازه یعنی اتلاف ممیزی
+        return base_rev, 0
+    rev, _errors = save_revision(product, doc, origin='item_ok', user=user)
+    return rev, changed
 
 
 # ── خروجی ماشین‌کاری از نقشهٔ تأییدشده (فاز ۴ — سند §۸-۳) ─────────────

@@ -7598,6 +7598,166 @@ def product_geometry_draft_clear(request, product_id):
     return _geometry_redirect(product, request)
 
 
+# ── ویرایشگر هندسی (مرحلهٔ دوم ممیزی — r72) ───────────────────────────
+# ویرایش نقشه از طریق بازنگری‌ها انجام می‌شود؛ ویرایشگر قدیمی
+# drill_connections هرگز منبع ذخیرهٔ نقشه نیست.
+
+def _geometry_json_body(request):
+    """بدنهٔ JSON درخواست ویرایشگر؛ خروجی (دیکشنری، None) یا (None، خطا)."""
+    import json
+    try:
+        body = json.loads(request.body.decode('utf-8') or '{}')
+    except (ValueError, UnicodeDecodeError):
+        return None, JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'بدنهٔ درخواست JSON معتبر نیست'}]}, status=400)
+    if not isinstance(body, dict):
+        return None, JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'بدنهٔ درخواست JSON معتبر نیست'}]}, status=400)
+    return body, None
+
+
+@login_required
+@admin_required
+def product_geometry_edit(request, product_id):
+    """GET سند نقشهٔ در حال ویرایش — مبنای ویرایشگر هندسی.
+
+    مبنای ویرایش: پیش‌نویس اگر هست، وگرنه نسخهٔ تأییدشده. سند خام (لنگر،
+    جهت، اتصال با شناسهٔ پایدار k) برای ویرایش برمی‌گردد به‌همراه فهرست
+    آیتم‌های هنوز-تأییدنشده. بدون نقشه → 404."""
+    from geometry.services import editor_state
+    product = get_object_or_404(Product, pk=product_id)
+    if request.method != 'GET':
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'فقط GET مجاز است'}]}, status=405)
+    state = editor_state(product)
+    if state is None:
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'این محصول هنوز نقشهٔ هندسی ندارد؛ '
+             'ابتدا بوت‌استرپ کنید.'}]}, status=404)
+    rev = state['revision']
+    return JsonResponse({
+        'ok': True,
+        'shown': state['shown'],
+        'revision': rev.number,
+        'doc': state['doc'],
+        'unapproved_parts': state['unapproved_parts'],
+        'unapproved_joints': state['unapproved_joints'],
+        'schema_errors': state['schema_errors'],
+    })
+
+
+@login_required
+@admin_required
+@require_POST
+def product_geometry_edit_preview(request, product_id):
+    """پیش‌نمایش زندهٔ نقشهٔ ویرایش‌شده بدون ذخیره — اعتبارسنجی + solve.
+
+    بدنهٔ JSON: {"doc": نقشهٔ ویرایش‌شده, "given": {?پارامتر}}. هیچ رکوردی
+    ساخته نمی‌شود؛ طراح خطای اسکیما/اتصال و جابه‌جایی سوراخ‌های وابسته را
+    پیش از ذخیره می‌بیند — همان محرکی که تأیید را می‌پاید."""
+    from geometry.payload import blueprint_studio_payload
+    from geometry.services import RevisionError, editor_revision, preview_blueprint
+    product = get_object_or_404(Product, pk=product_id)
+    body, err = _geometry_json_body(request)
+    if err:
+        return err
+    if not isinstance(body.get('doc'), dict):
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'سند نقشه (doc) الزامی است'}]}, status=400)
+    given = body.get('given') if isinstance(body.get('given'), dict) else None
+    base = editor_revision(product)
+    if base is None:
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'این محصول هنوز نقشهٔ هندسی ندارد؛ '
+             'ابتدا بوت‌استرپ کنید.'}]}, status=404)
+    try:
+        solved, schema_errors = preview_blueprint(product, body['doc'], given)
+    except RevisionError as e:
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': str(e)}]}, status=400)
+    if solved is None:
+        return JsonResponse({'ok': False, 'errors': schema_errors})
+    if not solved.get('ok'):
+        return JsonResponse({'ok': False, 'errors': solved.get('errors') or []})
+    payload = blueprint_studio_payload(product, solved, base[0],
+                                       shown='preview')
+    if payload is None:
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'نقشه قطعه‌ای ندارد یا حل نشد'}]})
+    return JsonResponse(payload)
+
+
+@login_required
+@admin_required
+@require_POST
+def product_geometry_edit_save(request, product_id):
+    """ذخیرهٔ نقشهٔ ویرایش‌شده = بازنگری تازه به‌عنوان پیش‌نویس.
+
+    نسخهٔ تأییدشده هرگز تغییر نمی‌کند و زنجیرهٔ ممیزی حفظ می‌شود (parent).
+    پیش‌نویس جای آزمایش طراح است: حتی با خطای اسکیما ذخیره می‌شود اما
+    خطاها صادقانه برمی‌گردند و تأیید همان گارد solve را دارد. سند فقط از
+    طریق بازنگری ذخیره می‌شود — نه drill_connections."""
+    from geometry.services import RevisionError, save_revision
+    product = get_object_or_404(Product, pk=product_id)
+    body, err = _geometry_json_body(request)
+    if err:
+        return err
+    try:
+        rev, schema_errors = save_revision(
+            product, body.get('doc'), origin='edit', user=request.user)
+    except RevisionError as e:
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': str(e)}]}, status=400)
+    return JsonResponse({
+        'ok': True,
+        'revision': rev.number,
+        'schema_errors': schema_errors,
+        'message': f'بازنگری #{rev.number} به‌عنوان پیش‌نویس ذخیره شد؛ '
+                   'نسخهٔ تأییدشده تغییر نکرد. برای فعال‌سازی، بازنگری را تأیید کنید.',
+    })
+
+
+@login_required
+@admin_required
+@require_POST
+def product_geometry_approve_item(request, product_id):
+    """تأیید آیتم‌به‌آیتم قطعه/اتصال مبهم — بازنگری تازه با origin=item_ok.
+
+    طراح صریحاً هر مورد مبهم بوت‌استرپ را تأیید می‌کند؛ تا همهٔ آیتم‌ها
+    تأیید نشوند خروجی ماشین تولید نمی‌شود (r68)."""
+    from geometry.services import (RevisionError, approve_blueprint_items,
+                                   draft_revision, unapproved_items)
+    product = get_object_or_404(Product, pk=product_id)
+    body, err = _geometry_json_body(request)
+    if err:
+        return err
+    kind = body.get('kind')
+    ids = body.get('ids')
+    if isinstance(ids, str):
+        ids = [ids]
+    if kind not in ('part', 'joint') or not isinstance(ids, list) or not ids:
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'kind باید part یا joint باشد و '
+             'شناسهٔ آیتم(ها) الزامی است'}]}, status=400)
+    try:
+        rev, n = approve_blueprint_items(product, kind, ids,
+                                         user=request.user)
+    except RevisionError as e:
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': str(e)}]}, status=400)
+    current = draft_revision(product) or rev
+    _errors, (parts, joints) = unapproved_items(current)
+    return JsonResponse({
+        'ok': True,
+        'approved': n,
+        'revision': current.number,
+        'unapproved_parts': parts,
+        'unapproved_joints': joints,
+        'message': (f'{n} آیتم تأیید شد — بازنگری #{current.number}.'
+                    if n else 'این شناسه‌ها در وضعیت proposed نبودند؛ چیزی تغییر نکرد.'),
+    })
+
+
 # ------------------------------------------------------------------
 # استودیو اسمبل — رسپی پارامتریک قابل‌ویرایشِ طراح (r33)
 # ------------------------------------------------------------------

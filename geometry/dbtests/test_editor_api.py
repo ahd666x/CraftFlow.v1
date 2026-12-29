@@ -1,0 +1,320 @@
+# -*- coding: utf-8 -*-
+"""تست API ویرایشگر هندسی (مرحلهٔ دوم ممیزی — r72).
+
+سناریوهای ممیزی:
+  - GET سند ویرایش: مبنای پیش‌نویس/تأییدشده + فهرست آیتم‌های مبهم
+  - پیش‌نمایش solve بدون ذخیره (هیچ رکوردی ساخته نمی‌شود)
+  - ذخیره = بازنگری تازه (پیش‌نویس)؛ نسخهٔ تأییدشده هرگز تغییر نمی‌کند
+  - ویرایشگر قدیمی drill_connections منبع ذخیرهٔ نقشه نیست
+  - تأیید آیتم‌به‌آیتم با شناسهٔ پایدار → بازنگری origin=item_ok
+  - بعد از تأیید همهٔ آیتم‌ها + تأیید بازنگری، گرهٔ تولید (r68) باز می‌شود
+"""
+
+import copy
+import json
+
+from django.test import TestCase
+from django.urls import reverse
+
+from geometry.services import (approved_revision, draft_revision,
+                               machine_files_for, save_revision)
+from geometry.tests._fixtures import cabinet
+from product.models import Product, ProductCategory
+
+
+def _product(name='ویرایشگر'):
+    cat, _ = ProductCategory.objects.get_or_create(name='دستهٔ هندسه')
+    return Product.objects.create(name=name, category=cat,
+                                  slug=f'geo-edit-{name}')
+
+
+def _admin(client):
+    from django.contrib.auth.models import User
+    client.force_login(User.objects.create_superuser('ed_admin', 'e@b.c', 'x'))
+
+
+def _get_doc(r):
+    return json.loads(r.content.decode('utf-8'))
+
+
+def _fresh(product):
+    """نمونهٔ تازهٔ محصول — رابطهٔ geometry_def کش‌شدهٔ نمونهٔ قبلی کهنه است."""
+    return Product.objects.get(pk=product.pk)
+
+
+class EditorGetTest(TestCase):
+    """GET سند ویرایش — درِ ورود ویرایشگر."""
+
+    def setUp(self):
+        self.p = _product()
+        save_revision(self.p, cabinet(), 'bootstrap')
+        from geometry.services import (approve_revision, clear_draft,
+                                       draft_revision)
+        approve_revision(self.p, draft_revision(self.p))
+        clear_draft(self.p)   # حالت «فقط نسخهٔ تأییدشده، بدون پیش‌نویس»
+        _admin(self.client)
+        self.url = reverse('product_geometry_edit', args=[self.p.pk])
+
+    def test_document_and_unapproved_lists(self):
+        r = self.client.get(self.url)
+        self.assertEqual(r.status_code, 200)
+        data = _get_doc(r)
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['shown'], 'approved')   # پیش‌نویسی نیست
+        self.assertEqual(data['revision'], 1)
+        doc = data['doc']
+        self.assertEqual(len(doc['parts']), 8)
+        self.assertEqual(len(doc['joints']), 4)
+        # آیتم‌های مبهم فیکسچر: قطعه‌های بی‌وضعیت (پیش‌فرض proposed) —
+        # تأیید بازنگری وضعیت آیتم‌ها را عوض نمی‌کند (تأیید آیتم جدا است)
+        self.assertIn('p_shelf2', [pid for pid, _ in data['unapproved_parts']])
+        self.assertIn('p_door', [pid for pid, _ in data['unapproved_parts']])
+        self.assertEqual(data['unapproved_joints'], [])   # اتصال‌ها تأییدشده‌اند
+        self.assertEqual(data['schema_errors'], [])
+
+    def test_draft_wins_over_approved(self):
+        doc = copy.deepcopy(cabinet())
+        doc['params'][1]['expr'] = 2100
+        save_revision(_fresh(self.p), doc, 'edit')
+        r = self.client.get(self.url)
+        data = _get_doc(r)
+        self.assertEqual(data['shown'], 'draft')
+        self.assertEqual(data['revision'], 2)
+        # سند پیش‌نویس ملاک ویرایش است، نه نسخهٔ تأییدشده
+        self.assertEqual(data['doc']['params'][1]['expr'], 2100)
+
+    def test_requires_login(self):
+        from django.contrib.auth.models import User
+        User.objects.filter(username='ed_admin').delete()
+        self.client.logout()
+        self.assertEqual(self.client.get(self.url).status_code, 302)
+
+    def test_404_without_blueprint(self):
+        p2 = _product('بی‌نقشه')
+        r = self.client.get(reverse('product_geometry_edit', args=[p2.pk]))
+        self.assertEqual(r.status_code, 404)
+
+
+class EditorPreviewTest(TestCase):
+    """پیش‌نمایش زنده — validate + solve بدون هیچ نوشتن."""
+
+    def setUp(self):
+        self.p = _product('پیش‌نمایش')
+        save_revision(self.p, cabinet(), 'bootstrap')
+        _admin(self.client)
+        self.url = reverse('product_geometry_edit_preview', args=[self.p.pk])
+        self.url_save = reverse('product_geometry_edit_save', args=[self.p.pk])
+
+    def _n_rev(self):
+        from geometry.models import GeometryRevision
+        return GeometryRevision.objects.filter(
+            definition__product=self.p).count()
+
+    def test_move_part_preview_moves_scene(self):
+        """جابه‌جایی قطعه در پیش‌نمایش دیده می‌شود؛ اتصال سالم می‌ماند."""
+        doc = copy.deepcopy(cabinet())
+        # طبقهٔ ثابت با اتصال j1 (coord=shelf1_y) بالا می‌رود
+        for p in doc['params']:
+            if p['key'] == 'shelf1_y':
+                p['expr'] = 700
+        r = self.client.post(self.url, data=json.dumps({'doc': doc}),
+                             content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        data = _get_doc(r)
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['report']['shown'], 'preview')
+        shelf = next(x for x in data['panels'] if x['name'] == 'طبقهٔ ثابت')
+        self.assertEqual(shelf['pos'][1], 700.0)
+        self.assertTrue(all(c['status']['ok'] for c in data['connections']),
+                        [c['id'] for c in data['connections']
+                         if not c['status']['ok']])
+        # پیش‌نمایش هیچ رکوردی نمی‌سازد
+        self.assertEqual(self._n_rev(), 1)
+
+    def test_preview_with_given_h2200_moves_dependent(self):
+        """مثال الزامی مأموریت: ارتفاع ۲۰۰۰→۲۲۰۰ — بدون ذخیره."""
+        doc = copy.deepcopy(cabinet())
+        r = self.client.post(
+            self.url,
+            data=json.dumps({'doc': doc, 'given': {'H': 2200.0}}),
+            content_type='application/json')
+        data = _get_doc(r)
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['bounds']['h'], 2200.0)
+        side = next(x for x in data['panels'] if x['name'] == 'وادار چپ')
+        self.assertEqual(side['length'], 2200.0)
+        self.assertTrue(all(c['status']['ok'] for c in data['connections']))
+        self.assertEqual(self._n_rev(), 1)
+
+    def test_preview_broken_doc_returns_errors_no_write(self):
+        doc = copy.deepcopy(cabinet())
+        doc['joints'][0]['a']['hole'] = 'h_nist'
+        r = self.client.post(self.url, data=json.dumps({'doc': doc}),
+                             content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        data = _get_doc(r)
+        self.assertFalse(data['ok'])
+        self.assertTrue(any('سوراخ' in e['message'] for e in data['errors']),
+                        data['errors'])
+        self.assertEqual(self._n_rev(), 1)
+
+    def test_preview_bad_json(self):
+        r = self.client.post(self.url, data='not json',
+                             content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_preview_requires_existing_blueprint(self):
+        p2 = _product('بی‌نقشه')
+        r = self.client.post(
+            reverse('product_geometry_edit_preview', args=[p2.pk]),
+            data=json.dumps({'doc': cabinet()}),
+            content_type='application/json')
+        self.assertEqual(r.status_code, 404)
+
+
+class EditorSaveTest(TestCase):
+    """ذخیره = بازنگری تازه؛ حفاظ نسخهٔ تأییدشده و زنجیرهٔ ممیزی."""
+
+    def setUp(self):
+        self.p = _product('ذخیره')
+        save_revision(self.p, cabinet(), 'bootstrap')
+        from geometry.services import approve_revision, draft_revision
+        approve_revision(self.p, draft_revision(self.p))
+        _admin(self.client)
+        self.url = reverse('product_geometry_edit_save', args=[self.p.pk])
+
+    def _n_rev(self):
+        from geometry.models import GeometryRevision
+        return GeometryRevision.objects.filter(
+            definition__product=self.p).count()
+
+    def test_save_creates_draft_approved_untouched(self):
+        approved_before = approved_revision(self.p)
+        doc = copy.deepcopy(cabinet())
+        for p in doc['params']:
+            if p['key'] == 'shelf1_y':
+                p['expr'] = 700
+        r = self.client.post(self.url, data=json.dumps({'doc': doc}),
+                             content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        data = _get_doc(r)
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['schema_errors'], [])
+        self.assertEqual(data['revision'], 2)
+        # پیش‌نویس تازه مبنای نمایش است؛ نسخهٔ تأییدشده سر جایش
+        draft = draft_revision(_fresh(self.p))
+        self.assertEqual(draft.number, 2)
+        self.assertEqual(draft.origin, 'edit')
+        self.assertEqual(draft.parent.number, 1)   # زنجیرهٔ ممیزی
+        self.assertEqual(draft.data['params'][5]['expr'], 700)
+        self.assertEqual(approved_revision(self.p).pk, approved_before.pk)
+        self.assertEqual(approved_revision(self.p).data['params'][5]['expr'],
+                         484)
+
+    def test_save_never_touches_legacy_drill_connections(self):
+        """الزام ممیزی: ویرایشگر قدیمی منبع ذخیرهٔ نقشه نیست — ستون قدیمی
+        drill_connections در این مسیر هرگز نوشته نمی‌شود."""
+        doc = copy.deepcopy(cabinet())
+        r = self.client.post(self.url, data=json.dumps({'doc': doc}),
+                             content_type='application/json')
+        self.assertTrue(_get_doc(r)['ok'])
+        self.p.refresh_from_db()
+        self.assertIsNone(self.p.drill_connections)
+        self.assertEqual(self._n_rev(), 2)
+
+    def test_save_rejects_doc_without_parts(self):
+        r = self.client.post(self.url,
+                             data=json.dumps({'doc': {'parts': []}}),
+                             content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+        self.assertFalse(_get_doc(r)['ok'])
+        self.assertEqual(self._n_rev(), 1)
+
+    def test_save_broken_draft_is_draft_not_approved(self):
+        """پیش‌نویس جای آزمایش است: سند با خطای اسکیما ذخیره می‌شود اما
+        تأییدشده نمی‌شود و صادقانه خطا برمی‌گرداند."""
+        doc = copy.deepcopy(cabinet())
+        doc['joints'][0]['a']['hole'] = 'h_nist'
+        r = self.client.post(self.url, data=json.dumps({'doc': doc}),
+                             content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        data = _get_doc(r)
+        self.assertTrue(data['ok'])          # ذخیره شد (پیش‌نویس)
+        self.assertTrue(data['schema_errors'])   # اما خطاها صادقانه گزارش شد
+        self.assertEqual(draft_revision(_fresh(self.p)).number, 2)
+        self.assertEqual(approved_revision(_fresh(self.p)).number, 1)
+
+
+class ApproveItemTest(TestCase):
+    """تأیید آیتم‌به‌آیتم با شناسهٔ پایدار — بازنگری origin=item_ok."""
+
+    def setUp(self):
+        self.p = _product('تأیید-آیتم')
+        save_revision(self.p, cabinet(), 'bootstrap')
+        _admin(self.client)
+        self.url = reverse('product_geometry_approve_item', args=[self.p.pk])
+
+    def _n_rev(self):
+        from geometry.models import GeometryRevision
+        return GeometryRevision.objects.filter(
+            definition__product=self.p).count()
+
+    def _post(self, kind, ids):
+        return self.client.post(
+            self.url, data=json.dumps({'kind': kind, 'ids': ids}),
+            content_type='application/json')
+
+    def test_approve_part_flips_status(self):
+        r = self._post('part', ['p_shelf2'])
+        self.assertEqual(r.status_code, 200)
+        data = _get_doc(r)
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['approved'], 1)
+        draft = draft_revision(_fresh(self.p))
+        self.assertEqual(draft.origin, 'item_ok')
+        statuses = {p['id']: p.get('status') for p in draft.data['parts']}
+        self.assertEqual(statuses['p_shelf2'], 'approved')
+        # بقیه دست‌نخورده: فیکسچر وضعیت را نمی‌نویسد (پیش‌فرض اسکیما =
+        # proposed) — عوض‌نشدنی‌شان یعنی همان بی‌وضعیتی
+        self.assertIn(statuses['p_shelf3'], (None, 'proposed'))
+        # فهرست باقی‌مانده برای UI
+        ids_left = [pid for pid, _ in data['unapproved_parts']]
+        self.assertNotIn('p_shelf2', ids_left)
+        self.assertIn('p_shelf3', ids_left)
+
+    def test_approve_idempotent_no_new_revision(self):
+        self._post('part', ['p_shelf2'])
+        n = self._n_rev()
+        r = self._post('part', ['p_shelf2'])   # دیگر proposed نیست
+        data = _get_doc(r)
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['approved'], 0)
+        self.assertEqual(self._n_rev(), n)      # رکورد تازه = اتلاف ممیزی
+
+    def test_invalid_kind_rejected(self):
+        r = self._post('panel', ['p_shelf2'])
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(self._n_rev(), 1)
+
+    def test_approve_joints_by_stable_id(self):
+        """تأیید اتصال با شناسهٔ پایدار نقشه (نه شمارهٔ نمایشی)."""
+        r = self._post('joint', ['j1'])
+        data = _get_doc(r)
+        self.assertEqual(data['approved'], 0)   # j1 از اول تأییدشده بود
+        self.assertEqual(self._n_rev(), 1)
+
+    def test_full_approval_opens_production_gate(self):
+        """تأیید همهٔ آیتم‌های مبهم + تأیید بازنگری → خروجی ماشین آزاد."""
+        self._post('part', ['p_shelf2', 'p_shelf3', 'p_door', 'p_loose1'])
+        self.assertEqual(self._n_rev(), 2)
+        p_fresh = _fresh(self.p)
+        self.assertIsNone(approved_revision(p_fresh))   # هنوز تأییدنشده
+        self.assertIsNone(machine_files_for(p_fresh))   # نسخهٔ تأییدشده نیست
+        from geometry.services import approve_revision
+        approve_revision(p_fresh, draft_revision(p_fresh))
+        outcome = machine_files_for(_fresh(self.p))
+        self.assertIsNotNone(outcome)
+        files, manifest, errors = outcome
+        self.assertEqual(errors, [])
+        self.assertTrue(files)   # گره باز شد — خروجی تولید می‌شود
+        self.assertTrue(manifest['connections'])
