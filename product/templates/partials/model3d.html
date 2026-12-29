@@ -1,7 +1,10 @@
-{% comment %}نمای سه‌بعدی + ترسیم پارامتریک ۲بعدی — حالت فرمول ساخت یا رسپی؛ ورودی: product{% endcomment %}
-{% load static %}
-{% if product.model3d_enabled %}
-{% if product.model3d_family or product.model3d_recipe or product.bom.all %}
+{% comment %}نمای سه‌بعدی + ترسیم پارامتریک ۲بعدی — ورودی: product.
+شرط نمایش از برچسب واحد model3d_state می‌آید (مأموریت §۳): محصول نقشهٔ
+تأییدشدهٔ موتور هندسی حتی بدون رسپی قدیمی/BOM نمایش می‌یابد و محصولِ
+موتورِ بدون-تأیید هیچ‌گاه از مسیر قدیمی رندر نمی‌شود.{% endcomment %}
+{% load static model3d_state %}
+{% model3d_state product as m3s %}
+{% if m3s.viewable %}
 <div class="m3d" data-url="{% url 'product_model3d_json' product.slug %}">
   <div class="m3d-head">
     <span class="m3d-title">نمای سه‌بعدی</span>
@@ -18,11 +21,11 @@
     <span class="m3d-hint" hidden>برای چرخش بکشید</span>
   </div>
   <div class="m3d-legend" hidden></div>
+  <div class="m3d-error" hidden></div>
 </div>
-<link rel="stylesheet" href="{% static 'model3d/m3d.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'model3d/m3d.css' %}?v=2">
 <script type="importmap">
 { "imports": { "three": "/static/model3d/three.module.min.js", "three/addons/": "/static/model3d/addons/" } }
 </script>
-<script type="module" src="{% static 'model3d/model3d.js' %}?v=38"></script>
-{% endif %}
+<script type="module" src="{% static 'model3d/model3d.js' %}?v=40"></script>
 {% endif %}

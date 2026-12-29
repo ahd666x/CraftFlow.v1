@@ -88,12 +88,24 @@ def _check_rev(defn, rev):
         raise RevisionError('بازنگری متعلق به این محصول نیست')
 
 
-def approve_revision(product, rev=None, user=None) -> GeometryRevision:
-    """تأیید یک بازنگری — فقط با solve سالم در پارامترهای پیش‌فرض.
+def _log_event(defn, action, rev=None, user=None, note=''):
+    """ثبت رویداد ممیزی چرخهٔ نسخه (مأموریت §۲/§۱۲)."""
+    from .models import ApprovalEvent
+    ApprovalEvent.objects.create(
+        definition=defn, revision=rev, user=user, action=action, note=note)
 
-    خطای solve = رد تأیید (اتصال تأییدشدهٔ شکسته، سوراخ بیرون بدنه و…).
-    هشدارها (اتصال پیشنهادی، قطعهٔ بی‌لنگر) مانع تأیید نیستند — صادقانه
-    در صفحه دیده می‌شوند."""
+
+def approve_revision(product, rev=None, user=None,
+                     override_reason=None) -> GeometryRevision:
+    """تأیید یک بازنگری — سخت‌گیرانه (مأموریت §۱۲).
+
+    شرایط:
+    - solve در پارامترهای پیش‌فرض سالم باشد (اتصال تأییدشدهٔ شکسته = رد)؛
+    - قطعه/اتصال «proposed» (مبهم) باقی نمانده باشد — نسخه‌ای که آیتم مؤثرش
+      هنوز تأییدنشده است بدون تأیید صریح وارد تولید/انتشار نمی‌شود.
+
+    اورراید مدیریتی فقط با دلیل صریح؛ کاربر، دلیل و زمان در ApprovalEvent
+    ثبت می‌شود (نادیده‌گرفتن هشدار بدون ردی ممنوع است)."""
     defn = get_definition(product)
     if rev is None:
         rev = defn.draft
@@ -103,9 +115,20 @@ def approve_revision(product, rev=None, user=None) -> GeometryRevision:
         raise RevisionError(
             'تأیید ممکن نیست؛ solve خطا دارد: '
             + '؛ '.join(e['message'] for e in res['errors'][:5]))
+    errors, (parts, joints) = unapproved_items(rev)
+    if errors and not override_reason:
+        raise RevisionError(
+            'تأیید ممکن نیست؛ این نسخه هنوز '
+            f'{len(parts)} قطعه و {len(joints)} اتصال تأییدنشده (proposed) '
+            'دارد. ابتدا از استودیو آیتم‌ها را تأیید کنید؛ برای تأیید با '
+            'این وضعیت، «دلیل اورراید» الزامی است. '
+            + '؛ '.join(e['message'] for e in errors[:3]))
     defn.approved = rev
     defn.status = 'approved'
     defn.save(update_fields=['approved', 'status', 'updated_at'])
+    _log_event(defn, 'approve_override' if (errors and override_reason)
+               else 'approve', rev=rev, user=user,
+               note=override_reason or '')
     return rev
 
 
@@ -113,10 +136,10 @@ def rollback_revision(product, target: GeometryRevision,
                       user=None) -> GeometryRevision:
     """بازگشت به نسخهٔ قبلی = بازنگری تازه با دادهٔ هدف (بدون تخریب تاریخچه).
 
-    r69 (ایراد ممیزی ۴ — اثبات‌شده): پیش از این نسخهٔ شکسته با rollback
-    فعال می‌شد (solve دوباره اجرا نمی‌شد؛ در ممیزی، نسخهٔ با اتصال +۵۰۰میلی
-    کج فعال شد و solve نسخهٔ فعال خطادار بود → مشتری 404 و تولید متوقف).
-    اکنون rollback همان گارد تأیید را دارد: هدف باید solve-سالم باشد."""
+    r69 (ایراد ممیزی ۴): هدف باید solve-سالم باشد — گرهٔ r68 پیش از این
+    فقط تولید را می‌بست و rollback نسخهٔ معیوب را فعال می‌کرد.
+    گرهٔ آیتم‌های مبهم همان تأیید است (§۱۳): بازگشت به نسخه‌ای با
+    قطعه/اتصال proposed بدون اورراید رد می‌شود."""
     defn = get_definition(product)
     _check_rev(defn, target)
     res = solve(target.data)
@@ -124,6 +147,12 @@ def rollback_revision(product, target: GeometryRevision,
         raise RevisionError(
             'بازگشت ممکن نیست؛ نسخهٔ هدف در solve خطا دارد: '
             + '؛ '.join(e['message'] for e in res['errors'][:5]))
+    errors, _items = unapproved_items(target)
+    if errors:
+        raise RevisionError(
+            'بازگشت ممکن نیست؛ نسخهٔ هدف دارای قطعه/اتصال تأییدنشده '
+            '(proposed) است: '
+            + '؛ '.join(e['message'] for e in errors[:3]))
     doc = dict(target.data)
     number = _next_number(defn)
     rev = GeometryRevision.objects.create(
@@ -135,6 +164,7 @@ def rollback_revision(product, target: GeometryRevision,
     defn.status = 'approved'
     defn.draft = rev
     defn.save(update_fields=['approved', 'status', 'draft', 'updated_at'])
+    _log_event(defn, 'rollback', rev=rev, user=user)
     return rev
 
 

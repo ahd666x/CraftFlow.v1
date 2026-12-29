@@ -123,9 +123,13 @@ class Model3DEndpointTests(TestCase):
         self.assertEqual(len(data['parts']), 4)
 
     def test_disabled_product_is_404(self):
+        """غیرفعال = خطای ساختاریافتهٔ not_published (مأموریت §۴) —
+        کد خطای قابل‌تفکیک به‌جای ۴۰۴ مبهم."""
         self.product.model3d_enabled = False
         self.product.save()
-        self.assertEqual(self.client.get(self.url).status_code, 404)
+        r = self.client.get(self.url)
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()['error']['code'], 'not_published')
 
     def test_unknown_slug_is_404(self):
         self.assertEqual(self.client.get(reverse('product_model3d_json', args=['نامعلوم-۱۲۳'])).status_code, 404)

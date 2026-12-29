@@ -110,3 +110,46 @@ class GeometryRevision(models.Model):
         if self.pk and GeometryRevision.objects.filter(parent=self).exists():
             raise RuntimeError('بازنگری‌ای بر این نسخه نشسته؛ حذف مجاز نیست')
         return super().delete(*args, **kwargs)
+
+
+class ApprovalEvent(models.Model):
+    """رویداد ممیزی چرخهٔ نسخه (مأموریت §۲ و §۱۲).
+
+    تأیید، انتشار، خروج از فروشگاه و «تأیید با اورراید» — هرکدام با کاربر،
+    دلیل و زمان ثبت می‌شوند؛ نادیده‌گرفتن هشدار بدون ردی از این جدول
+    عبور نمی‌کند. بازنگری‌ها تغییرناپذیرند، پس ممیزیِ اقدام‌ها این‌جاست."""
+
+    ACTION_CHOICES = [
+        ('approve', 'تأیید نسخه'),
+        ('approve_override', 'تأیید با اورراید (آیتم مبهم باقی‌مانده)'),
+        ('publish', 'انتشار در فروشگاه'),
+        ('unpublish', 'خروج از فروشگاه'),
+        ('rollback', 'بازگشت به نسخهٔ قبلی'),
+    ]
+
+    definition = models.ForeignKey(
+        ProductDefinition, on_delete=models.CASCADE,
+        related_name='approval_events', verbose_name='تعریف',
+    )
+    revision = models.ForeignKey(
+        GeometryRevision, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+', verbose_name='بازنگری',
+    )
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='geometry_approval_events', verbose_name='کاربر',
+    )
+    action = models.CharField(max_length=20, choices=ACTION_CHOICES,
+                              verbose_name='اقدام')
+    note = models.TextField(blank=True, default='', verbose_name='توضیح')
+    created_at = models.DateTimeField(auto_now_add=True,
+                                      verbose_name='زمان')
+
+    class Meta:
+        verbose_name = 'رویداد چرخهٔ نسخه'
+        verbose_name_plural = 'رویدادهای چرخهٔ نسخه'
+        ordering = ['-created_at']
+
+    def __str__(self):
+        rev = f'#{self.revision.number}' if self.revision_id else '—'
+        return f'{self.get_action_display()} {rev} ({self.created_at:%H:%M %d-%m})'

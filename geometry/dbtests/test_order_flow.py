@@ -75,9 +75,9 @@ class OrderDrillFlowTest(TestCase):
         shutil.rmtree(_orders_root(), ignore_errors=True)
         self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'm6-dayan32')
         bootstrap_product_blueprint(self.p)
-        approve_revision(self.p, draft_revision(self.p))
-        # کار واقعی طراح: تأیید آیتم‌های مبهم بوت‌استرپ (ویرایشگر r72+ همین
-        # را UI دارد؛ پیش از r68 آیتم‌های proposed بی‌گارد وارد خروجی می‌شدند)
+        # کار واقعی طراح: تأیید آیتم‌های مبهم بوت‌استرپ و فعال‌سازی نسخه
+        # (ویرایشگر r72+ همین را UI دارد؛ گرهٔ §۱۲: تأییدِ آیتم‌دار پیش از
+        # این مرحله ممکن نیست)
         from geometry.dbtests._helpers import approve_all_blueprint_items
         approve_all_blueprint_items(self.p)
 
@@ -231,8 +231,9 @@ class OrderDrillFlowTest(TestCase):
     def test_ambiguous_product_gets_no_output_mandatory(self):
         """تست اجباری مرحلهٔ ۴: محصول دارای قطعهٔ مبهم نباید خروجی بگیرد.
 
-        قبل از approve_all_blueprint_items: بوت‌استرپ → تأیید بازنگری →
-        machine_files_for باید خطای «تأیید نشده» بدهد و فایل نسازد."""
+        بوت‌استرپ → تأیید با اورراید (آیتم مبهم باقی مانده) → حتی نسخهٔ
+        تأییدشده هم با آیتم مبهم خروجی تولید نمی‌کند (گرهٔ r68 مستقل از
+        تأیید نسخه)؛ سپس تأیید آیتم‌ها → خروجی آزاد."""
         from geometry.services import (bootstrap_product_blueprint,
                                         approve_revision, draft_revision,
                                         machine_files_for)
@@ -243,7 +244,12 @@ class OrderDrillFlowTest(TestCase):
         cat, _ = ProductCategory.objects.get_or_create(name='هندسه-مبهم')
         p2 = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'm6-ambiguous')
         bootstrap_product_blueprint(p2)
-        approve_revision(p2, draft_revision(p2))
+        # تأییدِ بدون اورراید رد می‌شود (§۱۲)؛ با اورراید ثبت‌شده ممکن است
+        from geometry.services import RevisionError
+        with self.assertRaises(RevisionError):
+            approve_revision(p2, draft_revision(p2))
+        approve_revision(p2, draft_revision(p2),
+                         override_reason='بررسی خروجی پیش از تأیید آیتم‌ها')
         outcome = machine_files_for(p2)
         self.assertIsNotNone(outcome)
         files, manifest, errors = outcome

@@ -228,6 +228,54 @@ function syncDimsChip(root) {
   if (root._m3d3d) root._m3d3d.setDims(on);
 }
 
+/* ── نمایش خطا (مأموریت §۱۴): هیچ خطای مهمی فقط در Console نمی‌ماند ── */
+function errBox(root) {
+  let el = root.querySelector('.m3d-error');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'm3d-error';
+    root.appendChild(el);
+  }
+  return el;
+}
+function showM3dError(root, items) {
+  const box = errBox(root);
+  const list = (items || []).map((e) => {
+    const msg = (e && (e.message || e.error?.message)) || String(e || '');
+    const where = e && e.where ? `<b dir="ltr">${e.where}</b>: ` : '';
+    const code = e && e.code ? ` <small dir="ltr">(${e.code})</small>` : '';
+    return `<div>• ${where}${msg}${code}</div>`;
+  }).join('');
+  box.innerHTML = list || '<div>• خطای ناشناخته</div>';
+  box.hidden = false;
+}
+function clearM3dError(root) {
+  const box = root.querySelector('.m3d-error');
+  if (box) { box.hidden = true; box.innerHTML = ''; }
+}
+/* خطای ساختاریافتهٔ API را به فهرست قابل‌نمایش تبدیل می‌کند؛
+   body: {ok:false, error:{code,message}, errors:[…], warnings:[…]} */
+async function apiErrorItems(res) {
+  let body = null;
+  try { body = await res.json(); } catch { /* بدنهٔ JSON نیست */ }
+  if (body && body.error) {
+    return [{ code: body.error.code, message: body.error.message }]
+      .concat(body.errors || []).concat(body.warnings || []);
+  }
+  if (body && Array.isArray(body.errors) && body.errors.length) return body.errors;
+  return [{ message: `پاسخ سرور نامعتبر است (HTTP ${res.status})` }];
+}
+
+/* رنگ نقش‌ها برای حالت بدون بافت (خطای بارگذاری Texture) */
+const WOOD_FALLBACK = {
+  shelf: 0xd9b98c, panel_v: 0xc9a36e, back: 0xe4d4b8, post: 0xb98d55,
+  door: 0xefe3cf, top: 0xd9b98c, bottom: 0xd9b98c, stretcher: 0xb98d55,
+  side: 0xc9a36e, stretcher2: 0xb98d55, backboard: 0xe4d4b8,
+  box_top: 0xd9b98c, box_bottom: 0xd9b98c, box_side: 0xc9a36e,
+  drawer_front: 0xefe3cf, drawer_box: 0xc9a36e, drawer_bottom: 0xe4d4b8,
+  part: 0xd9b98c,
+};
+
 /* ── صحنهٔ سه‌بعدی (تنبل‌وار، فقط با WebGL) ─────────────────────── */
 async function start3D(root, data, model) {
   const THREE = await import('three');
@@ -265,10 +313,19 @@ async function start3D(root, data, model) {
 
   // بافت چوب؛ اگر لود نشد رنگ ساده. بافت آپلودی هر متریال (data.tex) جایگزین می‌شود
   const texLoader = new THREE.TextureLoader();
-  const woodTex = texLoader.load('/static/model3d/wood.jpg', () => needsRender = true);
+  let needsRender = true;
+  let woodFailed = false;          // بافت لود نشد → متریال سادهٔ رنگی
+  let lastModel = null;            // برای بازسازی مش‌ها پس از خطای بافت
+  const woodTex = texLoader.load('/static/model3d/wood.jpg',
+    () => { needsRender = true; },
+    undefined,
+    () => {                          // خطای بارگذاری Texture — بی‌صدا نمی‌ماند
+      woodFailed = true;
+      needsRender = true;
+      if (lastModel) fillParts(lastModel);
+    });
   woodTex.colorSpace = THREE.SRGBColorSpace;
   woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
-  let needsRender = true;
 
   const mats = {};
   const texCache = {};
@@ -285,8 +342,15 @@ async function start3D(root, data, model) {
     return texCache[mat];
   };
   const materialFor = (role, mat) => {
-    const key = role + '|' + (mat || '');
+    const key = role + '|' + (mat || '') + (woodFailed ? '|plain' : '');
     if (!mats[key]) {
+      if (woodFailed) {
+        // بافت در دسترس نیست — رنگ نقش (FILL ۲بعدی) به‌جای مش سیاه
+        mats[key] = new THREE.MeshStandardMaterial({
+          color: WOOD_FALLBACK[role] || 0xd9b98c, roughness: 0.85, metalness: 0.0,
+        });
+        return mats[key];
+      }
       const t = (texOf(mat) || woodTex).clone();
       t.needsUpdate = true;
       t.repeat.set(1.4, 1.4);
@@ -408,6 +472,7 @@ async function start3D(root, data, model) {
       controls.minDistance = CAM0.dist * 0.35;
       controls.maxDistance = CAM0.dist * 3.2;
     }
+    lastModel = m;               // برای بازسازی پس از خطای بافت
     needsRender = true;
   };
   applyModel(model);
@@ -452,6 +517,11 @@ async function start3D(root, data, model) {
   };
   sizeIt();
   new ResizeObserver(sizeIt).observe(host);
+  /* اگر صحنه در تب/محیط مخفی ساخته شده باشد، پس از آشکار شدن دوباره
+     اندازه‌گیری و رندر انجام می‌شود (مأموریت §۱۵) */
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { sizeIt(); needsRender = true; }
+  });
 
   const chipDims = root.querySelector('[data-m3d="dims"]');
   if (chipDims) chipDims.addEventListener('click', () => {
@@ -571,7 +641,9 @@ function syncControls(root, data) {
 let _m3dAbort = null;
 async function refresh(root) {
   /* حالت فروشگاه: GET با پارامترهای query. حالت استودیو: POST با رسپیِ در حال
-     ویرایش + مقادیر اسلایدرها تا پیش‌نمایش دقیقاً با همان موتور سرور حساب شود. */
+     ویرایش + مقادیر اسلایدرها تا پیش‌نمایش دقیقاً با همان موتور سرور حساب شود.
+     خطاها هرگز بی‌صدا نمی‌مانند (مأموریت §۱۴): در استودیو به پنل خطا، در
+     فروشگاه به جعبهٔ خطای ویجت می‌روند. */
   const postUrl = root.dataset.postUrl;
   const qs = new URLSearchParams(root._m3dVals || {}).toString();
   try {
@@ -588,23 +660,30 @@ async function refresh(root) {
     }
     const res = await fetch(postUrl || `${root.dataset.url}?${qs}`, opts);
     if (!res.ok) {
-      if (res.status === 400 && typeof root._m3dOnErrors === 'function') {
-        const err = await res.json().catch(() => null);
-        if (err && err.errors) root._m3dOnErrors(err.errors);
-      }
+      const items = await apiErrorItems(res);
+      if (typeof root._m3dOnErrors === 'function') root._m3dOnErrors(items);
+      else showM3dError(root, items);
       return;
     }
     const data = await res.json();
     if (!data.ok) {
-      if (typeof root._m3dOnErrors === 'function') root._m3dOnErrors(data.errors || []);
+      const items = data.error
+        ? [{ code: data.error.code, message: data.error.message }, ...(data.errors || [])]
+        : (data.errors || []);
+      if (typeof root._m3dOnErrors === 'function') root._m3dOnErrors(items);
+      else showM3dError(root, items);
       return;
     }
-    if (data.mode !== 'recipe') return;
+    if (data.mode !== 'recipe') {
+      showM3dError(root, [{ message: 'پاسخ سرور قابل رندر نیست (حالت ناشناخته)' }]);
+      return;
+    }
     root._m3dLoaded = true;
     root._m3dData = data;
     const empty = root.querySelector('.m3d-stage .m3d-empty');
     if (empty) empty.remove();
     if (typeof root._m3dOnErrors === 'function') root._m3dOnErrors(data.errors || []);
+    else clearM3dError(root);
     const model = modelFromRecipe(data);
     draw2D(root, data, flipFor2D(model));
     drawLegendRecipe(root, data);
@@ -612,7 +691,12 @@ async function refresh(root) {
     syncControls(root, data);
     syncDimsChip(root);
     if (root._m3d3d) root._m3d3d.update(model);
-  } catch { /* لغو درخواست قبلی یا قطعی شبکه — بی‌صدا */ }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;   // لغو درخواست قبلی — طبیعی
+    const msg = [{ message: 'خطای شبکه — ارتباط با سرور برقرار نشد.' }];
+    if (typeof root._m3dOnErrors === 'function') root._m3dOnErrors(msg);
+    else showM3dError(root, msg);
+  }
 }
 
 function scheduleRefresh(root) {
@@ -632,17 +716,32 @@ async function initRecipe(root, data) {
     try {
       const c = document.createElement('canvas');
       const ok = !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
-      if (!ok) return;
-    } catch { return; }
+      if (!ok) {
+        showM3dError(root, [{
+          message: 'نمای سه‌بعدی در این مرورگر فعال نیست (WebGL ندارد) — نمای دوبعدی نمایش می‌شود.',
+        }]);
+        return;
+      }
+    } catch {
+      showM3dError(root, [{ message: 'بررسی WebGL ممکن نشد — نمای دوبعدی نمایش می‌شود.' }]);
+      return;
+    }
     start3D(root, data, model).then((h) => {
       root._m3d3d = h;
       root.querySelector('.m3d-2d').setAttribute('hidden', '');
       root.querySelector('.m3d-3d').removeAttribute('hidden');
       const reset = root.querySelector('[data-m3d="reset"]');
       if (reset) reset.hidden = false;
-    }).catch((e) => { console.warn('m3d: سه‌بعدی لود نشد — فالبک ۲بعدی', e); });
+    }).catch((e) => {
+      console.warn('m3d: سه‌بعدی لود نشد — فالبک ۲بعدی', e);
+      showM3dError(root, [{
+        message: 'بارگذاری نمای سه‌بعدی ناموفق بود — نمای دوبعدی نمایش می‌شود.',
+      }]);
+    });
   };
-  if (!('IntersectionObserver' in window)) return;
+  /* مرورگر بدون IntersectionObserver: رندر تنبل‌وار ممکن نیست — بلافاصله
+     شروع می‌شود (مأموریت §۱۴: مسیر جایگزین برای شروع رندر). */
+  if (!('IntersectionObserver' in window)) { start(); return; }
   const io = new IntersectionObserver((es) => {
     if (es[0].isIntersecting) { io.disconnect(); start(); }
   }, { rootMargin: '350px 0px' });
@@ -669,12 +768,28 @@ async function init(root) {
   let data;
   try {
     const res = await fetch(root.dataset.url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-    if (!res.ok) return;
+    if (!res.ok) {
+      /* پاسخ خطای ساختاریافتهٔ API (§۴) — به‌جای بی‌صدا برگشتن، دیده می‌شود */
+      const items = await apiErrorItems(res);
+      const stage = root.querySelector('.m3d-stage');
+      if (stage) stage.innerHTML =
+        '<div class="m3d-empty">نمای سه‌بعدی در دسترس نیست.</div>';
+      showM3dError(root, items);
+      return;
+    }
     data = await res.json();
-  } catch { return; }
+  } catch {
+    const stage = root.querySelector('.m3d-stage');
+    if (stage) stage.innerHTML =
+      '<div class="m3d-empty">نمای سه‌بعدی در دسترس نیست.</div>';
+    showM3dError(root, [{ message: 'خطای شبکه — دادهٔ نمای سه‌بعدی دریافت نشد.' }]);
+    return;
+  }
   if (!data || !data.ok || !(data.parts || []).length) {
     const stage = root.querySelector('.m3d-stage');
     if (stage) stage.innerHTML = '<div class="m3d-empty">فرمول ساخت ثبت نشده است.</div>';
+    if (data && !data.ok) showM3dError(root,
+      data.error ? [data.error] : (data.errors || []));
     return;
   }
   if (data.mode === 'recipe') { initRecipe(root, data); return; }
@@ -691,17 +806,31 @@ async function init(root) {
     try {
       const c = document.createElement('canvas');
       const ok = !!(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
-      if (!ok) return;
-    } catch { return; }
+      if (!ok) {
+        showM3dError(root, [{
+          message: 'نمای سه‌بعدی در این مرورگر فعال نیست (WebGL ندارد) — نمای دوبعدی نمایش می‌شود.',
+        }]);
+        return;
+      }
+    } catch {
+      showM3dError(root, [{ message: 'بررسی WebGL ممکن نشد — نمای دوبعدی نمایش می‌شود.' }]);
+      return;
+    }
     start3D(root, data, model).then((h) => {
       root._m3d3d = h;
       root.querySelector('.m3d-2d').setAttribute('hidden', '');
       root.querySelector('.m3d-3d').removeAttribute('hidden');
       const reset = root.querySelector('[data-m3d="reset"]');
       if (reset) reset.hidden = false;
-    }).catch((e) => { console.warn('m3d: سه‌بعدی لود نشد — فالبک ۲بعدی', e); });
+    }).catch((e) => {
+      console.warn('m3d: سه‌بعدی لود نشد — فالبک ۲بعدی', e);
+      showM3dError(root, [{
+        message: 'بارگذاری نمای سه‌بعدی ناموفق بود — نمای دوبعدی نمایش می‌شود.',
+      }]);
+    });
   };
-  if (!('IntersectionObserver' in window)) return;
+  /* بدون IntersectionObserver: شروع فوری (مسیر جایگزین §۱۴) */
+  if (!('IntersectionObserver' in window)) { start(); return; }
   const io = new IntersectionObserver((es) => {
     if (es[0].isIntersecting) { io.disconnect(); start(); }
   }, { rootMargin: '350px 0px' });

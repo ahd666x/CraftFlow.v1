@@ -141,14 +141,16 @@ class BootstrapDayan32Test(TestCase):
 
     def test_bootstrap_then_approve_then_rebootstrap_keeps_approved(self):
         """بوت‌استرپ مجدد نسخهٔ تأییدشده را بازنویسی نمی‌کند (الزام §۵)."""
-        from geometry.services import approve_revision
-        approve_revision(self.p)
+        # بوت‌استرپ dayan32 آیتم مبهم دارد → جریان طراح: تأیید آیتم‌ها و
+        # فعال‌سازی (§۱۲)؛ سپس بوت‌استرپ مجدد
+        from geometry.dbtests._helpers import approve_all_blueprint_items
+        approve_all_blueprint_items(self.p)
         approved_data = dict(approved_revision(self.p).data)
         bootstrap_product_blueprint(self.p)
         self.assertEqual(approved_revision(self.p).data, approved_data)
         self.assertNotEqual(draft_revision(self.p),
                             approved_revision(self.p))
-        self.assertEqual(approved_revision(self.p).origin, 'bootstrap')
+        self.assertIn(approved_revision(self.p).origin, ('manual', 'bootstrap'))
 
     def test_override_note_in_meta(self):
         """بوت‌استرپ اورراید قدیمی drill_connections را نادیده می‌گیرد و اعلام می‌کند."""

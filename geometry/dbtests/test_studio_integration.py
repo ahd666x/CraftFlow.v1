@@ -121,6 +121,30 @@ class StudioBlueprintModeTest(TestCase):
         self.assertEqual(r.status_code, 302)
         self.assertIsNotNone(draft_revision(self.p))
 
+    def test_approve_button_blocked_with_ambiguous_items(self):
+        """الزام §۱۲: بوت‌استرپ dayan32 آیتم مبهم دارد → دکمهٔ تأیید بدون
+        اورراید رد می‌شود؛ تأیید آیتم‌ها (جریان ویرایشگر) گره را باز می‌کند."""
+        with override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32')):
+            p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32',
+                         'studio-dayan-gate')
+            bootstrap_product_blueprint(p)
+            r = self.client.post(reverse('product_geometry_approve',
+                                         args=[p.pk]))
+            self.assertEqual(r.status_code, 302)
+            _f, defn = _fresh_state(p)
+            self.assertIsNone(defn.approved)          # گرهٔ آیتم مبهم
+            msgs = [str(m) for m in r.wsgi_request._messages]
+            self.assertTrue(any('تأیید ممکن نیست' in m for m in msgs), msgs)
+            # جریان واقعی طراح: تأیید همهٔ آیتم‌ها از ویرایشگر → فعال‌سازی
+            from geometry.dbtests._helpers import approve_all_blueprint_items
+            approve_all_blueprint_items(p)
+            r2 = self.client.post(reverse('product_geometry_approve',
+                                          args=[p.pk]))
+            self.assertEqual(r2.status_code, 302)
+            _f2, defn2 = _fresh_state(p)
+            self.assertIsNotNone(defn2.approved)
+            self.assertEqual(defn2.status, 'approved')
+
     def test_approve_button_activates(self):
         bootstrap_product_blueprint(self.p)
         r = self.client.post(reverse('product_geometry_approve',
@@ -232,6 +256,138 @@ class StudioBlueprintModeTest(TestCase):
         html = r.content.decode()
         self.assertIn('window.__DRILL_FAMILY__ = "dayan32"', html)
         self.assertIn('geo-intro-card', html)          # پیشنهاد شروع (r66)
+
+
+@override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
+class PublishFlowTest(TestCase):
+    """الزام §۲: انتشار فقط از نسخهٔ تأییدشده؛ خروج آزاد (بدون حذف نقشه)؛
+    هر دو اقدام در ApprovalEvent با کاربر/زمان ثبت می‌شوند."""
+
+    def setUp(self):
+        self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32',
+                         'studio-publish')
+        bootstrap_product_blueprint(self.p)
+        _admin(self.client)
+
+    def _events(self):
+        from geometry.models import ApprovalEvent
+        return list(ApprovalEvent.objects.filter(
+            definition__product=self.p).order_by('id'))
+
+    def test_publish_requires_approved_revision(self):
+        """فقط-پیش‌نویس: انتشار از هر دو درِ استودیو و صفحهٔ ساخت رد می‌شود."""
+        r = self.client.post(reverse('product_geometry_publish',
+                                     args=[self.p.pk]), {'on': '1'})
+        self.assertEqual(r.status_code, 302)
+        self.p.refresh_from_db()
+        self.assertFalse(self.p.model3d_enabled)
+        r2 = self.client.post(reverse('product_model3d_toggle',
+                                      args=[self.p.pk]))
+        self.p.refresh_from_db()
+        self.assertFalse(self.p.model3d_enabled)
+        msgs = [str(m) for m in r2.wsgi_request._messages]
+        self.assertTrue(any('انتشار ممکن نیست' in m for m in msgs), msgs)
+
+    def test_publish_after_approval_then_unpublish(self):
+        from geometry.dbtests._helpers import approve_all_blueprint_items
+        approve_all_blueprint_items(self.p)
+        r = self.client.post(reverse('product_geometry_publish',
+                                     args=[self.p.pk]), {'on': '1'})
+        self.assertEqual(r.status_code, 302)
+        self.p.refresh_from_db()
+        self.assertTrue(self.p.model3d_enabled)
+        # خروج از فروشگاه: نقشه سر جایش می‌ماند
+        r2 = self.client.post(reverse('product_geometry_publish',
+                                      args=[self.p.pk]), {'on': '0'})
+        self.assertEqual(r2.status_code, 302)
+        self.p.refresh_from_db()
+        self.assertFalse(self.p.model3d_enabled)
+        self.assertIsNotNone(approved_revision(self.p))
+        # رویدادها: publish + unpublish ثبت شدند
+        acts = [e.action for e in self._events()]
+        self.assertIn('publish', acts)
+        self.assertIn('unpublish', acts)
+
+    def test_unpublish_works_without_approval(self):
+        """محصول منتشرشدهٔ بدون تأیید (وضعیت تاریخی): خروج آزاد است."""
+        self.p.model3d_enabled = True
+        self.p.save(update_fields=['model3d_enabled'])
+        r = self.client.post(reverse('product_geometry_publish',
+                                     args=[self.p.pk]), {'on': '0'})
+        self.assertEqual(r.status_code, 302)
+        self.p.refresh_from_db()
+        self.assertFalse(self.p.model3d_enabled)
+
+    def test_approve_override_logs_event(self):
+        """اورراید §۱۲: تأیید با آیتم مبهم + دلیل → رویداد ثبت می‌شود."""
+        from django.contrib.auth.models import User
+        from geometry.services import approve_revision, draft_revision
+        from geometry.models import ApprovalEvent
+        u = User.objects.create_user('overrider')
+        rev = approve_revision(self.p, draft_revision(self.p), user=u,
+                                override_reason='دلیل تست اورراید')
+        ev = ApprovalEvent.objects.filter(
+            definition__product=self.p, action='approve_override').first()
+        self.assertIsNotNone(ev)
+        self.assertEqual(ev.revision_id, rev.pk)
+        self.assertEqual(ev.note, 'دلیل تست اورراید')
+        self.assertEqual(ev.user.username, 'overrider')
+
+    def test_approve_without_override_rejected(self):
+        from geometry.services import (RevisionError, approve_revision,
+                                        draft_revision)
+        with self.assertRaises(RevisionError) as ctx:
+            approve_revision(self.p, draft_revision(self.p))
+        self.assertIn('proposed', str(ctx.exception))
+        self.assertIsNone(approved_revision(self.p))
+
+
+class AssetVersionConsistencyTest(TestCase):
+    """مأموریت §۱۷ — نسخهٔ JS/CSS در فروشگاه و استودیو باید یکی باشد؛
+    در ممیزی نسخه‌ها از هم جدا شده بود (partial ‏v38، استودیو ‏v39) و مرورگر
+    می‌توانست فایل قدیمی را از کش بخواند."""
+
+    def _versions(self, path, pattern):
+        import re
+        text = Path(path).read_text(encoding='utf-8')
+        return re.findall(pattern, text)
+
+    def test_model3d_js_version_same_everywhere(self):
+        files = [
+            'product/templates/partials/model3d.html',
+            'product/templates/product_studio_assemble.html',
+        ]
+        found = []
+        for f in files:
+            found += self._versions(f, r'model3d\.js\'\s*%}\?v=(\d+)')
+        self.assertTrue(found, 'ارجاعی به model3d.js پیدا نشد')
+        self.assertEqual(len(set(found)), 1,
+                         f'نسخهٔ model3d.js در قالب‌ها یکی نیست: {found}')
+
+    def test_m3d_css_version_same_everywhere(self):
+        files = [
+            'product/templates/partials/model3d.html',
+            'product/templates/product_studio_assemble.html',
+        ]
+        found = []
+        for f in files:
+            found += self._versions(f, r'm3d\.css\'\s*%}\?v=(\d+)')
+        self.assertTrue(found, 'ارجاعی به m3d.css پیدا نشد')
+        self.assertEqual(len(set(found)), 1,
+                         f'نسخهٔ m3d.css در قالب‌ها یکی نیست: {found}')
+
+    def test_model3d_js_error_paths_not_silent(self):
+        """الزام §۱۴: مسیرهای خطا در JS ساختار مشخصی دارند — خروج بی‌صدا
+        (!res.ok → return بدون نمایش) ممنوع است."""
+        js = Path('static/model3d/model3d.js').read_text(encoding='utf-8')
+        # کمک‌تابع‌های نمایش خطا حاضرند
+        self.assertIn('function showM3dError', js)
+        self.assertIn('function apiErrorItems', js)
+        # مسیر جایگزین بدون IntersectionObserver
+        self.assertIn(
+            "!('IntersectionObserver' in window)) { start(); return; }", js)
+        # بازاندازه‌گیری پس از آشکار شدن تب
+        self.assertIn("'visibilitychange'", js)
 
 
 if __name__ == '__main__':

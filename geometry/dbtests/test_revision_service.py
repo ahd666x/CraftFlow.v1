@@ -14,7 +14,7 @@ from geometry.services import (RevisionError, approve_revision,
                                approved_revision, get_definition,
                                rollback_revision, revision_list,
                                save_revision, solve_approved)
-from geometry.tests._fixtures import cabinet
+from geometry.tests._fixtures import cabinet, cabinet_approved
 from product.models import Product, ProductCategory
 
 
@@ -26,7 +26,9 @@ def _product(name='محصول نمونه'):
 class RevisionLifecycleTest(TestCase):
     def setUp(self):
         self.p = _product()
-        self.doc = cabinet()
+        # چرخهٔ نسخه روی سند کاملاً-تأییدشده — گرهٔ §۱۲: تأیید بازنگریِ
+        # دارای آیتم مبهم ممکن نیست (فیکسچر cabinet پیش‌فرض ۴ قطعهٔ بی‌وضعیت دارد)
+        self.doc = cabinet_approved()
 
     def test_save_and_numbers(self):
         r1, errs = save_revision(self.p, copy.deepcopy(self.doc), 'bootstrap')

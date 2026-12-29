@@ -176,12 +176,18 @@ class RecipeEndpointTests(TestCase):
             model3d_enabled=True,
         )
         url = reverse('product_model3d_json', args=['no-recipe-ep'])
-        self.assertEqual(self.client.get(url).status_code, 404)  # بدون BOM مثل r31
+        # بدون BOM/رسپی/نقشه: خطای ساختاریافتهٔ no_parts (§۴) — نه ۴۰۴ مبهم
+        r = self.client.get(url)
+        self.assertEqual(r.status_code, 422)
+        self.assertEqual(r.json()['error']['code'], 'no_parts')
 
     def test_disabled_product_404(self):
+        """غیرفعال = خطای ساختاریافتهٔ not_published (مأموریت §۴)."""
         self.product.model3d_enabled = False
         self.product.save()
-        self.assertEqual(self.client.get(self.url).status_code, 404)
+        r = self.client.get(self.url)
+        self.assertEqual(r.status_code, 403)
+        self.assertEqual(r.json()['error']['code'], 'not_published')
 
 
 class RecipePagesTests(TestCase):

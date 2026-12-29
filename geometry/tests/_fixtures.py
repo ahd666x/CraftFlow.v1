@@ -16,8 +16,12 @@
 from __future__ import annotations
 
 
-def cabinet():
-    """نقشهٔ سالم کامل — هر پنج وضعیت سوراخ و هر شش لنگر را می‌پوشاند."""
+def cabinet(all_approved=False):
+    """نقشهٔ سالم کامل — هر پنج وضعیت سوراخ و هر شش لنگر را می‌پوشاند.
+
+    all_approved=True: وضعیت همهٔ قطعه‌ها/اتصال‌ها «approved» می‌شود —
+    برای تست‌های چرخهٔ نسخه (§۱۲: تأیید با آیتم مبهم ممکن نیست). پیش‌فرض
+    False تا ویرایشگر فهرست آیتم‌های مبهم را ببیند."""
     def side_holes(sides):
         # سوراخ‌های وادار: پایه‌ها روی صورت داخلی (۶)
         holes = [
@@ -41,7 +45,7 @@ def cabinet():
         ]
         return holes
 
-    return {
+    doc = {
         'schema_version': 1,
         'units': 'mm',
         'params': [
@@ -183,3 +187,14 @@ def cabinet():
         ],
         'meta': {'origin': 'manual-test'},
     }
+    if all_approved:
+        for _p in doc.get('parts') or []:
+            _p['status'] = 'approved'
+        for _j in doc.get('joints') or []:
+            _j['status'] = 'approved'
+    return doc
+
+
+def cabinet_approved():
+    """نقشهٔ سالم کاملاً-تأییدشده — میان‌بر cabinet(all_approved=True)."""
+    return cabinet(all_approved=True)

@@ -18,9 +18,21 @@ def build_blueprint_payload(product, solved: dict, revision,
 
     همان شکل build_studio_payload (mode=recipe) تا model3d.js بدون هیچ
     تغییر و اسلایدرهای پارامتر همان‌جا کار کنند. سوراخ ارسال نمی‌شود —
-    مشتری باکس‌ها می‌بیند؛ یک منبع حقیقت: هندسه از همان نقشهٔ نسخه‌دار."""
+    مشتری باکس‌ها می‌بیند؛ یک منبع حقیقت: هندسه از همان نقشهٔ نسخه‌دار.
+
+    هر نمونه (الزام §۵ مأموریت) علاوه بر فیلدهای رندر، اطلاعات کامل
+    هویت را حمل می‌کند: شناسهٔ یکتا (iid)، شناسهٔ قطعه (part)، شناسهٔ
+    BOM (bom)، متریال، شاخص/تعداد نمونه (i/n)، ابعاد واقعی قطعه (lwd)
+    و بردارهای جهت‌گیری (axes) — «name» فقط عنوان نمایشی است و هرگز
+    کلید یکتا نیست.
+
+    دربارهٔ rot: در اسکیمای v1 جهت‌گیری فقط هم‌راستای محورهای جهان
+    مجاز است (schema._axis_unit)؛ پس size همان جعبهٔ مرزیِ دقیق قطعهٔ
+    چرخیده است و rot=[0,0,0] هندسهٔ درستی می‌دهد. axes برای رندرهای
+    آینده (سوراخ/درب واقعی) هم ارسال می‌شود."""
     if not solved or not solved.get('instances'):
         return None
+    mat_map = _materials_map(solved)
     parts = []
     legend = {}
     area_mm2 = 0.0
@@ -28,6 +40,14 @@ def build_blueprint_payload(product, solved: dict, revision,
         parts.append({
             'name': it['name'], 'kind': it['role'], 'qty': 1,
             'pos': it['pos'], 'size': it['size'], 'rot': [0, 0, 0],
+            # هویت پایدار نمونه (r71: کلید = id، نه نام نمایشی)
+            'iid': it['id'], 'part': it['part'],
+            'bom': it.get('bom_part_id'),
+            'mat': mat_map.get(it.get('bom_part_id')),
+            'i': it['i'], 'n': it['n'],
+            # جهت‌گیری و ابعاد واقعی قطعه (میلی‌متر)
+            'axes': {'u': it['u_hat'], 'v': it['v_hat'], 'n6': it['n6']},
+            'lwd': [it['L'], it['Wd'], it['T']],
         })
         legend[it['role']] = legend.get(it['role'], 0) + 1
         dims = sorted((it['size'][0], it['size'][1], it['size'][2]))
@@ -92,6 +112,17 @@ def build_blueprint_payload(product, solved: dict, revision,
         'area_m2': round(area_mm2 / 1e6, 2),
         'price': price,
     }
+
+
+def _materials_map(solved: dict) -> dict:
+    """bom_part_id → نام متریال — همان نگاشت خروجی ماشین (machine.py)."""
+    from product.models import Part
+    ids = {it.get('bom_part_id') for it in solved.get('instances') or []
+           if it.get('bom_part_id')}
+    if not ids:
+        return {}
+    return {pid: m for pid, m in Part.objects.filter(
+        pk__in=ids).values_list('pk', 'material__name')}
 
 
 def _doc_params(revision):

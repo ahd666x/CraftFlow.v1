@@ -7399,30 +7399,88 @@ def painting_holidays_view(request):
 # نمای سه‌بعدی محصول (فروشگاه + سند دستورالعمل)
 # ------------------------------------------------------------------
 
+def _m3d_error(code: str, message: str, status: int, *, errors=None,
+               warnings=None, revision=None) -> JsonResponse:
+    """پاسخ خطای ساختاریافتهٔ API مدل سه‌بعدی (مأموریت §۴).
+
+    کد خطا + توضیح فارسی + وضعیت نسخه + خطاهای solve + هشدارها — به‌جای
+    404 مبهم. مرورگر می‌تواند دلیل واقعی را به کاربر نشان دهد."""
+    body = {
+        'ok': False,
+        'error': {'code': code, 'message': message},
+        'revision': revision,
+        'errors': errors or [],
+        'warnings': warnings or [],
+    }
+    return JsonResponse(body, status=status)
+
+
 def product_model3d_json(request, slug):
-    """دادهٔ JSON نمای سه‌بعدی؛ عمومی فقط برای محصول فعال و روشن‌شده.
-    اولویت (r64): نقشهٔ تأییدشدهٔ موتور هندسی → رسپی استودیو اسمبل →
-    خانوادهٔ رسپی → حالت فرمول ساخت. برای محصول نقشه‌دار هیچ نسخهٔ
-    موازی از هندسه ساخته نمی‌شود — همان solve (سناریوی ۱۴ مأموریت)."""
+    """دادهٔ JSON نمای سه‌بعدی؛ عمومی فقط برای محصول فعال و «منتشرشده».
+
+    دو مسیر، بدون تلاقی (مأموریت §۱ و §۴):
+    - محصول موتور هندسی (geometry_def دارد): تنها منبع هندسه، نسخهٔ
+      تأییدشدهٔ فعال است؛ هندسه فقط از solve همان نسخه ساخته می‌شود و
+      هیچ رسپی قدیمی جایگزین هندسهٔ ناموفق نمی‌شود — در نبود نسخهٔ
+      تأییدشده، پاسخ خطای ساختاریافته است (نه fallback بی‌صدا).
+    - محصول قدیمی: همان اولویت قبلی (رسپی استودیو → خانواده → فرمول ساخت).
+
+    خطاها از هم تفکیک‌پذیرند: not_published / no_approved_revision /
+    solve_failed / bad_params / no_parts / not_active.
+    """
     from .utils import build_model3d_payload, build_recipe_payload, build_studio_payload
 
     qs = Product.objects.all() if request.user.is_staff else Product.active_objects.all()
     product = get_object_or_404(qs.select_related('category'), slug=slug)
+    if not product.is_active and not request.user.is_staff:
+        raise Http404                     # وجود محصول غیرفعال فاش نمی‌شود
     if not product.model3d_enabled:
-        raise Http404
+        # مدیر، نمایش عمومی را خاموش کرده (خروج از فروشگاه بدون حذف نقشه)
+        return _m3d_error(
+            'not_published',
+            'نمایش سه‌بعدی این محصول در فروشگاه فعال نیست.',
+            403 if product.is_active else 404)
     from geometry.services import approved_revision, solve_approved
-    rev = approved_revision(product)
-    if rev is not None:
-        # محصول نقشه‌دار: تنها منبع، همان solve است. اگر در این پارامترها
-        # حل نشد، هیچ هندسهٔ موازی‌ای جایگزین نمی‌شود — «ناقص» بهتر از
-        # «ناسازگار» (اصل یک منبع حقیقت)
+    defn = getattr(product, 'geometry_def', None)
+    if defn is not None:
+        # ── محصول موتور هندسی: یک منبع، بدون fallback ──
+        rev = approved_revision(product)
+        if rev is None:
+            draft_no = defn.draft.number if defn.draft_id else None
+            return _m3d_error(
+                'no_approved_revision',
+                'این محصول نقشهٔ هندسی دارد اما نسخهٔ تأییدشده‌ای فعال نیست؛ '
+                'پیش از نمایش در فروشگاه باید نسخه تأیید و منتشر شود.',
+                409, revision={'approved': None, 'draft': draft_no,
+                              'status': defn.status})
         solved = solve_approved(product, request.GET)
-        if solved.get('instances'):
-            from geometry.payload import build_blueprint_payload
-            payload = build_blueprint_payload(product, solved, rev)
-            if payload:
-                return JsonResponse(payload)
-        raise Http404
+        if not solved.get('ok'):
+            only_params = bool(solved['errors']) and all(
+                str(e.get('where', '')).startswith('params[')
+                for e in solved['errors'])
+            return _m3d_error(
+                'bad_params' if only_params else 'solve_failed',
+                'پارامترهای ورودی در این اندازه قابل حل نیستند.'
+                if only_params else 'حل هندسی نقشهٔ تأییدشده در این اندازه '
+                                    'خطا دارد؛ هندسه نمایش داده نمی‌شود.',
+                422, errors=solved['errors'],
+                warnings=solved.get('warnings', []),
+                revision={'approved': rev.number, 'draft': None,
+                          'status': defn.status})
+        if not solved.get('instances'):
+            return _m3d_error(
+                'no_parts',
+                'نقشه در این اندازه قطعه‌ای برای نمایش تولید نکرده است.',
+                422, warnings=solved.get('warnings', []),
+                revision={'approved': rev.number})
+        from geometry.payload import build_blueprint_payload
+        payload = build_blueprint_payload(product, solved, rev)
+        if not payload:
+            return _m3d_error(
+                'no_parts',
+                'هندسهٔ نمایشی از نقشه ساخته نشد.',
+                422, revision={'approved': rev.number})
+        return JsonResponse(payload)
     payload = build_studio_payload(product, request.GET)
     if payload:
         return JsonResponse(payload)
@@ -7432,18 +7490,36 @@ def product_model3d_json(request, slug):
             return JsonResponse(payload)
     payload = build_model3d_payload(product)
     if not payload:
-        raise Http404
+        return _m3d_error(
+            'no_parts', 'فرمول ساخت ثبت نشده است.', 422)
     return JsonResponse(payload)
 
 
 @login_required
 @admin_required
 def product_model3d_toggle(request, product_id):
-    """روشن/خاموش کردن نمایش سه‌بعدی از صفحهٔ فرمول ساخت."""
+    """روشن/خاموش کردن نمایش سه‌بعدی از صفحهٔ فرمول ساخت.
+
+    گرهٔ انتشار (مأموریت §۲): برای محصول موتور هندسی، روشن‌کردن نمایش
+    فقط با نسخهٔ تأییدشدهٔ فعال مجاز است — انتشار از نسخهٔ تأییدنشده
+    ممنوع. خاموش‌کردن همیشه آزاد است (خروج از فروشگاه بدون حذف نقشه)."""
     if request.method == 'POST':
         product = get_object_or_404(Product, pk=product_id)
+        defn = getattr(product, 'geometry_def', None)
+        if (not product.model3d_enabled and defn is not None
+                and defn.approved_id is None):
+            messages.error(
+                request,
+                'انتشار ممکن نیست: این محصول هنوز نسخهٔ هندسی تأییدشده '
+                'ندارد؛ ابتدا پیش‌نویس را از استودیو تأیید کنید.')
+            return redirect('product_bom_edit', product_id=product_id)
         product.model3d_enabled = not product.model3d_enabled
         product.save(update_fields=['model3d_enabled'])
+        if defn is not None:
+            from geometry.services import _log_event
+            _log_event(defn, 'publish' if product.model3d_enabled
+                       else 'unpublish', rev=defn.approved,
+                       user=request.user)
         if product.model3d_enabled:
             messages.success(request, 'نمایش سه‌بعدی روشن شد.')
         else:
@@ -7488,6 +7564,8 @@ def _geometry_studio_state(product):
     from geometry.core.solve import solve
     solved = solve(rev.data)
     bootstrap = (rev.data.get('meta') or {}).get('bootstrap') or {}
+    from geometry.services import unapproved_items
+    _errs, (_p, _j) = unapproved_items(rev)
     revisions = [{'number': r.number, 'origin': r.get_origin_display(),
                   'created_at': localtime(r.created_at), 'is_approved': r.pk == defn.approved_id,
                   'is_draft': r.pk == defn.draft_id}
@@ -7502,6 +7580,11 @@ def _geometry_studio_state(product):
         'solve_errors': solved['errors'],
         'solve_warnings': solved['warnings'],
         'visual_map': getattr(defn, 'visual_map', None),
+        # وضعیت انتشار (§۲): تأیید و انتشار دو وضعیت متمایزند
+        'published': bool(product.model3d_enabled),
+        'can_publish': defn.approved_id is not None and solved['ok'],
+        # آیتم‌های مبهم بازنگریِ در حال نمایش (برای درخواست دلیل اورراید)
+        'n_pending': len(_p) + len(_j),
     }
     shown = 'draft' if defn.draft_id == rev.pk else 'approved'
     return {'shown': shown, 'revision': rev, 'solved': solved, 'card': card}
@@ -7541,15 +7624,20 @@ def product_geometry_bootstrap(request, product_id):
 @admin_required
 @require_POST
 def product_geometry_approve(request, product_id):
-    """تأیید پیش‌نویس — فقط با solve سالم (اتصال تأییدشدهٔ شکسته = رد)."""
+    """تأیید پیش‌نویس — solve سالم و بدون آیتم مبهم (§۱۲).
+
+    اورراید: «override_reason» اختیاری؛ فقط با دلیل صریح پذیرفته می‌شود و
+    کاربر/دلیل/زمان در ApprovalEvent ثبت می‌شود."""
     from geometry.services import RevisionError, approve_revision, draft_revision
     product = get_object_or_404(Product, pk=product_id)
     rev = draft_revision(product)
     if rev is None:
         messages.error(request, 'پیش‌نویسی برای تأیید وجود ندارد.')
         return _geometry_redirect(product, request)
+    reason = (request.POST.get('override_reason') or '').strip()
     try:
-        approve_revision(product, rev, user=request.user)
+        approve_revision(product, rev, user=request.user,
+                         override_reason=reason or None)
     except RevisionError as e:
         messages.error(request, str(e))
         return _geometry_redirect(product, request)
@@ -7584,6 +7672,38 @@ def product_geometry_rollback(request, product_id):
         return _geometry_redirect(product, request)
     messages.success(request,
                      f'به نسخهٔ #{target.number} بازگشت شد (بازنگری #{rev.number}).')
+    return _geometry_redirect(product, request)
+
+
+@login_required
+@admin_required
+@require_POST
+def product_geometry_publish(request, product_id):
+    """انتشار/خروج از فروشگاه از استودیو (§۲).
+
+    انتشار فقط با نسخهٔ تأییدشدهٔ فعال مجاز است؛ خروج همیشه آزاد است و
+    نقشه حذف نمی‌شود. هر دو اقدام در ApprovalEvent ثبت می‌شوند."""
+    product = get_object_or_404(Product, pk=product_id)
+    defn = getattr(product, 'geometry_def', None)
+    if defn is None:
+        messages.error(request, 'این محصول نقشهٔ هندسی ندارد.')
+        return _geometry_redirect(product, request)
+    on = (request.POST.get('on') != '0')
+    if on and defn.approved_id is None:
+        messages.error(
+            request,
+            'انتشار ممکن نیست: نسخهٔ تأییدشده‌ای فعال نیست؛ ابتدا پیش‌نویس '
+            'را تأیید کنید. (نمایش با نسخهٔ تأییدنشده ممنوع است)')
+        return _geometry_redirect(product, request)
+    product.model3d_enabled = on
+    product.save(update_fields=['model3d_enabled'])
+    from geometry.services import _log_event
+    _log_event(defn, 'publish' if on else 'unpublish', rev=defn.approved,
+               user=request.user)
+    messages.success(
+        request,
+        'نمایش سه‌بعدی محصول در فروشگاه فعال شد.'
+        if on else 'محصول از نمایش فروشگاه خارج شد (نقشه دست‌نخورده ماند).')
     return _geometry_redirect(product, request)
 
 

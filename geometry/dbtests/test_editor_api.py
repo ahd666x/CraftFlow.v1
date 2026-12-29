@@ -16,8 +16,9 @@ import json
 from django.test import TestCase
 from django.urls import reverse
 
-from geometry.services import (approved_revision, draft_revision,
-                               machine_files_for, save_revision)
+from geometry.services import (RevisionError, approved_revision,
+                               draft_revision, machine_files_for,
+                               save_revision)
 from geometry.tests._fixtures import cabinet
 from product.models import Product, ProductCategory
 
@@ -50,7 +51,10 @@ class EditorGetTest(TestCase):
         save_revision(self.p, cabinet(), 'bootstrap')
         from geometry.services import (approve_revision, clear_draft,
                                        draft_revision)
-        approve_revision(self.p, draft_revision(self.p))
+        # تأیید با اورراید: آیتم‌های مبهم فیکسچر عمداً می‌مانند تا فهرست
+        # آن‌ها در ویرایشگر دیده شود (تأیید آیتم، جریان جداگانهٔ UI است)
+        approve_revision(self.p, draft_revision(self.p),
+                         override_reason='تست: آیتم‌های مبهم عمدی‌اند')
         clear_draft(self.p)   # حالت «فقط نسخهٔ تأییدشده، بدون پیش‌نویس»
         _admin(self.client)
         self.url = reverse('product_geometry_edit', args=[self.p.pk])
@@ -116,7 +120,8 @@ class ManualJointFixMandatoryTest(TestCase):
         self.doc = cabinet()
         save_revision(self.p, copy.deepcopy(self.doc), 'bootstrap')
         from geometry.services import approve_revision, draft_revision
-        approve_revision(self.p, draft_revision(self.p))
+        approve_revision(self.p, draft_revision(self.p),
+                         override_reason='تست: آیتم‌های مبهم عمدی‌اند')
         _admin(self.client)
         self.url_save = reverse('product_geometry_edit_save',
                                 args=[self.p.pk])
@@ -164,7 +169,12 @@ class ManualJointFixMandatoryTest(TestCase):
         from geometry.services import (approve_blueprint_items,
                                        approve_revision, machine_files_for)
         p2 = Product.objects.get(pk=self.p.pk)
-        approve_revision(p2, draft_revision(p2))
+        # گرهٔ §۱۲: بازنگری ویرایش‌شده هنوز آیتم مبهم دارد → بدون دلیل
+        # اورراید رد می‌شود
+        with self.assertRaises(RevisionError):
+            approve_revision(p2, draft_revision(p2))
+        approve_revision(p2, draft_revision(p2),
+                         override_reason='اصلاح اتصال فوری؛ آیتم‌ها بعداً')
         outcome = machine_files_for(Product.objects.get(pk=self.p.pk))
         _f, _m, errors = outcome
         # هنوز proposedها مانع تولیدند (r68) — اما هیچ خطای اتصالی نیست:
@@ -277,7 +287,8 @@ class EditorSaveTest(TestCase):
         self.p = _product('ذخیره')
         save_revision(self.p, cabinet(), 'bootstrap')
         from geometry.services import approve_revision, draft_revision
-        approve_revision(self.p, draft_revision(self.p))
+        approve_revision(self.p, draft_revision(self.p),
+                         override_reason='تست: آیتم‌های مبهم عمدی‌اند')
         _admin(self.client)
         self.url = reverse('product_geometry_edit_save', args=[self.p.pk])
 

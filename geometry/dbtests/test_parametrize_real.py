@@ -264,8 +264,9 @@ class Dayan32ParametrizeTest(TestCase):
         from geometry.services import save_revision, draft_revision, \
             approved_revision
         import copy as _copy
-        from geometry.services import approve_revision
-        approve_revision(self.p)                 # نسخهٔ سالم تأیید می‌شود
+        # جریان طراح: تأیید آیتم‌های مبهم بوت‌استرپ + فعال‌سازی (§۱۲)
+        from geometry.dbtests._helpers import approve_all_blueprint_items
+        approve_all_blueprint_items(self.p)      # نسخهٔ سالم تأیید می‌شود
         doc = _copy.deepcopy(self.doc)
         # دو اتصال طبقهٔ ثابت در یک وادار با دو ردیف عمقیِ متفاوت
         # (جابه‌جایی ردیف‌ها در سنجهٔ فاصله دیده می‌شود؛ جابه‌جایی چپ/راست

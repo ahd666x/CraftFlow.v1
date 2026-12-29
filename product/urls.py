@@ -238,6 +238,7 @@ path('orders/<int:order_id>/combined-print/', views.order_combined_print, name='
     path('product/<int:product_id>/geometry/approve/', views.product_geometry_approve, name='product_geometry_approve'),
     path('product/<int:product_id>/geometry/rollback/', views.product_geometry_rollback, name='product_geometry_rollback'),
     path('product/<int:product_id>/geometry/draft/clear/', views.product_geometry_draft_clear, name='product_geometry_draft_clear'),
+    path('product/<int:product_id>/geometry/publish/', views.product_geometry_publish, name='product_geometry_publish'),
     path('product/<int:product_id>/geometry/edit/', views.product_geometry_edit, name='product_geometry_edit'),
     path('product/<int:product_id>/geometry/edit/preview/', views.product_geometry_edit_preview, name='product_geometry_edit_preview'),
     path('product/<int:product_id>/geometry/edit/save/', views.product_geometry_edit_save, name='product_geometry_edit_save'),

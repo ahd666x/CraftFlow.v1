@@ -70,8 +70,8 @@ class MachineFilesTest(TestCase):
     def setUp(self):
         self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'p4-dayan32')
         bootstrap_product_blueprint(self.p)
-        approve_revision(self.p, draft_revision(self.p))
-        # طراح آیتم‌های مبهم بوت‌استرپ را تأیید می‌کند (ویرایشگر r72+)
+        # طراح آیتم‌های مبهم بوت‌استرپ را تأیید و نسخه را فعال می‌کند
+        # (ویرایشگر r72+؛ گرهٔ §۱۲: تأیید با آیتم مبهم ممکن نیست)
         from geometry.dbtests._helpers import approve_all_blueprint_items
         approve_all_blueprint_items(self.p)
         self.shas_before = _fixture_shas('dayan32')
@@ -323,9 +323,10 @@ class CustomerViewParityTest(TestCase):
         self.p.length, self.p.width, self.p.height = 32, 60, 200
         self.p.save()
         bootstrap_product_blueprint(self.p)
-        approve_revision(self.p, draft_revision(self.p))
-        # نمایش مشتری گره ندارد — هندسه با آیتم پیشنهادی هم دیده می‌شود؛
-        # گرهٔ proposed فقط خروجی ماشینی را می‌بندد (r68)
+        # جریان واقعی طراح: تأیید همهٔ آیتم‌ها سپس فعال‌سازی نسخه (§۱۲) —
+        # نسخهٔ تأییدشده با آیتم مبهم ممکن نیست (مگر با اورراید ثبت‌شده)
+        from geometry.dbtests._helpers import approve_all_blueprint_items
+        approve_all_blueprint_items(self.p)
 
     def _get(self, qs=''):
         return self.client.get(
@@ -357,6 +358,36 @@ class CustomerViewParityTest(TestCase):
         self.assertEqual(defs['H']['value'], 2000.0)
         self.assertIsNotNone(data['price'])
 
+    def test_payload_instance_identity_fields(self):
+        """الزام §۵ مأموریت: هر نمونه شناسهٔ پایدار (iid)، قطعه، شاخص،
+        ابعاد واقعی و بردارهای جهت‌گیری دارد — نام فقط عنوان نمایشی است."""
+        r = self._get()
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        solved = solve(approved_revision(self.p).data)
+        by_iid = {i['id']: i for i in solved['instances']}
+        self.assertEqual(len(data['parts']), len(solved['instances']))
+        for part in data['parts']:
+            ref = by_iid[part['iid']]
+            self.assertEqual(part['part'], ref['part'])
+            self.assertEqual(part['i'], ref['i'])
+            self.assertEqual(part['n'], ref['n'])
+            self.assertEqual(part['lwd'], [ref['L'], ref['Wd'], ref['T']])
+            self.assertEqual(part['axes']['u'], ref['u_hat'])
+            self.assertEqual(part['axes']['v'], ref['v_hat'])
+            self.assertEqual(part['axes']['n6'], ref['n6'])
+            self.assertEqual(part['pos'], [round(v, 2) for v in ref['pos']])
+            self.assertEqual(part['size'], [round(v, 2) for v in ref['size']])
+            self.assertIn('bom', part)      # شناسهٔ BOM حتی اگر None باشد
+            self.assertIn('mat', part)
+        # نمونه‌های چندتایی iid مستقل دارند (r71 — نه بازنویسی با نام)
+        iids = [p['iid'] for p in data['parts']]
+        self.assertEqual(len(iids), len(set(iids)))
+        # دو نمونهٔ هم‌نام (کشوهای دو) مستقل می‌مانند
+        from collections import Counter
+        names = Counter(p['name'] for p in data['parts'])
+        self.assertTrue(all(c == 1 for c in names.values()))
+
     def test_param_change_drives_same_engine(self):
         """تغییر پارامتر در فروشگاه همان solve را اجرا می‌کند (سناریوی ۱۴)."""
         r = self._get('?H=2200')
@@ -386,9 +417,53 @@ class CustomerViewParityTest(TestCase):
         self.assertEqual(r.json()['source'], 'blueprint')
 
     def test_model3d_disabled_404(self):
+        """غیرفعال = خطای ساختاریافتهٔ not_published (مأموریت §۴) —
+        پاسخ ۴۰۴ مبهم جای خود را به کد خطای قابل‌تفکیک داده است."""
         self.p.model3d_enabled = False
         self.p.save(update_fields=['model3d_enabled'])
-        self.assertEqual(self._get().status_code, 404)
+        r = self._get()
+        self.assertEqual(r.status_code, 403)
+        data = r.json()
+        self.assertFalse(data['ok'])
+        self.assertEqual(data['error']['code'], 'not_published')
+
+    def test_draft_only_never_falls_back_to_legacy(self):
+        """سناریوی ۲ مأموریت: محصولِ موتورِ فقط-پیش‌نویس با وجود رسپی قدیمی
+        هرگز به رسپی برنمی‌گردد — خطای ساختاریافتهٔ no_approved_revision."""
+        # این محصول رسپی قدیمی هم دارد؛ باز هم fallback ممنوع است
+        self.p.model3d_recipe = {
+            'params': [{'key': 'w', 'label': 'پهنا', 'expr': 500,
+                        'min': 100, 'max': 900, 'step': 10, 'default': 500,
+                        'unit': ''}],
+            'parts': [{'name': 'جعبهٔ رسپی قدیمی', 'kind': 'box_top',
+                       'count': '1', 'size': ['w', 20, 200],
+                       'pos': [0, 100, 0], 'rot': [0, 0, 0]}],
+        }
+        # نسخهٔ تأییدشدهٔ فعال را بردار — فقط پیش‌نویس می‌ماند
+        defn = self.p.geometry_def
+        defn.approved = None
+        defn.status = 'draft'
+        defn.save(update_fields=['approved', 'status', 'updated_at'])
+        r = self._get()
+        self.assertEqual(r.status_code, 409)
+        data = r.json()
+        self.assertFalse(data['ok'])
+        self.assertEqual(data['error']['code'], 'no_approved_revision')
+        self.assertIsNone(data['revision']['approved'])
+        self.assertIsNotNone(data['revision']['draft'])
+        # پاسخ هندسهٔ موازی نمی‌دهد (نه parts و نه source قدیمی)
+        self.assertNotIn('parts', data)
+        self.assertNotIn('source', data)
+
+    def test_bad_params_structured_error(self):
+        """پارامتر ورودی نامعتبر → کد bad_params با خطاهای solve (§۴)."""
+        r = self._get('?H=abc')
+        self.assertEqual(r.status_code, 422)
+        data = r.json()
+        self.assertFalse(data['ok'])
+        self.assertEqual(data['error']['code'], 'bad_params')
+        self.assertTrue(any('H' in str(e.get('where', ''))
+                            for e in data['errors']))
 
     def test_recipe_product_unaffected(self):
         """محصول فقط-رسپی (بدون نقشه): پیلود رسپی قدیمی — بازگشتی."""
@@ -409,6 +484,75 @@ class CustomerViewParityTest(TestCase):
         data = r.json()
         self.assertEqual(data['mode'], 'recipe')
         self.assertNotEqual(data.get('source'), 'blueprint')
+
+
+class StorefrontWidgetTest(TestCase):
+    """مأموریت §۳ — شرط نمایش ویجت از وضعیت موتور هندسی می‌آید (برچسب
+    واحد model3d_state)، نه «رسپی یا خانواده یا BOM».
+
+    سناریوهای ۲ و ۵ مأموریت: محصول نقشهٔ تأییدشده بدون رسپی/BOM نمایش
+    می‌یابد؛ محصول فقط-پیش‌نویس نه (و نه fallback به رسپی قدیمی)."""
+
+    @override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
+    def _geometry_product(self, approve):
+        p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'p4-widget')
+        p.model3d_enabled = True
+        p.save()
+        bootstrap_product_blueprint(p)
+        if approve:
+            # جریان طراح (§۱۲): تأیید آیتم‌های مبهم و فعال‌سازی نسخه
+            from geometry.dbtests._helpers import approve_all_blueprint_items
+            approve_all_blueprint_items(p)
+            # برای «بدون BOM»، ردیف‌های BOM حذف می‌شوند — نقشه مستقل است
+            p.bom.all().delete()
+        return p
+
+    def _page(self, slug):
+        return self.client.get(
+            reverse('storefront:product_detail', args=[slug]))
+
+    def test_approved_without_bom_or_recipe_renders(self):
+        """سناریوی ۵: نقشهٔ تأییدشده + بدون BOM/رسپی → ویجت هست."""
+        p = self._geometry_product(approve=True)
+        self.assertFalse(p.bom.exists())
+        self.assertFalse(p.model3d_recipe)
+        self.assertFalse(p.model3d_family)
+        html = self._page(p.slug).content.decode('utf-8')
+        self.assertIn('class="m3d"', html)
+        self.assertIn('model3d.js', html)
+
+    def test_draft_only_widget_hidden(self):
+        """سناریوی ۲: فقط پیش‌نویس → ویجت رندر نمی‌شود (بدون fallback)."""
+        p = self._geometry_product(approve=False)
+        html = self._page(p.slug).content.decode('utf-8')
+        self.assertNotIn('class="m3d"', html)
+
+    def test_unpublished_approved_widget_hidden(self):
+        """تأییدشده اما منتشرنشده → ویجت رندر نمی‌شود (وضعیت متمایز)."""
+        p = self._geometry_product(approve=True)
+        p.model3d_enabled = False
+        p.save(update_fields=['model3d_enabled'])
+        html = self._page(p.slug).content.decode('utf-8')
+        self.assertNotIn('class="m3d"', html)
+
+    def test_legacy_recipe_product_widget_renders(self):
+        """محصول قدیمی بدون نقشه: مسیر سازگاری قبلی سالم است."""
+        from product.models import ProductCategory
+        cat = ProductCategory.objects.create(name='ویجت-قدیمی')
+        p = Product.objects.create(
+            name='قدیمی', category=cat, slug='p4-widget-legacy',
+            model3d_enabled=True)
+        p.model3d_recipe = {
+            'params': [{'key': 'w', 'label': 'پهنا', 'expr': 500,
+                        'min': 100, 'max': 900, 'step': 10, 'default': 500,
+                        'unit': ''}],
+            'parts': [{'name': 'جعبه', 'kind': 'box_top', 'count': '1',
+                       'size': ['w', 20, 200], 'pos': [0, 100, 0],
+                       'rot': [0, 0, 0]}],
+        }
+        p.save()
+        html = self._page(p.slug).content.decode('utf-8')
+        self.assertIn('class="m3d"', html)
 
 
 def _fmt(v):

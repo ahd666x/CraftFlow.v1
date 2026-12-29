@@ -4,7 +4,7 @@
 {% block title %}استودیو اسمبل — {{ product.name }}{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="{% static 'model3d/m3d.css' %}?v=1">
+<link rel="stylesheet" href="{% static 'model3d/m3d.css' %}?v=2">
 <style>
   .asu { direction: rtl; }
   .asu-intro { background: #fffdf7; border-color: #e5e0d6; color: #5d5240; line-height: 2; }
@@ -57,16 +57,25 @@
   <div class="card card-modern mb-3" id="geo-card">
     <div class="card-header bg-dark text-white d-flex align-items-center flex-wrap gap-2">
       <h5 class="mb-0"><i class="bi bi-diagram-3"></i> موتور هندسی محصول</h5>
-      {% if geometry_card.status == 'approved' %}
-        <span class="badge bg-success">نسخهٔ تأییدشدهٔ فعال{% if geometry_card.approved_number %} · بازنگری {{ geometry_card.approved_number }}{% endif %}</span>
+      {# وضعیت‌های شش‌گانهٔ §۲: بدون نقشه (intro) / پیش‌نویس / تأییدشده / #}
+      {# تأییدشده-منتشرنشده / منتشرشده / خطای solve #}
+      {% if not geometry_card.approved_number %}
+        <span class="badge bg-warning text-dark">نقشه فقط پیش‌نویس است — هنوز تأیید نشده</span>
+      {% elif geometry_card.published %}
+        <span class="badge bg-success">تأییدشده و منتشرشده در فروشگاه{% if geometry_card.approved_number %} · بازنگری {{ geometry_card.approved_number }}{% endif %}</span>
       {% else %}
-        <span class="badge bg-warning text-dark">هنوز نسخهٔ تأییدشده‌ای فعال نیست</span>
+        <span class="badge bg-info text-dark">تأییدشده اما منتشرنشده{% if geometry_card.approved_number %} · بازنگری {{ geometry_card.approved_number }}{% endif %}</span>
       {% endif %}
       {% if geometry_card.draft_number %}
         <span class="badge bg-info text-dark">پیش‌نویس بازنگری {{ geometry_card.draft_number }} در حال نمایش</span>
       {% endif %}
       {% if not geometry_card.solve_ok %}
         <span class="badge bg-danger">solve خطا دارد — تأیید ممکن نیست</span>
+      {% endif %}
+      {% if geometry_card.published %}
+        <span class="badge bg-light text-dark"><i class="bi bi-eye"></i> نمایش فروشگاه: روشن</span>
+      {% else %}
+        <span class="badge bg-secondary"><i class="bi bi-eye-slash"></i> نمایش فروشگاه: خاموش</span>
       {% endif %}
     </div>
     <div class="card-body">
@@ -112,7 +121,8 @@
           <button type="submit" class="btn btn-sm btn-outline-primary">بوت‌استرپ از آرشیو (پیش‌نویس تازه)</button>
         </form>
         {% if geometry_card.draft_number %}
-        <form method="post" action="{% url 'product_geometry_approve' product.id %}" class="d-inline">
+        <form method="post" action="{% url 'product_geometry_approve' product.id %}" class="d-inline"
+              onsubmit="return geoApproveSubmit(this);">
           {% csrf_token %}
           <button type="submit" class="btn btn-sm btn-success" {% if not geometry_card.solve_ok %}disabled{% endif %}>تأیید پیش‌نویس</button>
         </form>
@@ -120,6 +130,24 @@
               onsubmit="return confirm('پیش‌نویس حذف شود؟ نسخهٔ تأییدشده دست نمی‌خورد.');">
           {% csrf_token %}
           <button type="submit" class="btn btn-sm btn-outline-secondary">حذف پیش‌نویس</button>
+        </form>
+        {% endif %}
+        {# §۲: انتشار/خروج از فروشگاه — فقط از نسخهٔ تأییدشده #}
+        {% if geometry_card.published %}
+        <form method="post" action="{% url 'product_geometry_publish' product.id %}" class="d-inline">
+          {% csrf_token %}
+          <input type="hidden" name="on" value="0">
+          <button type="submit" class="btn btn-sm btn-outline-warning"
+                  onclick="return confirm('محصول از نمایش فروشگاه خارج شود؟ نقشه حذف نمی‌شود.');">
+            خروج از فروشگاه</button>
+        </form>
+        {% else %}
+        <form method="post" action="{% url 'product_geometry_publish' product.id %}" class="d-inline">
+          {% csrf_token %}
+          <input type="hidden" name="on" value="1">
+          <button type="submit" class="btn btn-sm btn-outline-success"
+                  {% if not geometry_card.can_publish %}disabled title="نسخهٔ تأییدشده فعال نیست"{% endif %}>
+            انتشار در فروشگاه</button>
         </form>
         {% endif %}
         {% if geometry_card.revisions %}
@@ -474,6 +502,32 @@
 </div>
 
 {{ initial_recipe|json_script:"id-initial-recipe" }}
+{% if geometry_card %}
+<script>
+/* §۱۲: تأیید با آیتم مبهم فقط با دلیل اورراید — کاربر/دلیل/زمان در
+   ApprovalEvent ثبت می‌شود (نادیده‌گرفتن بی‌ردی ممنوع است). */
+function geoApproveSubmit(form) {
+  const nPending = {{ geometry_card.n_pending|default:0 }};
+  if (!nPending) return true;
+  const reason = prompt(
+    'این بازنگری ' + nPending + ' قطعه/اتصال تأییدنشده (proposed) دارد.\n' +
+    'تأیید بدون تأیید آیتم‌ها فقط با دلیل اورراید ممکن است و ثبت می‌شود.\n' +
+    'دلیل را بنویسید (خالی = لغو تأیید):');
+  if (reason === null) return false;
+  const why = reason.trim();
+  if (!why) {
+    alert('بدون دلیل، تأیید انجام نمی‌شود — ابتدا آیتم‌ها را از تب «ویرایش نقشهٔ هندسی» تأیید کنید.');
+    return false;
+  }
+  const inp = document.createElement('input');
+  inp.type = 'hidden';
+  inp.name = 'override_reason';
+  inp.value = why;
+  form.appendChild(inp);
+  return true;
+}
+</script>
+{% endif %}
 {{ wall_shelf_template|json_script:"id-wall-template" }}
 {{ starter_template|json_script:"id-starter-template" }}
 {% if drill_payload %}{{ drill_payload|json_script:"id-drill-payload" }}{% endif %}
@@ -483,7 +537,7 @@
 <script type="importmap">
 { "imports": { "three": "/static/model3d/three.module.min.js", "three/addons/": "/static/model3d/addons/" } }
 </script>
-<script type="module" src="{% static 'model3d/model3d.js' %}?v=39"></script>
+<script type="module" src="{% static 'model3d/model3d.js' %}?v=40"></script>
 {% if drill_payload %}
 <script>
   window.__DRILL_PID__ = {{ product.id }};
