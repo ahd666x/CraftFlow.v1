@@ -346,6 +346,19 @@
   {# r73: ویرایشگر هندسی — مبنای ویرایش از GET geometry/edit می‌آید؛ ذخیره #}
   {# فقط بازنگری تازه می‌سازد؛ نسخهٔ تأییدشده هرگز تغییر نمی‌کند. #}
   <div id="tab-geo" class="asu-tab" hidden>
+    {# نوار وضعیت (§۹): انتخاب، solve، revision، انتشار، آیتم مبهم، ذخیره #}
+    <div class="card card-modern mb-3" id="geo-statusbar">
+      <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center gap-2 small">
+        <span class="text-muted fw-bold">وضعیت:</span>
+        <span class="badge bg-light text-dark" id="geo-sb-select" title="انتخاب فعلی">—</span>
+        <span class="badge bg-light text-dark" id="geo-sb-rev" title="بازنگری مبنای ویرایش">—</span>
+        <span class="badge bg-success" id="geo-sb-solve" title="وضعیت آخرین solve">—</span>
+        <span class="badge bg-warning text-dark" id="geo-sb-pending" title="قطعه/اتصال تأییدنشده" hidden>—</span>
+        <span class="badge bg-warning text-dark" id="geo-sb-params" title="پارامترهای ویرایش‌شده ذخیره‌نشده" hidden>—</span>
+        <span class="badge bg-info text-dark" id="geo-sb-dirty" title="تغییرات ذخیره‌نشده" hidden>تغییرات ذخیره‌نشده</span>
+        <span class="badge bg-secondary" id="geo-sb-pub" title="وضعیت انتشار فروشگاه">—</span>
+      </div>
+    </div>
     <div class="alert alert-light border small">
       قطعه را از صحنه یا فهرست انتخاب کنید و مکان/جهتش را اصلاح کنید؛ در اتصال‌ها
       سوراخِ هر طرف را با <b>شناسهٔ پایدار (k)</b> تعیین کنید.
@@ -378,6 +391,19 @@
             <h5 class="mb-0">قطعه‌ها</h5>
             <span class="ms-auto small text-muted" id="geo-parts-note"></span>
           </div>
+          {# §۹: جست‌وجو + فیلتر نقش و وضعیت #}
+          <div class="card-body py-2 px-3 border-bottom d-flex flex-wrap gap-2 align-items-center">
+            <input type="search" id="geo-parts-search" class="form-control form-control-sm"
+                   style="width: 180px" placeholder="جست‌وجوی نام یا شناسه…" aria-label="جست‌وجوی قطعه">
+            <select id="geo-parts-role" class="form-select form-select-sm" style="width:auto" aria-label="فیلتر نقش">
+              <option value="">همهٔ نقش‌ها</option>
+            </select>
+            <select id="geo-parts-status" class="form-select form-select-sm" style="width:auto" aria-label="فیلتر وضعیت">
+              <option value="">همهٔ وضعیت‌ها</option>
+              <option value="pending">فقط تأییدنشده (proposed)</option>
+              <option value="approved">فقط تأییدشده</option>
+            </select>
+          </div>
           <div class="card-body p-0">
             <div id="geo-parts" class="list-group list-group-flush" style="max-height: 250px; overflow-y: auto;"></div>
           </div>
@@ -397,8 +423,14 @@
                   <th>نمایش مشتری</th><th>نقش بدنه</th><th>شمارشی</th><th></th>
                 </tr>
               </thead>
-              <tbody id="geo-params"></tbody>
+              <tbody id="geo-params" class="geo-params-body"></tbody>
             </table>
+            <style>
+              /* §۹: گروه پارامترها + پارامتر ویرایش‌شدهٔ ذخیره‌نشده */
+              .geo-param-group td { background: #f6f2e9; font-weight: 700; font-size: 11px; color: #8a6d3b; padding: 4px 8px; }
+              tr.geo-param-changed > td { background: #fff8e1 !important; }
+              .geo-param-changed-mark { color: #b8860b; font-size: 11px; }
+            </style>
           </div>
         </div>
       </div>
@@ -559,6 +591,8 @@ function geoApproveSubmit(form) {
   window.__DRILL_SAVE_URL__ = "{% url 'product_drill_archive_save' product.id %}";
   window.__GEOMETRY_MODE__ = {% if geometry_mode %}true{% else %}false{% endif %};
   {% if geometry_mode %}
+  window.__GEO_PUB_STATE__ = {{ geometry_card.published|yesno:'true,false,false' }};
+  window.__GEO_PUB_APPROVED__ = {% if geometry_card.approved_number %}true{% else %}false{% endif %};
   window.__GEO_EDIT_URL__ = "{% url 'product_geometry_edit' product.id %}";
   window.__GEO_PREVIEW_URL__ = "{% url 'product_geometry_edit_preview' product.id %}";
   window.__GEO_SAVE_URL__ = "{% url 'product_geometry_edit_save' product.id %}";
@@ -569,7 +603,7 @@ function geoApproveSubmit(form) {
 </script>
 <script type="module" src="{% static 'model3d/drillstudio.js' %}?v=10"></script>
 {% if geometry_mode %}
-<script type="module" src="{% static 'model3d/geoeditor.js' %}?v=5"></script>
+<script type="module" src="{% static 'model3d/geoeditor.js' %}?v=7"></script>
 <script>
 (function () {
   'use strict';

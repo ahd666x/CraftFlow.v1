@@ -405,6 +405,40 @@ class PublishFlowTest(TestCase):
         self.assertIsNone(approved_revision(self.p))
 
 
+    def test_geoeditor_ui_panels_present(self):
+        """§۹ مأموریت — ساختار رابط ویرایشگر:
+        جست‌وجو/فیلتر قطعه‌ها، گروه‌بندی و هایلایت پارامترها، نوار وضعیت."""
+        bootstrap_product_blueprint(self.p)
+        r = self.client.get(reverse('product_assemble_studio',
+                                    args=[self.p.pk]))
+        html = r.content.decode()
+        # پنل قطعات: جست‌وجو + فیلتر نقش + فیلتر وضعیت
+        self.assertIn('id="geo-parts-search"', html)
+        self.assertIn('id="geo-parts-role"', html)
+        self.assertIn('id="geo-parts-status"', html)
+        self.assertIn('فقط تأییدنشده', html)
+        # نوار وضعیت: انتخاب/solve/revision/انتشار/مبهم/dirty
+        for bid in ['geo-sb-select', 'geo-sb-rev', 'geo-sb-solve',
+                    'geo-sb-pending', 'geo-sb-params', 'geo-sb-dirty',
+                    'geo-sb-pub']:
+            self.assertIn(f'id="{bid}"', html, bid)
+        self.assertIn('geo-statusbar', html)
+        # وضعیت انتشار برای JS نوار وضعیت
+        self.assertIn('window.__GEO_PUB_STATE__', html)
+        js = Path('static/model3d/geoeditor.js').read_text(encoding='utf-8')
+        self.assertIn('function updateStatusBar', js)
+        self.assertIn('function changedParams', js)
+        self.assertIn('function _filteredParts', js)
+        self.assertIn('function wirePartsFilter', js)
+        # گروه‌بندی پارامترها: بدنه جدا از وابسته‌ها
+        self.assertIn('پارامترهای بدنه', js)
+        self.assertIn('پارامترهای وابسته', js)
+        self.assertIn('geo-param-changed', js)   # هایلایت ویرایش‌شده
+        # پنل اتصال‌ها: وضعیت سلامت (سالم/خراب + فاصله) و سوراخ هر دو سر
+        self.assertIn('geo-joint-editor', html)
+        self.assertIn('خراب', js)               # نشانگر اتصال خراب
+        self.assertIn('fillHoles', js)          # dropdown سوراخ هر طرف
+
     def test_geoeditor_full_editing_present(self):
         """ساختار ویرایشگر هندسی (§۷–§۹): ویرایش پارامترها (کلید/حدود/
         گام/واحد/visible/بدنه/شمارش)، ابعاد و نقش قطعه، سوراخ‌ها و ساخت/

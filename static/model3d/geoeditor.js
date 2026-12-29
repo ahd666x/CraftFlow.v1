@@ -37,6 +37,10 @@ let selPart = null;         // شناسهٔ قطعهٔ انتخاب‌شده (do
 let selJoint = null;        // شناسهٔ اتصال انتخاب‌شده (doc)
 let dirty = false;
 let previewTimer = null;
+let baselineDoc = null;      // سند سرور (مبنای تشخیص پارامتر ویرایش‌شده — §۹)
+let lastPreview = null;     // آخرین نتیجهٔ solve (نوار وضعیت)
+/* فیلتر پنل قطعات (§۹): جست‌وجو + نقش + وضعیت */
+const partsFilter = { q: '', role: '', status: '' };
 
 const AXES = {
   'x': [1, 0, 0], 'y': [0, 1, 0], 'z': [0, 0, 1],
@@ -257,6 +261,71 @@ function updateCounts() {
     (state?.unapproved_joints?.length || 0);
   const pendB = document.getElementById('geo-tab-pend');
   if (pendB) { pendB.hidden = nPend === 0; pendB.textContent = toFa(nPend); }
+  updateStatusBar();
+}
+
+/* ── نوار وضعیت (§۹): انتخاب/solve/revision/انتشار/مبهم/dirty ────── */
+function updateStatusBar() {
+  const set = (id, text, tone) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    if (text !== null) { el.textContent = text; el.hidden = false; }
+    else el.hidden = true;
+    if (tone) { el.className = `badge ${tone}`; }
+  };
+  // انتخاب فعلی: قطعه یا اتصال
+  const selName = selPart
+    ? (docPart(selPart)?.name || selPart)
+    : (selJoint ? `اتصال ${selJoint}` : null);
+  set('geo-sb-select', selName ? `انتخاب: ${selName}` : '—',
+      selName ? 'bg-light text-dark' : 'bg-light text-muted');
+  // بازنگری مبنای ویرایش
+  set('geo-sb-rev', state
+    ? `${state.shown === 'draft' ? 'پیش‌نویس' : 'تأییدشده'} #${toFa(state.revision)}`
+    : '—', 'bg-light text-dark');
+  // وضعیت آخرین solve
+  const solved = lastPreview;
+  if (!solved) {
+    set('geo-sb-solve', 'حل نشده', 'bg-secondary');
+  } else if (solved.ok) {
+    const nWarn = (solved.warnings || []).length;
+    set('geo-sb-solve', `solve سالم${nWarn ? ` · ${toFa(nWarn)} هشدار` : ''}`,
+        nWarn ? 'bg-warning text-dark' : 'bg-success');
+  } else {
+    set('geo-sb-solve',
+        `solve خطادار · ${toFa((solved.errors || []).length)} خطا`, 'bg-danger');
+  }
+  // آیتم‌های مبهم
+  const nPend = ((state?.doc?.parts || []).filter((p) => p.status !== 'approved')).length +
+    ((state?.doc?.joints || []).filter((j) => j.status !== 'approved')).length;
+  set('geo-sb-pending', nPend ? `${toFa(nPend)} آیتم مبهم` : null,
+      'bg-warning text-dark');
+  // پارامترهای ویرایش‌شدهٔ ذخیره‌نشده
+  const nChanged = changedParams().length;
+  set('geo-sb-params', nChanged ? `${toFa(nChanged)} پارامتر ویرایش‌شده` : null,
+      'bg-warning text-dark');
+  set('geo-sb-dirty', dirty ? 'تغییرات ذخیره‌نشده' : null, 'bg-info text-dark');
+  // وضعیت انتشار — از متغیر قالب
+  const pub = window.__GEO_PUB_STATE__ === true;
+  const noApproved = window.__GEO_PUB_APPROVED__ === false;
+  set('geo-sb-pub', pub ? 'فروشگاه: نمایش فعال' : 'فروشگاه: خارج از نمایش',
+      pub ? 'bg-success' : (noApproved ? 'bg-secondary' : 'bg-warning text-dark'));
+}
+
+/* پارامترهای ویرایش‌شدهٔ ذخیره‌نشده (§۹: «کدام پارامتر تغییر کرده؟») */
+function changedParams() {
+  if (!state || !baselineDoc) return [];
+  const base = new Map((baselineDoc.params || []).map((p) => [p.key, p]));
+  const out = [];
+  for (const p of state.doc.params || []) {
+    const b = base.get(p.key);
+    if (!b) { out.push(p.key); continue; }   // پارامتر تازه = تغییر
+    for (const f of ['label', 'expr', 'min', 'max', 'step', 'unit',
+                     'visible', 'body', 'count']) {
+      if (JSON.stringify(b[f]) !== JSON.stringify(p[f])) { out.push(p.key); break; }
+    }
+  }
+  return out;
 }
 
 async function refreshEditState() {
@@ -267,8 +336,10 @@ async function refreshEditState() {
     return;
   }
   state = r.data;
+  baselineDoc = JSON.parse(JSON.stringify(state.doc));   // مبنای مقایسه
   const revB = document.getElementById('geo-rev');
   revB.textContent = `${state.shown === 'draft' ? 'پیش‌نویس' : 'تأییدشده'} #${toFa(state.revision)}`;
+  _syncRoleFilterOptions();
   renderParts();
   renderJoints();
   renderParams();
@@ -280,6 +351,8 @@ async function preview() {
   const r = await api(window.__GEO_PREVIEW_URL__, { doc: state.doc });
   if (r.data?.ok) {
     payload = r.data;
+    lastPreview = { ok: true, warnings: r.data.warnings,
+                    errors: r.data.report?.errors || [] };
     rebuildScene();
     updateCounts();
     const revB = document.getElementById('geo-rev');
@@ -293,7 +366,9 @@ async function preview() {
         warns.map((w) => `<div>• ${w}</div>`).join('') + '</div>' : '');
     renderJoints();   // نشانگر سالم/خراب اتصال‌ها از پیش‌نمایش تازه
   } else {
+    lastPreview = { ok: false, errors: r.data?.errors || [] };
     showErrors(r.data?.errors || [{ where: '', message: 'پیش‌نمایش نشد' }]);
+    updateCounts();
   }
 }
 
@@ -318,10 +393,35 @@ function selectHtml(id, opts, val) {
       .join('') + '</select>';
 }
 
-/* ── فهرست قطعه‌ها ─────────────────────────────────────────────────── */
+/* ── فهرست قطعه‌ها (§۹: جست‌وجو + فیلتر نقش/وضعیت) ────────────────── */
+function _filteredParts() {
+  const q = partsFilter.q.trim();
+  return (state.doc.parts || []).filter((p) => {
+    if (q && !(`${p.name || ''} ${p.id} ${p.role}`.toLowerCase()
+        .includes(q.toLowerCase()))) return false;
+    if (partsFilter.role && p.role !== partsFilter.role) return false;
+    const approved = p.status === 'approved';
+    if (partsFilter.status === 'pending' && approved) return false;
+    if (partsFilter.status === 'approved' && !approved) return false;
+    return true;
+  });
+}
+
+function _syncRoleFilterOptions() {
+  const sel = document.getElementById('geo-parts-role');
+  if (!sel || !state) return;
+  const roles = [...new Set((state.doc.parts || []).map((p) => p.role))].sort();
+  const cur = partsFilter.role;
+  sel.innerHTML = '<option value="">همهٔ نقش‌ها</option>' +
+    roles.map((r) => `<option value="${r}">${r}</option>`).join('');
+  if (cur && roles.includes(cur)) sel.value = cur;
+  else partsFilter.role = sel.value = '';
+}
+
 function renderParts() {
   const pend = unapprovedIds(state.unapproved_parts);
-  partsEl.innerHTML = (state.doc.parts || []).map((p) => `
+  const shown = _filteredParts();
+  partsEl.innerHTML = shown.map((p) => `
     <button type="button" data-geo-part="${p.id}"
       class="list-group-item list-group-item-action d-flex align-items-center gap-2
              ${selPart === p.id ? 'active' : ''}">
@@ -333,13 +433,14 @@ function renderParts() {
       ${pend.has(p.id)
         ? '<span class="badge bg-warning text-dark ms-auto">پیشنهادی <i class="bi bi-hourglass-split"></i></span>'
         : '<span class="badge bg-success ms-auto">تأییدشده</span>'}
-    </button>`).join('');
+    </button>`).join('')
+    || '<div class="p-3 small text-muted">قطعه‌ای با این فیلترها نیست</div>';
   document.getElementById('geo-parts-note').textContent =
-    `${toFa((state.doc.parts || []).length)} قطعه · ${toFa(pend.size)} تأییدنشده`;
+    `${toFa(shown.length)} از ${toFa((state.doc.parts || []).length)} قطعه · ${toFa(pend.size)} تأییدنشده`;
   partsEl.querySelectorAll('[data-geo-part]').forEach((b) => {
     b.addEventListener('click', () => selectPart(b.dataset.geoPart));
   });
-  if (pend.size) {
+  if (pend.size && partsFilter.status !== 'approved') {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'list-group-item list-group-item-warning small';
@@ -348,6 +449,25 @@ function renderParts() {
       approveItems('part', [...pend]));
     partsEl.appendChild(btn);
   }
+}
+
+function wirePartsFilter() {
+  const q = document.getElementById('geo-parts-search');
+  const role = document.getElementById('geo-parts-role');
+  const status = document.getElementById('geo-parts-status');
+  if (!q || !role || !status) return;
+  q.addEventListener('input', () => {
+    partsFilter.q = q.value;
+    renderParts();
+  });
+  role.addEventListener('change', () => {
+    partsFilter.role = role.value;
+    renderParts();
+  });
+  status.addEventListener('change', () => {
+    partsFilter.status = status.value;
+    renderParts();
+  });
 }
 
 async function approveItems(kind, ids) {
@@ -447,9 +567,15 @@ function _numOrStr(v) {
 
 function renderParams() {
   const params = state.doc.params || [];
-  paramsEl.innerHTML = params.map((p, i) => `
-    <tr data-geo-param="${i}">
-      <td><input class="form-control form-control-sm" dir="ltr" style="min-width:86px"
+  const changed = new Set(changedParams());
+  // §۹: گروه‌بندی — پارامترهای بدنه (W/H/D) جدا از وابسته‌ها
+  const groupRow = (title) => `
+    <tr class="geo-param-group"><td colspan="11">${title}</td></tr>`;
+  const rowOf = (p, i) => `
+    <tr data-geo-param="${i}" ${changed.has(p.key) ? 'class="geo-param-changed"' : ''}>
+      <td>${changed.has(p.key)
+        ? '<span class="geo-param-changed-mark" title="ویرایش‌شدهٔ ذخیره‌نشده">● </span>' : ''
+        }<input class="form-control form-control-sm" dir="ltr" style="min-width:86px"
                  data-pf="key" value="${p.key ?? ''}"></td>
       <td><input class="form-control form-control-sm" style="min-width:96px"
                  data-pf="label" value="${p.label ?? ''}"></td>
@@ -463,13 +589,23 @@ function renderParams() {
                  data-pf="step" value="${p.step ?? 1}"></td>
       <td>${selectHtml(`geo-param-unit-${i}`, UNITS, p.unit || '')}</td>
       <td class="text-center"><input type="checkbox" class="form-check-input"
+                 title="نمایش این پارامتر به مشتری در فروشگاه"
                  data-pf="visible" ${p.visible !== false ? 'checked' : ''}></td>
       <td>${selectHtml(`geo-param-body-${i}`, Object.entries(PARAM_ROLES_FA), p.body || '')}</td>
       <td class="text-center"><input type="checkbox" class="form-check-input"
                  title="پارامتر شمارشی (مثل تعداد طبقه)"
                  data-pf="count" ${p.count ? 'checked' : ''}></td>
       <td><button type="button" class="btn btn-sm btn-outline-danger" data-geo-param-del="${i}">✕</button></td>
-    </tr>`).join('') || '<tr><td colspan="11" class="small text-muted p-2">پارامتری نیست</td></tr>';
+    </tr>`;
+  const bodyRows = params.map((p, i) => [p, i]).filter(([p]) => p.body)
+    .map(([p, i]) => rowOf(p, i));
+  const depRows = params.map((p, i) => [p, i]).filter(([p]) => !p.body)
+    .map(([p, i]) => rowOf(p, i));
+  paramsEl.innerHTML = (bodyRows.length
+    ? groupRow('پارامترهای بدنه (W/H/D) — ابعاد محصول') + bodyRows.join('') : '')
+    + (depRows.length
+      ? groupRow('پارامترهای وابسته — از عبارت‌ها محاسبه می‌شوند') + depRows.join('')
+      : '') || '<tr><td colspan="11" class="small text-muted p-2">پارامتری نیست</td></tr>';
 
   params.forEach((p, i) => {
     paramsEl.querySelectorAll(`tr[data-geo-param="${i}"] [data-pf]`)
@@ -480,6 +616,7 @@ function renderParams() {
           else if (f === 'key' || f === 'label' || f === 'unit') p[f] = inp.value.trim();
           else if (f === 'expr' || f === 'min' || f === 'max') p[f] = _numOrStr(inp.value);
           else if (f === 'step') p.step = _numOrStr(inp.value);
+          inp.closest('tr')?.classList.add('geo-param-changed');  // §۹
           markDirty();
         };
         inp.addEventListener(inp.type === 'checkbox' ? 'change' : 'input', handler);
@@ -490,6 +627,7 @@ function renderParams() {
       .addEventListener('change', (e) => {
         p.body = e.target.value || null;
         markDirty();
+        renderParams();   // گروه‌بندی تازه (بدنه/وابسته)
       });
   });
   paramsEl.querySelectorAll('[data-geo-param-del]').forEach((b) => {
@@ -542,6 +680,7 @@ function selectPart(id) {
   renderPartEditor();
   renderJointEditor();
   highlightSelection();
+  updateStatusBar();      // §۹: «چه چیزی انتخاب شده است؟»
 }
 
 function _holeRowHtml(h, idx) {
@@ -791,6 +930,7 @@ function selectJoint(id) {
   renderPartEditor();
   renderJointEditor();
   highlightSelection();
+  updateStatusBar();      // §۹
 }
 
 function holeOptionText(h) {
@@ -945,6 +1085,7 @@ window.__geoEditor = { state: () => state, visualCount: () => visualG.children.l
   rebuildScene();
   frameCamera();
   resize();
+  wirePartsFilter();          // §۹: جست‌وجو/فیلتر قطعه‌ها
   await refreshEditState();
   // r75: روکش مدل ظاهری — دکمهٔ دوحالته در سربرگ صحنه
   const head = host.closest('.card')?.querySelector('.card-header .ms-auto');
