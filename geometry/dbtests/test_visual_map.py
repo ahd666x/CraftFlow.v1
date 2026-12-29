@@ -133,6 +133,9 @@ class ImportVisualMapTest(TestCase):
         self.assertEqual(side['scx'], 'x600.0.2.L')
         self.assertTrue(side['holes'] >= 4)
         self.assertEqual(side['drift']['level'], 'ok')
+        # bbox برای روکش صحنهٔ ویرایشگر (r75) — mm
+        self.assertEqual(len(side['bbox']['lo']), 3)
+        self.assertEqual(side['bbox']['size'], side['bbox']['size'])
         # ذخیره در تعریف محصول (نمونهٔ تازه — کشِ رابطهٔ کهنه نیست)
         from geometry.services import get_definition
         self.assertEqual(

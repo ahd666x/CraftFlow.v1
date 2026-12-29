@@ -195,6 +195,8 @@ def import_visual_map(product, obj_text: str, user=None) -> dict:
             'scx': (inst.get('source') or {}).get('file'),
             'holes': len(inst.get('holes') or []),
             'drift': m.get('drift'),
+            # bbox ظاهری برای روکش صحنهٔ ویرایشگر (r75) — mm
+            'bbox': m['bbox'],
         })
 
     weak = [c for c in chain if c['match'] == 'name']

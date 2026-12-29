@@ -72,8 +72,11 @@ const u = (v) => v / 10;
 const worldG = new THREE.Group(); scene.add(worldG);
 const holeG = new THREE.Group(); scene.add(holeG);
 const selG = new THREE.Group(); scene.add(selG);
+const visualG = new THREE.Group(); scene.add(visualG);   // روکش SketchUp (r75)
 const edgeMat = new THREE.LineBasicMaterial({ color: 0x5b4a33 });
 let panelMeshes = [];
+let visualMap = null;      // نگاشت هندسهٔ ظاهری از سرور (GET visual)
+let visualOn = false;
 
 function frameCamera() {
   const b = payload.bounds || { w: 800, h: 1800, d: 500 };
@@ -90,7 +93,7 @@ function resize() {
 }
 
 function rebuildScene() {
-  [worldG, holeG, selG].forEach((g) => {
+  [worldG, holeG, selG, visualG].forEach((g) => {
     while (g.children.length) {
       const o = g.children.pop();
       if (o.geometry) o.geometry.dispose();
@@ -120,6 +123,7 @@ function rebuildScene() {
     });
   });
   highlightSelection();
+  if (visualOn) drawVisualOverlay();
 }
 
 function highlightSelection() {
@@ -146,6 +150,40 @@ function highlightSelection() {
       if ((p.bid || '').split('#')[0] === selPart) mk(p, SEL_COLOR);
     });
   }
+}
+
+/* ── روکش هندسهٔ ظاهری (r75) ──────────────────────────────────────────
+ * باکس‌های نگاشت‌شدهٔ SketchUp روی صحنهٔ ویرایش — حل‌کننده منبع حقیقت
+ * می‌ماند؛ روکش فقط آینه است تا طراح دریفت را با چشم ببیند. */
+async function loadVisualMap() {
+  if (!window.__GEO_VISUAL_URL__ || visualMap !== null) return;
+  const r = await api(window.__GEO_VISUAL_URL__);
+  if (r.status === 200 && r.data?.ok) visualMap = r.data.visual_map;
+  const btn = document.getElementById('geo-visual-toggle');
+  if (btn) {
+    btn.hidden = !visualMap;
+    if (visualMap) {
+      btn.textContent = `مدل ظاهری: ${visualOn ? 'روشن' : 'خاموش'}`;
+    }
+  }
+}
+
+function drawVisualOverlay() {
+  (visualMap?.chain || []).forEach((c) => {
+    const b = c.bbox;
+    if (!b) return;
+    const size = [b.hi[0] - b.lo[0], b.hi[1] - b.lo[1], b.hi[2] - b.lo[2]];
+    const pos = [(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2,
+                 (b.lo[2] + b.hi[2]) / 2];
+    const bad = (c.drift?.level || 'ok') === 'bad';
+    const box = new THREE.LineSegments(
+      new THREE.EdgesGeometry(
+        new THREE.BoxGeometry(u(size[0]), u(size[1]), u(size[2]))),
+      new THREE.LineBasicMaterial({
+        color: bad ? 0xc0392b : 0x27ae60 }));
+    box.position.set(u(pos[0]), u(pos[1]), u(pos[2]));
+    visualG.add(box);
+  });
 }
 
 scene.add(new THREE.AmbientLight(0xffffff, 1.05));
@@ -640,10 +678,27 @@ document.getElementById('geo-reset-btn').addEventListener('click', async () => {
 });
 
 /* ── شروع ──────────────────────────────────────────────────────────── */
-window.__geoEditor = { state: () => state };   // اشکال‌زدایی کنسول
+window.__geoEditor = { state: () => state, visualCount: () => visualG.children.length };
 (async () => {
   rebuildScene();
   frameCamera();
   resize();
   await refreshEditState();
+  // r75: روکش مدل ظاهری — دکمهٔ دوحالته در سربرگ صحنه
+  const head = host.closest('.card')?.querySelector('.card-header .ms-auto');
+  if (head) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'geo-visual-toggle';
+    btn.className = 'btn btn-sm btn-outline-light';
+    btn.hidden = true;
+    btn.textContent = 'مدل ظاهری: خاموش';
+    btn.addEventListener('click', () => {
+      visualOn = !visualOn;
+      btn.textContent = `مدل ظاهری: ${visualOn ? 'روشن' : 'خاموش'}`;
+      rebuildScene();
+    });
+    head.appendChild(btn);
+  }
+  await loadVisualMap();
 })();
