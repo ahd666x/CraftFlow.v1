@@ -43,6 +43,8 @@ from django.conf import settings
 
 from .drill_studio import (PASS_TOL_MM, Frame, _point_line_dist, hole_world)
 from .drillgen import fa_num
+# اندازهٔ جعبهٔ جهانی — همان تابع هسته؛ نام قدیمی حفظ شده (r58)
+from geometry.core.frame import box_size as _box
 
 # ── امضای سوراخ‌ها (همهٔ مقادیر میلی‌متر) ──────────────────────────────
 DIA_HEAD = (13.0, 18.0)     # فنجان پیچ الیت Ø15×14
@@ -554,15 +556,6 @@ def _groove_info(pn):
         c0, c1, L = min(g.y, ey), max(g.y, ey), pn.width
     return {'run': run, 'off': off, 'c0': c0, 'c1': c1, 'L': L, 'face': str(g.face),
             'g': g}
-
-
-def _box(u_hat, lu, v_hat, lv, n6, t):
-    """اندازهٔ جعبهٔ جهانی از امتداد هر محور."""
-    size = [0.0, 0.0, 0.0]
-    for hat, d in ((u_hat, lu), (v_hat, lv), (n6, t)):
-        k = max(range(3), key=lambda i: abs(hat[i]))
-        size[k] = d
-    return tuple(size)
 
 
 def _hole_face(pn):
