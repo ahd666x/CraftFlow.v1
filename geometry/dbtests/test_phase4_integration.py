@@ -96,6 +96,68 @@ class MachineFilesTest(TestCase):
         self.assertTrue(all(c['status']['ok'] for c in manifest['connections']))
         self.assertTrue(all(re.match(r'^32\.60\.200\.', n) for n in scx))
 
+    def test_scx_structural_validation_mandatory(self):
+        """تست اجباری مرحلهٔ ۴: هر فایل SCX تولیدی در هر سه اندازه باید
+        XML خوش‌ساختِ قالب کارگاه باشد: قالب Root/Panel مثل فایل آرشیو،
+        شناسه/ابعاد منطبق بر مانیفست، Outline چهارنقطه‌ای، تعداد Machining
+        = سوراخ‌های نمونه، همهٔ مختصات داخل مستطیل قطعه.
+        محدودیت صریح: خود نرم‌افزار ماشین‌کاری در محیط توسعه نیست — این
+        تست ساختار قالب را عین فایل کارگاه راستی‌آزمایی می‌کند."""
+        import xml.etree.ElementTree as ET
+        TOL = 0.01
+        for given, fid in ((None, '32.60.200'),
+                          ({'H': 2200.0}, '32.60.220'),
+                          ({'D': 620.0}, '32.62.200')):
+            files, manifest = self._files_for(given)
+            self.assertEqual(manifest['fid'], fid)
+            scx_names = [n for n in files if n.endswith('.scx')]
+            self.assertEqual(len(scx_names), len(manifest['panels']))
+            by_file = {v['file']: v for v in manifest['panels'].values()}
+            for name in scx_names:
+                root = ET.fromstring(files[name].encode('utf-8'))
+                self.assertEqual(root.tag, 'Root', name)
+                self.assertEqual(root.get('Cad'), 'BuiltInCad', name)
+                self.assertEqual(root.get('version'), '2.0', name)
+                panels = root.findall('./Project/Panels/Panel')
+                self.assertEqual(len(panels), 1, name)
+                pn = panels[0]
+                entry = by_file[name[:-4]]
+                self.assertTrue(name.startswith(fid + '.'), name)
+                self.assertEqual(pn.get('ID'), name[:-4])
+                self.assertAlmostEqual(float(pn.get('Length')),
+                                       entry['length'], delta=TOL)
+                self.assertAlmostEqual(float(pn.get('Width')),
+                                       entry['width'], delta=TOL)
+                self.assertAlmostEqual(float(pn.get('Thickness')),
+                                       entry['thickness'], delta=TOL)
+                L, Wd = entry['length'], entry['width']
+                outline = pn.findall('./Outline/Point')
+                self.assertEqual(
+                    [(float(o.get('X')), float(o.get('Y'))) for o in outline],
+                    [(L, Wd), (0, Wd), (0, 0), (L, 0)], name)
+                mach = pn.findall('./Machines/Machining')
+                self.assertEqual(len(mach), entry['holes'], name)
+                for m in mach:
+                    x, y = float(m.get('X')), float(m.get('Y'))
+                    self.assertTrue(-TOL <= x <= L + TOL, (name, x, L))
+                    self.assertTrue(-TOL <= y <= Wd + TOL, (name, y, Wd))
+                    self.assertIn(m.get('Type'), ('1', '2', '4'))
+                    self.assertIn(m.get('Face'), ('1', '2', '3', '4', '5', '6'))
+            # CUT: هر نمونه یک Shape با همان ابعاد برش
+            dims = {(round(v['length'], 1), round(v['width'], 1))
+                    for v in manifest['panels'].values()}
+            n_shapes = 0
+            for name in (n for n in files if n.endswith('.CUT')):
+                cut_root = ET.fromstring(files[name].encode('utf-16'))
+                # AutoCUT xmlns دارد → Shape فضای‌نامی است
+                shapes = cut_root.findall(
+                    './/{http://www.King-stone.com}Shape')
+                n_shapes += len(shapes)
+                for sh in shapes:
+                    self.assertIn((float(sh.get('X')), float(sh.get('Y'))),
+                                  dims, (name, sh.get('X'), sh.get('Y')))
+            self.assertEqual(n_shapes, len(manifest['panels']))
+
     def test_fixed_holes_identical_across_three_sizes(self):
         """سناریوی ۱۳: سوراخ fixed (سوزن Ø5 وادار) عین فایل کارگاه در هر سه اندازه."""
         files0, m0 = self._files_for()

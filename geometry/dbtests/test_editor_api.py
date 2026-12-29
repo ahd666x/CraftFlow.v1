@@ -95,6 +95,104 @@ class EditorGetTest(TestCase):
         self.assertEqual(r.status_code, 404)
 
 
+def unapproved_items_of(product):
+    from geometry.services import approved_revision, draft_revision, \
+        unapproved_items
+    rev = draft_revision(product) or approved_revision(product)
+    _errors, (parts, _joints) = unapproved_items(rev)
+    return parts
+
+
+class ManualJointFixMandatoryTest(TestCase):
+    """تست اجباری مرحلهٔ ۴ ممیزی: اصلاح دستی اتصال → Revision.
+
+    سناریوی واقعی کارگاه: طراح اتصال طبقهٔ ثابت (j1) را ۱۲۰میلی بالا
+    می‌برد؛ چون اتصال مقابل (j2) همان عبارت مشترک را ندارد، در solve
+    می‌شکند (پیش‌نمایش خطا می‌دهد). اصلاح از ویرایشگر (عبارت j2 هم
+    +۱۲۰) → بازنگری تازه؛ تأیید → اتصال‌ها سالم؛ نسخهٔ قبل دست‌نخورده."""
+
+    def setUp(self):
+        self.p = _product('اصلاح-اتصال')
+        self.doc = cabinet()
+        save_revision(self.p, copy.deepcopy(self.doc), 'bootstrap')
+        from geometry.services import approve_revision, draft_revision
+        approve_revision(self.p, draft_revision(self.p))
+        _admin(self.client)
+        self.url_save = reverse('product_geometry_edit_save',
+                                args=[self.p.pk])
+        self.url_edit = reverse('product_geometry_edit', args=[self.p.pk])
+
+    def _post(self, url, body):
+        return self.client.post(url, data=json.dumps(body),
+                                content_type='application/json')
+
+    def _joint(self, data, jid):
+        return next(j for j in data['doc']['joints'] if j['id'] == jid)
+
+    def test_manual_joint_fix_is_a_revision(self):
+        # ۱) ویرایش اول: جابه‌جایی j1 بدون j2 → پیش‌نویسِ solve-شکسته
+        doc = copy.deepcopy(self.doc)
+        next(j for j in doc['joints'] if j['id'] == 'j1')['coord'] = \
+            {'expr': 'shelf1_y + 120'}
+        r = self._post(self.url_save, {'doc': doc})
+        self.assertTrue(_get_doc(r)['ok'])
+        data = _get_doc(self.client.get(self.url_edit))
+        self.assertEqual(data['shown'], 'draft')
+        self.assertEqual(self._joint(data, 'j1')['coord']['expr'],
+                         'shelf1_y + 120')
+        # پیش‌نمایش صادقانه: j2 می‌شکند (اتصال تأییدشدهٔ ناهم‌راستا)
+        r = self._post(
+            reverse('product_geometry_edit_preview', args=[self.p.pk]),
+            {'doc': data['doc']})
+        pre = _get_doc(r)
+        self.assertFalse(pre['ok'])
+        self.assertTrue(any('هم‌راستا' in e['message'] or 'j2' in e['where']
+                            for e in pre['errors']), pre['errors'])
+
+        # ۲) اصلاح از ویرایشگر: عبارت مشترک j2 هم +۱۲۰
+        fix = data['doc']
+        self._joint({'doc': fix}, 'j2')['coord'] = {'expr': 'shelf1_y + 120'}
+        r2 = self._post(self.url_save, {'doc': fix})
+        out = _get_doc(r2)
+        self.assertTrue(out['ok'])
+        self.assertEqual(out['schema_errors'], [])
+        self.assertEqual(out['revision'], 3)      # بازنگری تازه، نه تغییر
+        # نسخهٔ تأییدشدهٔ اول (#۱) هرگز تغییر نکرد
+        self.assertEqual(approved_revision(self.p).number, 1)
+
+        # ۳) تأیید بازنگری اصلاح → اتصال‌ها سالم؛ گرهٔ proposed جداگانه
+        from geometry.services import (approve_blueprint_items,
+                                       approve_revision, machine_files_for)
+        p2 = Product.objects.get(pk=self.p.pk)
+        approve_revision(p2, draft_revision(p2))
+        outcome = machine_files_for(Product.objects.get(pk=self.p.pk))
+        _f, _m, errors = outcome
+        # هنوز proposedها مانع تولیدند (r68) — اما هیچ خطای اتصالی نیست:
+        # جابه‌جایی ۱۲۰میلی با اصلاح ویرایشگر کاملاً سالم شد
+        self.assertTrue(errors)
+        self.assertTrue(all('proposed' in e['message'] for e in errors),
+                        errors)
+        # تأیید آیتم‌های مبهم باقی‌مانده (جریان ویرایشگر) + فعال‌سازی
+        approve_blueprint_items(
+            p2, 'part',
+            [pid for pid, _ in
+             unapproved_items_of(Product.objects.get(pk=self.p.pk))])
+        p3 = Product.objects.get(pk=self.p.pk)
+        approve_revision(p3, draft_revision(p3))
+        files, manifest, errors = machine_files_for(
+            Product.objects.get(pk=self.p.pk))
+        self.assertEqual(errors, [])
+        self.assertTrue(all(c['status']['ok']
+                            for c in manifest['connections']),
+                        [c['id'] for c in manifest['connections']
+                         if not c['status']['ok']])
+        # اتصال‌ها روی مختصات جدید نشسته‌اند (طبقه ۱۲۰میلی بالاتر)
+        j1 = next(c for c in manifest['connections'] if c['id'] == 'j1')
+        self.assertAlmostEqual(j1['status']['dist_mm'], 0.0)
+        j2 = next(c for c in manifest['connections'] if c['id'] == 'j2')
+        self.assertAlmostEqual(j2['status']['dist_mm'], 0.0)
+
+
 class EditorPreviewTest(TestCase):
     """پیش‌نمایش زنده — validate + solve بدون هیچ نوشتن."""
 
