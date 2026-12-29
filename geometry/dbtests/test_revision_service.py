@@ -93,6 +93,35 @@ class RevisionLifecycleTest(TestCase):
         # تاریخچه دست‌نخورده
         self.assertEqual(len(revision_list(self.p)), 3)
 
+    def test_rollback_refuses_broken_revision_mandatory(self):
+        """تست اجباری مرحلهٔ ۴: نسخهٔ خراب نباید با rollback فعال شود.
+
+        سناریوی ممیزی ۴: بازنگری با اتصال تأییدشدهٔ کاملاً کج (+۵۰۰میلی) →
+        rollback به آن باید رد شود و نسخهٔ تأییدشدهٔ سالم فعال بماند."""
+        import copy
+        from geometry.services import (RevisionError, approve_revision,
+                                        rollback_revision)
+        r1, _ = save_revision(self.p, copy.deepcopy(self.doc))
+        approve_revision(self.p, r1)
+        good_data = copy.deepcopy(approved_revision(self.p).data)
+        # بازنگری معیوب (هرگز تأیید نمی‌شود؛ فقط در تاریخچه می‌نشیند)
+        doc = copy.deepcopy(self.doc)
+        j = next(x for x in doc['joints'] if x['status'] == 'approved')
+        # شکستن از مسیر ارجاع: کانال → علامت ثابت (مثل سناریوی شماره‌گذاری
+        # اشتباه کارگاه)؛ سوراخ‌های rule=edge/param از قاعده حل می‌شوند پس
+        # تغییر خام x بی‌اثر است — ارجاع اشتباه سوراخ است که solve را می‌شکند
+        j['a']['hole'] = 'h_m1'
+        r_bad, _ = save_revision(self.p, doc, origin='manual')
+        with self.assertRaises(RevisionError) as ctx:
+            rollback_revision(self.p, r_bad)
+        self.assertIn('solve خطا دارد', str(ctx.exception))
+        # نسخهٔ فعال همان سالمِ قبلی است — بایت‌به‌بایت
+        active = approved_revision(self.p)
+        self.assertEqual(active.data, good_data)
+        # rollback به نسخهٔ سالم همچنان کار می‌کند
+        r3 = rollback_revision(self.p, r1)
+        self.assertEqual(r3.origin, 'rollback')
+
     def test_clear_draft_keeps_approved(self):
         r1, _ = save_revision(self.p, copy.deepcopy(self.doc))
         approve_revision(self.p, r1)

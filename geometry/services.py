@@ -110,9 +110,19 @@ def approve_revision(product, rev=None, user=None) -> GeometryRevision:
 
 def rollback_revision(product, target: GeometryRevision,
                       user=None) -> GeometryRevision:
-    """بازگشت به نسخهٔ قبلی = بازنگری تازه با دادهٔ هدف (بدون تخریب تاریخچه)."""
+    """بازگشت به نسخهٔ قبلی = بازنگری تازه با دادهٔ هدف (بدون تخریب تاریخچه).
+
+    r69 (ایراد ممیزی ۴ — اثبات‌شده): پیش از این نسخهٔ شکسته با rollback
+    فعال می‌شد (solve دوباره اجرا نمی‌شد؛ در ممیزی، نسخهٔ با اتصال +۵۰۰میلی
+    کج فعال شد و solve نسخهٔ فعال خطادار بود → مشتری 404 و تولید متوقف).
+    اکنون rollback همان گارد تأیید را دارد: هدف باید solve-سالم باشد."""
     defn = get_definition(product)
     _check_rev(defn, target)
+    res = solve(target.data)
+    if not res['ok']:
+        raise RevisionError(
+            'بازگشت ممکن نیست؛ نسخهٔ هدف در solve خطا دارد: '
+            + '؛ '.join(e['message'] for e in res['errors'][:5]))
     doc = dict(target.data)
     number = _next_number(defn)
     rev = GeometryRevision.objects.create(
