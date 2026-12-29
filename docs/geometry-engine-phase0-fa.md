@@ -264,9 +264,9 @@ class GeometryRevision(models.Model):
 {
   "schema_version": 1, "units": "mm",
   "params": [                                   // ParametricParameter
-    {"key": "H", "label": "ارتفاع", "expr": "2000", "min": 150, "max": 3200, "body": true},
-    {"key": "shelf1_y", "expr": "484", "min": 100, "max": "H-100"},
-    {"key": "n_shelf", "expr": "3", "min": 0, "max": 10, "count": true}
+    {"key": "H", "label": "ارتفاع", "expr": 2000, "min": 150, "max": 3200, "body": "H"},
+    {"key": "shelf1_y", "expr": 484, "min": 100, "max": "H-100"},
+    {"key": "n_shelf", "expr": 3, "min": 0, "max": 10, "count": true}
   ],
   "parts": [                                    // ProductPartInstance + PartGeometry + DrillFeature
     {"id": "p_side_l",                          // شناسهٔ پایدار در مونتاژ
@@ -274,15 +274,15 @@ class GeometryRevision(models.Model):
      "name": "وادار چپ", "role": "panel_v", "qty": 1,
      "status": "approved", "origin": "auto",
      "source": {"kind": "scx", "file": "...x600.0.2", "sha256": "..."},
-     "size": {"L": "H", "W": "D", "T": 16},     // عبارت یا عدد — همه میلی‌متر
+     "size": {"L": "H", "Wd": "D", "T": "thick"},   // عبارت یا عدد — همه میلی‌متر
      "holes": [
        {"k": "h17", "kind": "pocket", "face": "3", "x": 35, "y": 50, "dia": 8, "depth": 35,
-        "rule": "edge",  "ref": {"edge": "front", "dist": 35},          // وضعیت سوراخ — §۷
+        "rule": "edge",  "ref": {"edge": "4", "dist": 35},              // وضعیت سوراخ — §۷
         "status": "approved", "origin": "auto"},
-       {"k": "h42", "kind": "drill", "face": "6", "x": 16, "y": "shelf1_y", "dia": 10, "depth": 12,
-        "rule": "joint", "ref": {"joint": "j5"}}
+       {"k": "h42", "kind": "drill", "face": "6", "x": "shelf1_y", "y": 37, "dia": 10, "depth": 12,
+        "rule": "joint", "ref": {"joint": "j5", "axis": "y"}}
      ],
-     "grooves": [...],
+     "orient": {"u": [0,1,0], "v": [0,0,-1], "n6": [1,0,0]},   // جهت‌گیری در سطح قطعه
      "anchor": {"kind": "side", "side": "left"} // قاعدهٔ جای‌گیری — §۶-۳
     }
   ],
@@ -294,7 +294,7 @@ class GeometryRevision(models.Model):
      "status": "approved", "origin": "auto", "confidence": "high"}
   ],
   "constraints": [                              // GeometryConstraint — §۶-۴
-    {"kind": "flush", "a": "p_back_rail.face5", "b": "p_side_l.groove_face"},
+    {"kind": "flush", "a": "p_shelf1.2", "b": "body.front"},
     {"kind": "edge_dist", "part": "p_shelf1", "edge": "front", "dist": "D-20"},
     {"kind": "equal", "of": ["j5.coord", "j6.coord"]},
     {"kind": "between", "part": "p_shelf2", "above": "p_shelf1", "below": "p_top"},
@@ -303,6 +303,20 @@ class GeometryRevision(models.Model):
   "meta": {"bootstrap_report": {...}, "solve_report": {...}}
 }
 ```
+
+تصمیم‌های نهایی اسکیمای v1 (هنگام پیاده‌سازی فاز ۱ — r59 — قطعی شد):
+- **`Wd` نه `W`** برای بُعد دوم قطعه — تا با پارامتر بدنهٔ `W` (پهنای کل
+  محصول) قاطی نشود؛ نام‌های `i` و `n` و `L` و `Wd` و `T` در عبارت‌ها رزرو‌اند.
+- کلید پارامتر حرف بزرگ هم می‌پذیرد (`W/H/D`)؛ ارجاع عبارت‌ها فقط به
+  پارامترهای **قبلی** — حل ترتیبی، تضمینی و بدون چرخه.
+- `i` صفر-مبناست — همان قرارداد `model3d_recipes`؛ `n` تعداد کل نمونه‌ها.
+- `orient` در **سطح قطعه** است (نه داخل لنگر) و برای لنگرهای غیر
+  side/loose الزامی؛ فقط بردارهای هم‌راستای محورهای جهان (همهٔ قطعات
+  راست‌گوشه‌اند — §۱۲-۳).
+- در v1 اتصال/قید/مرجع فقط به قطعهٔ **تک‌نمونه** می‌چسبد؛ چندنمونه‌ای‌ها
+  (qty عبارتی) در فاز ۳ با استخراج شمارشی به اتصال می‌رسند.
+- لبه‌های قاعدهٔ `edge` با شمارهٔ صورت scx مشخص می‌شوند (۴=u=0، ۳=u=L،
+  ۲=v=0، ۱=v=Wd) — همان زبان کارگاه، بدون نام‌گذاری تازه.
 
 قواعد اسکیما (در `core/schema.py` اعمال می‌شود):
 - همهٔ عبارت‌ها فقط با `eval_expr` (بدون کد دلخواه)؛ سقف‌ها عین رسپی فعلی:
@@ -543,7 +557,7 @@ drillstudio.js حفظ می‌شود: پنل‌ها + سوراخ‌های جها�
 
 | فاز | محتوا | فایل‌های اصلی | معیار «تمام‌شده» |
 |-----|-------|---------------|-------------------|
-| **۱** | هستهٔ هندسی بدون UI | `geometry/core/{schema,expr,frame,blueprint,solve,validate}.py` | تست بدون Django-UI: نقشهٔ دستیِ وادار+۳طبقه+کف، حل در دو اندازه، همهٔ اتصال‌ها ≤۱.۵mm، سوراخ fixed ثابت |
+| **۱** ✅ (r58+r59) | هستهٔ هندسی بدون UI | `geometry/core/{schema,expr,frame,blueprint,solve,validate}.py` | انجام شد: ۷۶ تست بدون Django (unittest خالص) + همان‌ها با رانر Django؛ نقشهٔ دستی کابینت (۲ وادار+کف+طبقهٔ ثابت+۲ شناور+درب+loose) در چند اندازه؛ هر ۴ اتصال dist≈0؛ سوراخ‌های fixed ثابت؛ تعیّن خروجی اثبات شد |
 | **۲** | بوت‌استرپ + ماندگاری + استودیو | `geometry/core/assemble.py`، اپ `geometry`، فرمان bootstrap، اتصال استودیو اسمبل، rollback | دو فیکسچر واقعی (dayan32، laundry) → پیش‌نویس → تأیید → rollback؛ بارکد قطعی/ابعاد پیشنهادی |
 | **۳** | استخراج قواعد + پارامتریک | استخراج anchor از فریم‌ها، پارامترها، **تست E2E ارتفاع ۲۰۰۰→۲۲۰۰** | ادعاهای عددی در تست: پایه‌ها طبق قاعده جابه‌جا، fixedها ثابت، اتصال‌ها معتبر |
 | **۴** | یکپارچه‌سازی خروجی‌ها | `build_blueprint_payload`، `machine.py`، اتصال zip/manifest، adapter سفارش | برابری نمایش مشتری با solve؛ تولید فایل در ۳ اندازه؛ sha256 آرشیو بایت‌به‌بایت ثابت |
