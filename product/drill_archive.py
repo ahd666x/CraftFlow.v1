@@ -101,6 +101,8 @@ class ArcPanel:
     sub: str = ''                # زیرنقش کلاف کشو: side/back
     anchor: str = ''             # لنگر اسمبل: row/pin/hinge/slide/stack/structural
     alt_of: str = ''             # نسخهٔ جایگزینِ چه فایلی
+    matched_by: str = ''         # مسیر تطبیق BOM: barcode / size / bom (r61:
+                                 # موتور هندسی با همین تصمین قطعی/پیشنهادی می‌کند)
 
 
 # ── ۱) تجزیهٔ scx ─────────────────────────────────────────────────────
@@ -188,7 +190,9 @@ def match_bom(panels: list[ArcPanel], product):
         pn.part_name = ''
         pn.part = None
         pn.bom_index = -1
+        pn.matched_by = ''
         hit = None
+        via_barcode = False
         # ۱) بارکد: Part.f3 = شناسهٔ فایل scx (دقیق یا پیشوند نسخه)
         for i, part in entries:
             if i in used:
@@ -197,8 +201,10 @@ def match_bom(panels: list[ArcPanel], product):
             if f3 and (pn.file_id == f3 or pn.file_id.startswith(f3 + '.')
                        or f3.endswith(pn.file_id)):
                 hit = (i, part)
+                via_barcode = True
                 break
-        # ۲) ابعاد (±۱میلی‌متر در هر دو جهت)
+        # ۲) ابعاد (±۱میلی‌متر در هر دو جهت) — از r61 به بعد با
+        # matched_by='size' علامت می‌خورد؛ مسیر قدیمی رفتار خود را دارد.
         if hit is None:
             for i, part in entries:
                 if i in used:
@@ -217,6 +223,7 @@ def match_bom(panels: list[ArcPanel], product):
             pn.part_name = (getattr(part, 'f2', '') or part.name or '').strip()
             pn.part = part
             pn.bom_index = i
+            pn.matched_by = 'barcode' if via_barcode else 'size'
     # نسخهٔ جایگزین: فایل با پیشوند بارکدِ قطعه‌ای که قبلاً مصرف شده
     used_barcodes = {(getattr(part, 'f3', '') or '').strip()
                      for i, part in entries if i in used}
@@ -227,6 +234,7 @@ def match_bom(panels: list[ArcPanel], product):
             if bc and (pn.file_id.startswith(bc + '.') or pn.file_id == bc):
                 pn.barcode = bc
                 pn.alt_of = bc
+                pn.matched_by = 'family'
                 break
     left_files = [pn.file_id for pn in panels if pn.part is None and not pn.alt_of]
     left_parts = [part for i, part in entries if i not in used]
@@ -1276,6 +1284,9 @@ def build_connections(panels: list[ArcPanel]):
             'part_b': {'name': qb.name, 'holes': [hole_world(qb.frame, ph)]},
             'status': {'dist_mm': round(d, 2), 'ok': ok},
             '_files': (pn.file_id, qb.file_id),
+            # اندیس سوراخ‌ها در pn.holes/qb.holes — برای موتور هندسی (r61)؛
+            # رفتار استودیو/مانیفست قدیمی تغییری نمی‌کند
+            '_ia': i, '_ja': head[0] if head else None, '_ib': j,
         })
     conns.sort(key=lambda c: (c['_files'][0], c['_files'][1],
                               c['part_a']['holes'][0]['y'] if c['part_a']['holes'] else 0))
@@ -1395,8 +1406,14 @@ def _select_versions(panels, entries=()):
     return notes
 
 
-def archive_payload(product):
-    """پیلود کامل استودیو از آرشیو سوراخکاری؛ بدون فایل → None."""
+def analyze(product):
+    """کل خط تولید تحلیل آرشیو (r61): تجزیه → تطبیق → نقش → نسخه‌ها →
+    پشت‌کارهای BOM → نام‌گذاری → اسمبل → اتصال‌ها.
+
+    خروجی قطعه‌های خام برای دو مصرف‌کننده:
+      - archive_payload: همان رفتار r55 (بعد از این تابع فقط اورراید/گزارش اضافه می‌کند)
+      - geometry.core.assemble.blueprint_from_analysis: سند پیش‌نویس موتور هندسی
+    بدون فایل/پنل → None."""
     files = list_scx()
     if not files:
         return None
@@ -1422,7 +1439,7 @@ def archive_payload(product):
                 part_name=(getattr(part, 'f2', '') or part.name or '').strip(),
                 role='back', role_fa=ROLE_FA['back'],
                 evidence=['قطعهٔ نازک BOM بدون scx — پشت‌کار داخل شیار وادار'],
-                confidence='high'))
+                confidence='high', matched_by='bom'))
 
     # نام یکتا برای هر قطعه: نام BOM + شمارهٔ ترتیب در همان نام
     name_count = Counter(pn.part_name or pn.file_id for pn in panels)
@@ -1436,6 +1453,31 @@ def archive_payload(product):
     H, D, T, IW, W = _body_dims(panels)
     openings = _build_frames(panels, W, H, D, T)
     conns, open_channels, lonely_rows = build_connections(panels)
+    return {
+        'files': files, 'panels': panels, 'entries': entries,
+        'left_files': left_files, 'left_parts': left_parts,
+        'thin_parts': thin_parts, 'version_notes': version_notes,
+        'W': W, 'H': H, 'D': D, 'T': T, 'IW': IW,
+        'openings': openings, 'conns': conns,
+        'open_channels': open_channels, 'lonely_rows': lonely_rows,
+    }
+
+
+def archive_payload(product):
+    """پیلود کامل استودیو از آرشیو سوراخکاری؛ بدون فایل → None."""
+    an = analyze(product)
+    if an is None:
+        return None
+    panels = an['panels']
+    left_files = an['left_files']
+    left_parts = an['left_parts']
+    thin_parts = an['thin_parts']
+    version_notes = an['version_notes']
+    W, H, D, T, IW = an['W'], an['H'], an['D'], an['T'], an['IW']
+    openings = an['openings']
+    conns, open_channels, lonely_rows = (an['conns'], an['open_channels'],
+                                         an['lonely_rows'])
+    files = an['files']
     override = (product.drill_connections
                 if isinstance(product.drill_connections, list) else None)
     override_errors = []

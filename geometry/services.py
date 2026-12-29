@@ -12,6 +12,9 @@
 
 from __future__ import annotations
 
+import hashlib
+
+from .core.assemble import blueprint_from_analysis
 from .core.schema import validate_blueprint
 from .core.solve import solve
 from .models import GeometryRevision, ProductDefinition
@@ -147,3 +150,53 @@ def solve_approved(product, given=None) -> dict | None:
     if rev is None:
         return None
     return solve(rev.data, given)
+
+
+# ── بوت‌استرپ از آرشیو سوراخکاری (فاز ۲ — سند §۵) ─────────────────────
+
+def _archive_sha_map(analysis) -> dict:
+    """اثر انگشت فایل‌های مبدأ — فایل فقط خوانده می‌شود (سناریوی ۱۵)."""
+    from product.drill_archive import archive_dir
+    out = {}
+    d = archive_dir()
+    for pn in analysis['panels']:
+        fid = pn.file_id
+        if not fid or fid in out:
+            continue
+        path = d / f'{fid}.scx'
+        if path.exists():
+            out[fid] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return out
+
+
+def _bom_row_map(product) -> dict:
+    return {pb.part_id: pb.pk for pb in product.bom.all()}
+
+
+def bootstrap_product_blueprint(product, user=None,
+                                approve=False) -> tuple[dict, list]:
+    """ساخت پیش‌نویس نقشه از آرشیو+BOM → ذخیرهٔ بازنگری origin=bootstrap.
+
+    - بدون فایل آرشیو → RevisionError.
+    - نسخهٔ تأییدشده هرگز لمس نمی‌شود (بوت‌استرپ فقط پیش‌نویس می‌سازد)؛
+      اورراید قدیمی drill_connections اعمال نمی‌شود (به نقشه ترجمه نمی‌شود —
+      در گزارش اعلام می‌شود).
+    خروجی: (گزارش بوت‌استرپ، خطاهای اسکیما).
+    """
+    from product.drill_archive import analyze
+    analysis = analyze(product)
+    if analysis is None:
+        raise RevisionError('فایل scx در آرشیو سوراخکاری نیست')
+    doc, report = blueprint_from_analysis(
+        analysis, sha256_map=_archive_sha_map(analysis),
+        bom_row_map=_bom_row_map(product))
+    rev, errors = save_revision(product, doc, origin='bootstrap', user=user)
+    report['revision'] = rev.number
+    if approve:
+        try:
+            approve_revision(product, rev, user)
+            report['approved'] = True
+        except RevisionError as e:
+            report['approved'] = False
+            report['approve_error'] = str(e)
+    return report, errors
