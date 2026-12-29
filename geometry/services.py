@@ -187,9 +187,24 @@ def bootstrap_product_blueprint(product, user=None,
     analysis = analyze(product)
     if analysis is None:
         raise RevisionError('فایل scx در آرشیو سوراخکاری نیست')
-    doc, report = blueprint_from_analysis(
-        analysis, sha256_map=_archive_sha_map(analysis),
-        bom_row_map=_bom_row_map(product))
+    sha_map = _archive_sha_map(analysis)
+    row_map = _bom_row_map(product)
+    doc, report = blueprint_from_analysis(analysis, sha256_map=sha_map,
+                                          bom_row_map=row_map)
+    # فاز ۳: ارتقای پیش‌نویس به قواعد پارامتریک (اول راستی‌آزمایی بعد
+    # استخراج). اگر اسکیما خراب شد، پیش‌نویس خام جایگزین می‌شود — بوت‌استرپ
+    # هرگز بهخاطر استخراج شکست‌خورده فرو نمی‌ریزد.
+    from .core.parametrize import parametrize_blueprint
+    summary = parametrize_blueprint(analysis['panels'], doc)
+    report['parametrize'] = summary
+    _, perr = validate_blueprint(doc)
+    if perr:
+        doc, _ = blueprint_from_analysis(analysis, sha256_map=sha_map,
+                                         bom_row_map=row_map)
+        report['parametrize_reverted'] = True
+        report['parametrize'] = dict(
+            summary, skipped=summary['skipped'] + [
+                'استخراج برگشت خورد: خطای اسکیما پس از پارامتری‌سازی'])
     rev, errors = save_revision(product, doc, origin='bootstrap', user=user)
     report['revision'] = rev.number
     if approve:
