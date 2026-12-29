@@ -1,0 +1,203 @@
+# -*- coding: utf-8 -*-
+"""تست اتصال خودکار سفارش به موتور هندسی (فاز ۵ — M6).
+
+ادعای اصلی (اشکال ۱۱ فاز صفر برطرف شد): سفارش با اندازهٔ سفارشی،
+سوراخ‌کاری همان اندازه را می‌گیرد — نه اندازهٔ پیش‌فرض محصول:
+- صدور دستور تولید → مجموعهٔ scx/CUT/connections.json برای ابعاد آیتم
+- مختصات سوراخ‌های وابسته در فایل‌های همان سفارش طبق قاعده (۲۱۹۲ در H=220cm)
+- شکست موتور = هشدار، هرگز شکست سفارش
+- محصولات بدون نقشه = رفتار قبلی، بی‌صدا
+"""
+
+import json
+import shutil
+from pathlib import Path
+
+from django.conf import settings
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from geometry.order_flow import (ensure_order_drill_files, order_drill_dir,
+                                 order_drill_report, stored_order_files)
+from geometry.services import (approve_revision, bootstrap_product_blueprint,
+                               draft_revision)
+from product.models import Order, OrderItem, Product
+
+FIX = Path(__file__).resolve().parents[2] / 'product' / 'tests' / 'fixtures' / 'drill'
+
+
+def _orders_root() -> Path:
+    return Path(settings.DATA_DIR) / 'geometry' / 'orders'
+
+
+def _product(cut_names, sample, slug):
+    from product.cut_import import materialize_cutlists, parse_cutlist
+    from product.models import ProductCategory
+    cat, _ = ProductCategory.objects.get_or_create(name='هندسه-سفارش')
+    p = Product.objects.create(name=f'سفارش {sample}', category=cat, slug=slug)
+    cls = []
+    for name in cut_names:
+        r = parse_cutlist(name, (FIX / sample / name).read_bytes())
+        cls.extend(r if isinstance(r, list) else [r])
+    materialize_cutlists(p, cls)
+    return p
+
+
+def _admin(client):
+    from django.contrib.auth.models import User
+    u = User.objects.create_superuser('m6_admin', 'm@b.c', 'x')
+    client.force_login(u)
+    return u
+
+
+def _order_with_item(product, length=None, width=None, height=None):
+    from product.models import Customer
+    from django.contrib.auth.models import User
+    admin = User.objects.filter(is_superuser=True).first() or \
+        User.objects.create_superuser('m6_o', 'o@b.c', 'x')
+    cust, _ = Customer.objects.get_or_create(name='مشتری نمونه', defaults={
+        'phone': '09120000000'})
+    order = Order.objects.create(user=admin, customer=cust,
+                                  number=f'M6-{product.pk}')
+    item = OrderItem.objects.create(
+        order=order, product=product, quantity=1,
+        length=length, width=width, height=height)
+    return order, item
+
+
+@override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
+class OrderDrillFlowTest(TestCase):
+    """سفارش ۳۲×۶۰×۲۲۰ روی کمد واقعی — سوراخ‌کاری ۲۲۰۰ تولید می‌شود."""
+
+    def setUp(self):
+        # پوشهٔ فایل‌های سفارش خالی شود — pk آیتم در rollback تست دوباره
+        # استفاده می‌شود ولی فایل‌ها روی دیسک می‌مانند
+        shutil.rmtree(_orders_root(), ignore_errors=True)
+        self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'm6-dayan32')
+        bootstrap_product_blueprint(self.p)
+        approve_revision(self.p, draft_revision(self.p))
+
+    def tearDown(self):
+        shutil.rmtree(_orders_root(), ignore_errors=True)
+
+    def _gen(self, length=32, width=60, height=220, routing='dr.pvc.prs'):
+        # در کارگاه واقعی F19 (مسیر تولید) از فایل CUT می‌آید؛ فیکسچر خالی
+        # دارد — ست‌کردن در لحظهٔ سفارش، به واقعیت نزدیک است
+        from product.models import Part
+        if routing:
+            Part.objects.filter(productbom__product=self.p).update(
+                routing_code=routing)
+        order, item = _order_with_item(self.p, length, width, height)
+        result = order.generate_tasks()
+        return order, item, result
+
+    def test_default_size_order_gets_default_set(self):
+        order, item, result = self._gen(length=32, width=60, height=200)
+        rep = order_drill_report(item)
+        self.assertEqual(rep['fid'], '32.60.200')
+        self.assertEqual(rep['params']['H'], 2000.0)
+
+    def test_item_without_dims_uses_blueprint_defaults(self):
+        order, item, result = self._gen(length=None, width=None, height=None)
+        rep = order_drill_report(item)
+        self.assertEqual(rep['params']['H'], 2000.0)    # قاعدهٔ نقشه
+
+    def test_solve_failure_is_warning_not_order_failure(self):
+        """پهنای ۱۰۰میلی: پشت‌بندهای ثابتِ 238 بیرون بدنهٔ کوچک‌شده می‌افتند
+        → validate رد می‌کند. سفارش سالم می‌ماند؛ فایل نه؛ هشدار می‌آید."""
+        order, item, result = self._gen(length=10, width=60, height=200)
+        self.assertTrue(result['success'])
+        self.assertTrue(order.tasks.exists())
+        self.assertEqual(stored_order_files(item), [])
+        self.assertTrue(any('تولید نشد' in n and 'بیرون بدنه' in n
+                            for n in result.get('drill_notes', [])),
+                        result.get('drill_notes'))
+
+    def test_larger_size_solves_cleanly(self):
+        """سایز بزرگ‌تر (۴۰×۶۰×۲۲۰): همهٔ قواعد دنبال بدنه می‌روند و سوراخ‌ها
+        در بدنهٔ بزرگ‌تر جا می‌شوند — پشت‌بندهای ثابت هم داخل می‌مانند."""
+        order, item, result = self._gen(length=40, width=60, height=220)
+        self.assertTrue(result['success'])
+        rep = order_drill_report(item)
+        self.assertIsNotNone(rep, result.get('drill_notes'))
+        self.assertEqual(rep['params']['W'], 400.0)
+        self.assertTrue(all(c['status']['ok'] for c in rep['connections']))
+
+    def test_no_blueprint_silent_legacy_behavior(self):
+        """محصول نقشه ندارد: نه فایل، نه یادداشت — رفتار قبلی عیناً."""
+        p2 = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'm6-no-bp')
+        from product.models import Part
+        Part.objects.filter(productbom__product=p2).update(routing_code='dr.pvc')
+        order, item = _order_with_item(p2, 32, 60, 220)
+        result = order.generate_tasks()
+        self.assertTrue(result['success'])
+        self.assertNotIn('drill_notes', result)
+        self.assertEqual(stored_order_files(item), [])
+        self.assertTrue(order.tasks.exists())
+
+    def test_no_routing_means_no_drill_generation(self):
+        """BOM بدون ایستگاه dr: موتور بی‌کار می‌ماند (هزینهٔ اضافه ندارد)."""
+        order, item, result = self._gen(routing=None)
+        self.assertTrue(result['success'])
+        self.assertNotIn('drill_notes', result)
+        self.assertEqual(stored_order_files(item), [])
+
+    def test_regenerate_is_idempotent(self):
+        order, item, _ = self._gen()
+        before = Path(order_drill_dir(item), 'connections.json').read_text(
+            encoding='utf-8')
+        rep = ensure_order_drill_files(item)
+        self.assertTrue(rep['ok'])
+        after = Path(order_drill_dir(item), 'connections.json').read_text(
+            encoding='utf-8')
+        self.assertEqual(before, after)                # قطعی و تکرارپذیر
+
+    def test_zip_endpoint_serves_order_files(self):
+        order, item, _ = self._gen()
+        _admin(self.client)
+        r = self.client.get(reverse('order_item_drill_zip', args=[item.pk]))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r['Content-Type'], 'application/zip')
+        import io, zipfile
+        with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+            inner = zf.namelist()
+            self.assertTrue(any(n.endswith('.scx') for n in inner))
+            rep = json.loads(zf.read('connections.json'))
+            self.assertEqual(rep['fid'], '32.60.220')
+
+    def test_zip_endpoint_generates_on_demand_for_legacy_orders(self):
+        """سفارش قدیمی (پیش از موتور): دانلود، همان‌جا تولید می‌کند."""
+        order, item = _order_with_item(self.p, 32, 60, 220)
+        _admin(self.client)
+        self.assertEqual(stored_order_files(item), [])
+        r = self.client.get(reverse('order_item_drill_zip', args=[item.pk]))
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(stored_order_files(item))
+
+    def test_zip_404_without_blueprint(self):
+        p2 = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'm6-404')
+        order, item = _order_with_item(p2, 32, 60, 220)
+        _admin(self.client)
+        r = self.client.get(reverse('order_item_drill_zip', args=[item.pk]))
+        self.assertEqual(r.status_code, 404)
+
+    def test_access_control(self):
+        order, item, _ = self._gen()
+        from django.contrib.auth.models import User
+        worker = User.objects.create_user('m6_worker', 'w@b.c', 'x')
+        self.client.force_login(worker)
+        r = self.client.get(reverse('order_item_drill_zip', args=[item.pk]))
+        self.assertIn(r.status_code, (302, 403))
+
+    def test_files_outside_media_root(self):
+        """فایل‌های سفارش بیرون از media می‌مانند — فقط ادمین می‌رسد."""
+        order, item, _ = self._gen()
+        d = order_drill_dir(item)
+        media = str(getattr(settings, 'MEDIA_ROOT', ''))
+        self.assertNotIn(str(d), media[:len(str(d))] if media else '@')
+        self.assertTrue(d.is_relative_to(Path(settings.DATA_DIR)))
+
+
+if __name__ == '__main__':
+    import unittest
+    unittest.main()

@@ -104,6 +104,7 @@ urlpatterns = [
     path('orders/<int:order_id>/', views.order_detail, name='order_detail'),
 
     path('orders/<int:order_id>/export-autocut/', views.export_autocut_xml, name='export_autocut_xml'),
+    path('order-item/<int:item_id>/drill-zip/', views.order_item_drill_zip, name='order_item_drill_zip'),
     path('orders/export-multiple-autocut/', views.export_multiple_autocut, name='export_multiple_autocut'),
 
     path('scan/part/cnc/', views.scan_part_cnc, name='scan_part_cnc'),

@@ -1178,8 +1178,27 @@ def order_generate_tasks(request, order_id):
         return JsonResponse({
             'success': True,
             'cnc_warnings': result.get('cnc_warnings', []),
+            'drill_notes': result.get('drill_notes', []),
         })
     return JsonResponse({'success': False, 'error': result.get('error', 'تسک‌ها قبلاً ایجاد شده‌اند.')})
+
+
+@login_required
+@admin_required
+def order_item_drill_zip(request, item_id):
+    """ZIP سوراخ‌کاری «اندازهٔ همین آیتم سفارش» — از موتور هندسی (r65).
+
+    سفارش‌های قدیمی که هنوز فایل ندارند، همان‌جا تولید می‌شوند (idempotent).
+    محصول نقشهٔ تأییدشده نداشته باشد → 404 (مسیر قدیمی: zip محصول از
+    صفحهٔ فرمول ساخت)."""
+    from django.http import Http404
+    from geometry.order_flow import order_drill_zip
+    item = get_object_or_404(OrderItem.objects.select_related('product', 'order'),
+                             pk=item_id)
+    resp, rep = order_drill_zip(item)
+    if resp is None:
+        raise Http404
+    return resp
 
 
 def root_view(request):

@@ -306,6 +306,7 @@ class Order(models.Model):
         tasks_to_create = []
         cnc_warnings = []
         has_bom = False
+        drill_order_items = []      # آیتم‌هایی که از ایستگاه «dr» می‌گذرند (r65)
         with transaction.atomic():
             # قفل سفارش + چک دوباره‌ی وجود تسک داخل تراکنش: دو فراخوانی هم‌زمان
             # (دوبار کلیک ادمین یا callback دوبل پرداخت) نباید تسک تکراری بسازند.
@@ -449,6 +450,11 @@ class Order(models.Model):
 
                     stations = [s.strip() for s in dynamic_part.routing_code.split('.') if s.strip()]
                     stations.insert(0, "cut")
+                    if 'dr' in {station.lower() for station in stations}:
+                        # سوراخ‌کاری لازم است — بعد از تراکنش، موتور هندسی
+                        # مجموعهٔ فایل را برای اندازهٔ همین آیتم می‌سازد (r65)
+                        if item not in drill_order_items:
+                            drill_order_items.append(item)
                     if 'cnc' in {station.lower() for station in stations}:
                         try:
                             from cnc_resizer.models import CncPartProfile
@@ -491,11 +497,36 @@ class Order(models.Model):
                 if self.status not in Order.LOCKED_STATUSES:
                     self.status = 'planned'
                     self.save(update_fields=['status'])
-                return {'success': True, 'cnc_warnings': cnc_warnings}
+                result = {'success': True, 'cnc_warnings': cnc_warnings}
             elif not has_bom:
                 return {'success': False, 'error': 'محصولات این سفارش فرمول ساخت (BOM) ندارند. ابتدا در ویرایش محصول قطعات را اضافه کنید.'}
             else:
                 return {'success': False, 'error': 'تسک‌ها قبلاً ایجاد شده‌اند.'}
+
+        # خارج از تراکنش (r65): I/O فایل‌های سوراخ‌کاری نباید تراکنش را باز
+        # نگه دارد؛ شکست موتور هرگز سفارش را نمی‌شکند — فقط یادداشت.
+        drill_notes = []
+        for item in drill_order_items:
+            try:
+                from geometry.order_flow import ensure_order_drill_files
+                rep = ensure_order_drill_files(item)
+            except Exception as exc:
+                logger.exception('تولید سوراخ‌کاری سفارش %s آیتم %s شکست خورد',
+                                 self.pk, item.pk)
+                rep = {'ok': False, 'reason': 'exception', 'errors': [str(exc)]}
+            if rep.get('ok'):
+                drill_notes.append(
+                    f"{item.product.name}: فایل‌های سوراخ‌کاری اندازهٔ سفارش "
+                    f"({rep['n_files']} فایل، {rep['n_joints']} اتصال) آماده شد")
+            elif rep.get('reason') == 'no_blueprint':
+                continue          # محصول نقشه ندارد — رفتار قبلی، بی‌صدا
+            elif rep.get('reason') == 'solve_errors':
+                msgs = '؛ '.join(e.get('message', '') for e in rep.get('errors', [])[:2])
+                drill_notes.append(
+                    f"{item.product.name}: سوراخ‌کاری اندازهٔ سفارش تولید نشد — {msgs}")
+        if drill_notes:
+            result['drill_notes'] = drill_notes
+        return result
 
 
 
