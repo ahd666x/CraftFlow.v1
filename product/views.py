@@ -7369,12 +7369,27 @@ def painting_holidays_view(request):
 
 def product_model3d_json(request, slug):
     """دادهٔ JSON نمای سه‌بعدی؛ عمومی فقط برای محصول فعال و روشن‌شده.
-    اولویت: رسپی استودیو اسمبل → خانوادهٔ رسپی → حالت فرمول ساخت."""
+    اولویت (r64): نقشهٔ تأییدشدهٔ موتور هندسی → رسپی استودیو اسمبل →
+    خانوادهٔ رسپی → حالت فرمول ساخت. برای محصول نقشه‌دار هیچ نسخهٔ
+    موازی از هندسه ساخته نمی‌شود — همان solve (سناریوی ۱۴ مأموریت)."""
     from .utils import build_model3d_payload, build_recipe_payload, build_studio_payload
 
     qs = Product.objects.all() if request.user.is_staff else Product.active_objects.all()
     product = get_object_or_404(qs.select_related('category'), slug=slug)
     if not product.model3d_enabled:
+        raise Http404
+    from geometry.services import approved_revision, solve_approved
+    rev = approved_revision(product)
+    if rev is not None:
+        # محصول نقشه‌دار: تنها منبع، همان solve است. اگر در این پارامترها
+        # حل نشد، هیچ هندسهٔ موازی‌ای جایگزین نمی‌شود — «ناقص» بهتر از
+        # «ناسازگار» (اصل یک منبع حقیقت)
+        solved = solve_approved(product, request.GET)
+        if solved.get('instances'):
+            from geometry.payload import build_blueprint_payload
+            payload = build_blueprint_payload(product, solved, rev)
+            if payload:
+                return JsonResponse(payload)
         raise Http404
     payload = build_studio_payload(product, request.GET)
     if payload:
@@ -7705,14 +7720,28 @@ def _drill_product(request, product_id):
 def product_drillgen_zip(request, product_id):
     """دانلود ZIP فایل‌های سوراخ‌کاری برای اندازهٔ دلخواه (سانتی‌متر).
 
+    اولویت (r64): محصول نقشهٔ تأییدشده → موتور هندسی (scx از مختصات محلی
+    طبق قواعد + CUT از ابعاد solve + connections.json). وگرنه مسیر دایان۳۲:
     بدون پارامتر = ابعاد پیش‌فرض محصول؛ w/h/d = پهنا/ارتفاع/عمق سفارشی.
     اگر خانوادهٔ سوراخ‌کاری روشن باشد، همین تولید مجموعهٔ ذخیره‌شده را هم
     به‌روز می‌کند تا فایل‌های صفحه همیشه با آخرین اندازه یکی باشند."""
     product = _drill_product(request, product_id)
-    from .drill_store import generate_files, regenerate, zip_response
     w = request.GET.get('w') or None
     h = request.GET.get('h') or None
     d = request.GET.get('d') or None
+    # موتور هندسی (r64) — یک منبع حقیقت برای محصول نقشه‌دار؛ بدون نقشهٔ
+    # تأییدشده machine_files_for خودش None می‌دهد و مسیر قدیمی می‌ماند
+    from geometry.services import blueprint_body_given, machine_files_for
+    given = blueprint_body_given(product, {'w': w, 'h': h, 'd': d})
+    outcome = machine_files_for(product, given)
+    if outcome is not None:
+        files, manifest, errors = outcome
+        if errors:
+            return JsonResponse({'ok': False, 'errors': errors}, status=400)
+        from .drill_store import zip_response
+        return zip_response(files, manifest, manifest['fid'])
+    # مسیر قدیمی دایان۳۲ — دست‌نخورده
+    from .drill_store import generate_files, regenerate, zip_response
     files, manifest, errors = generate_files(product, w_cm=w, h_cm=h, d_cm=d)
     if errors:
         return JsonResponse({'ok': False, 'errors': errors}, status=400)
@@ -7726,11 +7755,20 @@ def product_drillgen_zip(request, product_id):
 def product_drillgen_manifest(request, product_id):
     """مانیفست اتصال‌ها: GET = مانیفست فعلی؛ POST = ذخیرهٔ ویرایش دستی.
 
+    اولویت (r64): محصول نقشهٔ تأییدشده → مانیفست موتور (بدون ویرایش
+    نام‌محور قدیمی — اصلاح از استودیو بازنگری‌ها انجام می‌شود).
     بدنهٔ POST: {"connections": [...]} — همان آرایهٔ connections مانیفست؛
     ویرایش قابل‌قبول ذخیره و فایل‌ها بازتولید می‌شود."""
     product = _drill_product(request, product_id)
-    from .drill_store import generate_files, validate_and_save_connections
+    from geometry.services import machine_files_for
     if request.method == 'GET':
+        outcome = machine_files_for(product)
+        if outcome is not None:
+            files, manifest, errors = outcome
+            if errors:
+                return JsonResponse({'ok': False, 'errors': errors}, status=400)
+            return JsonResponse({'ok': True, 'manifest': manifest})
+        from .drill_store import generate_files
         files, manifest, errors = generate_files(product)
         if errors:
             return JsonResponse({'ok': False, 'errors': errors}, status=400)
@@ -7740,6 +7778,7 @@ def product_drillgen_manifest(request, product_id):
     except (ValueError, UnicodeDecodeError):
         return JsonResponse({'ok': False, 'errors': ['بدنهٔ JSON معتبر نیست']},
                             status=400)
+    from .drill_store import validate_and_save_connections
     manifest, errors = validate_and_save_connections(
         product, body.get('connections') if isinstance(body, dict) else None)
     if errors:

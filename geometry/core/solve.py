@@ -85,6 +85,9 @@ def _resolve_params(bp: Blueprint, given, errors, warnings):
             continue
         if p.key in given:
             raw = given.pop(p.key)
+            # ورودی‌های وب (QueryDict) مقدار‌ها را لیست می‌دهند — عنصر نخست
+            if isinstance(raw, (list, tuple)):
+                raw = raw[0] if raw else None
             try:
                 v = float(raw)
             except (TypeError, ValueError):

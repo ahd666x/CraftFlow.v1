@@ -1,0 +1,314 @@
+# -*- coding: utf-8 -*-
+"""تست یکپارچه‌سازی فاز ۴ — خروجی ماشین‌کاری و نمایش مشتری از موتور.
+
+سناریوهای مأموریت:
+  ۱۳ تولید فایل ماشین‌کاری در ۳ اندازه (وابسته‌ها طبق قاعده، ثابت‌ها عین کارگاه)
+  ۱۴ برابری نمایش مشتری با هندسهٔ موتور مرکزی
+  ۱۵ تغییرناپذیری فایل آرشیو (sha256 قبل/بعد)
++ بازگشتی: مسیر دایان۳۲/رسپی برای محصولات بی‌نقشه دست‌نخورده.
+"""
+
+import hashlib
+import io
+import json
+import re
+import zipfile
+from pathlib import Path
+
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from geometry.core.solve import solve
+from geometry.services import (approve_revision, bootstrap_product_blueprint,
+                               draft_revision, machine_files_for,
+                               approved_revision, save_revision)
+from product.models import Product
+
+FIX = Path(__file__).resolve().parents[2] / 'product' / 'tests' / 'fixtures' / 'drill'
+
+
+def _product(cut_names, sample, slug):
+    from product.cut_import import materialize_cutlists, parse_cutlist
+    from product.models import ProductCategory
+    cat, _ = ProductCategory.objects.get_or_create(name='هندسه-فاز۴')
+    p = Product.objects.create(name=f'فاز۴ {sample}', category=cat, slug=slug)
+    cls = []
+    for name in cut_names:
+        r = parse_cutlist(name, (FIX / sample / name).read_bytes())
+        cls.extend(r if isinstance(r, list) else [r])
+    materialize_cutlists(p, cls)
+    return p
+
+
+def _fixture_shas(sample):
+    return {f.name: hashlib.sha256(f.read_bytes()).hexdigest()
+            for f in sorted((FIX / sample).glob('*.scx'))}
+
+
+def _admin(client):
+    from django.contrib.auth.models import User
+    u = User.objects.create_superuser('p4_admin', 'p@b.c', 'x')
+    client.force_login(u)
+    return u
+
+
+def _machining_lines(text):
+    return sorted(re.findall(r'<Machining [^>]+/>', text))
+
+
+def _side_name(manifest):
+    return next(k for k in manifest['panels']
+                if manifest['panels'][k]['role'] == 'panel_v'
+                and k.endswith('۲'))     # وادار چپِ بارکدی در فیکسچر «۲» است
+
+
+@override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
+class MachineFilesTest(TestCase):
+    """سناریوهای ۱۳ و ۱۵ — خروجی در ۳ اندازه از نسخهٔ تأییدشده."""
+
+    def setUp(self):
+        self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'p4-dayan32')
+        bootstrap_product_blueprint(self.p)
+        approve_revision(self.p, draft_revision(self.p))
+        self.shas_before = _fixture_shas('dayan32')
+        self.doc = approved_revision(self.p).data
+
+    def _files_for(self, given=None):
+        outcome = machine_files_for(self.p, given)
+        self.assertIsNotNone(outcome)
+        files, manifest, errors = outcome
+        self.assertEqual(errors, [])
+        return files, manifest
+
+    def test_default_size_file_set(self):
+        files, manifest = self._files_for()
+        scx = [n for n in files if n.endswith('.scx')]
+        self.assertEqual(len(scx), 15)
+        self.assertIn('melamin.CUT', files)
+        self.assertIn('3mm.CUT', files)
+        self.assertEqual(manifest['family'], 'blueprint')
+        self.assertEqual(manifest['fid'], '32.60.200')
+        self.assertEqual(len(manifest['connections']), 42)
+        self.assertTrue(all(c['status']['ok'] for c in manifest['connections']))
+        self.assertTrue(all(re.match(r'^32\.60\.200\.', n) for n in scx))
+
+    def test_fixed_holes_identical_across_three_sizes(self):
+        """سناریوی ۱۳: سوراخ fixed (سوزن Ø5 وادار) عین فایل کارگاه در هر سه اندازه."""
+        files0, m0 = self._files_for()
+        files_h, m_h = self._files_for({'H': 2200.0})
+        files_d, m_d = self._files_for({'D': 620.0})
+        side_name = _side_name(m0)
+        # یک سوراخ fixed واقعی از سند: سوزن طبقهٔ شناور (هیچ اتصالی ندارد)
+        side_doc = next(q for q in self.doc['parts']
+                        if q['name'] == side_name)
+        fixed = next(h for h in side_doc['holes']
+                    if h['rule'] == 'fixed' and h['kind'] == 'drill')
+        # نام فایل هر اندازه از مانیفست همان اندازه (ابعاد در نام است)
+        f0 = files0[m0['panels'][side_name]['file'] + '.scx']
+        fh = files_h[m_h['panels'][side_name]['file'] + '.scx']
+        fd = files_d[m_d['panels'][side_name]['file'] + '.scx']
+        self.assertIn('2200.0x600.0', m_h['panels'][side_name]['file'])
+        # در اندازهٔ پیش‌فرض نام فایل همان فایل آرشیو است (ابعاد برابر) —
+        # خطِ ماشینیِ سوراخ ثابت باید در فایل مبدأ کارگاه هم عیناً باشد
+        # فایل مبدأ کارگاه از source قطعه (شماره‌گذاری کارگاه با موتور فرق دارد)
+        orig_name = side_doc['source']['file'] + '.scx'
+        orig = (FIX / 'dayan32' / orig_name).read_text()
+        pat_x = re.escape(f'X="{_fmt(fixed["x"])}"')
+        pat_y = re.escape(f'Y="{_fmt(fixed["y"])}"')
+        line0 = [ln for ln in _machining_lines(f0)
+                 if re.search(pat_x, ln) and re.search(pat_y, ln)]
+        self.assertEqual(len(line0), 1)
+        self.assertIn(line0[0], _machining_lines(orig))     # عین فایل کارگاه
+        for other in (fh, fd):
+            self.assertIn(line0[0], _machining_lines(other))
+        # فایل آرشیو تغییر نکرده (سناریوی ۱۵)
+        self.assertEqual(_fixture_shas('dayan32'), self.shas_before)
+
+    def test_dependent_pilots_move_by_rule(self):
+        """پایهٔ وابستهٔ سقف در H=2200 در مختصات محلی وادار ۲۱۹۲ شد (قاعده)."""
+        _, m0 = self._files_for()
+        _, m_h = self._files_for({'H': 2200.0})
+        self.assertEqual(m_h['fid'], '32.60.220')
+        side_name = _side_name(m0)
+        top_conn = next(c for c in m0['connections']
+                        if c['desc'].startswith('melamin 600.0x288.0 ۲'))
+        # وادارِ بارکدی u=y → مختصات محلی پایه = مقدار coord جهانی
+        self.assertEqual(top_conn['part_b']['holes'][0]['x'], 1992.0)
+        top_conn_h = next(c for c in m_h['connections']
+                          if c['id'] == top_conn['id'])
+        self.assertEqual(top_conn_h['part_b']['holes'][0]['x'], 2192.0)
+        self.assertEqual(top_conn_h['status']['dist_mm'], 0.0)
+        # همهٔ ۴۲ اتصال در هر سه اندازه سالم
+        for given in ({}, {'H': 2200.0}, {'D': 620.0}):
+            _, m = self._files_for(given)
+            self.assertTrue(all(c['status']['ok'] for c in m['connections']),
+                            [c['id'] for c in m['connections']
+                             if not c['status']['ok']])
+
+    def test_broken_size_refuses_files(self):
+        """اندازه‌ای که هندسه را می‌شکند: خروجی تولید نمی‌شود — نه بی‌صدا."""
+        outcome = machine_files_for(self.p, {'W': 100.0})
+        files, manifest, errors = outcome
+        self.assertIsNone(files)
+        self.assertTrue(errors)
+        self.assertTrue(any('بیرون بدنه' in e['message'] or 'هم‌راستا' in e['message']
+                            for e in errors), errors)
+
+    def test_broken_draft_does_not_touch_approved_output(self):
+        """پیش‌نویس خراب (بدون تأیید) خروجی نسخهٔ تأییدشده را خراب نمی‌کند."""
+        import copy
+        doc = copy.deepcopy(self.doc)
+        j = next(x for x in doc['joints'] if x['status'] == 'approved')
+        a_part = next(q for q in doc['parts'] if q['id'] == j['a']['part'])
+        hole = next(h for h in a_part['holes'] if h['k'] == j['a']['hole'])
+        hole['x'] = float(hole['x']) + 30
+        save_revision(self.p, doc, origin='manual')
+        files, manifest = self._files_for()
+        self.assertEqual(len(manifest['connections']), 42)
+        self.assertTrue(all(c['status']['ok'] for c in manifest['connections']))
+
+    def test_zip_endpoint_three_sizes(self):
+        _admin(self.client)
+        url = reverse('product_drillgen_zip', args=[self.p.pk])
+        for qs in ('', '?h=220', '?d=62'):
+            r = self.client.get(url + qs)
+            self.assertEqual(r.status_code, 200, qs)
+            self.assertEqual(r['Content-Type'], 'application/zip')
+            with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+                inner = zf.namelist()
+                self.assertTrue(any(n.endswith('.scx') for n in inner), qs)
+                self.assertIn('connections.json', inner)
+                manifest = json.loads(zf.read('connections.json'))
+                self.assertEqual(manifest['family'], 'blueprint')
+
+    def test_manifest_endpoint(self):
+        _admin(self.client)
+        r = self.client.get(reverse('product_drillgen_manifest', args=[self.p.pk]))
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['manifest']['family'], 'blueprint')
+        self.assertEqual(len(data['manifest']['connections']), 42)
+
+    def test_legacy_dayan32_path_untouched(self):
+        """محصول drill_family بدون نقشه: همان zip دایان۳۲ r53."""
+        p2 = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'p4-legacy')
+        p2.drill_family = 'dayan32'
+        p2.length, p2.width, p2.height = 32, 60, 200
+        p2.save()
+        _admin(self.client)
+        r = self.client.get(reverse('product_drillgen_zip', args=[p2.pk]))
+        self.assertEqual(r.status_code, 200)
+        with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+            self.assertTrue(any(n.endswith('.scx') for n in zf.namelist()))
+        r = self.client.get(reverse('product_drillgen_manifest', args=[p2.pk]))
+        self.assertEqual(r.json()['manifest']['family'], 'dayan32')
+
+
+@override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
+class CustomerViewParityTest(TestCase):
+    """سناریوی ۱۴ — نمایش مشتری = خروجی solve؛ هیچ نسخهٔ موازی."""
+
+    def setUp(self):
+        self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'p4-cust')
+        self.p.model3d_enabled = True
+        self.p.base_price = 1_000_000
+        self.p.length, self.p.width, self.p.height = 32, 60, 200
+        self.p.save()
+        bootstrap_product_blueprint(self.p)
+        approve_revision(self.p, draft_revision(self.p))
+
+    def _get(self, qs=''):
+        return self.client.get(
+            reverse('product_model3d_json', args=[self.p.slug]) + qs)
+
+    def test_payload_parity_with_engine(self):
+        r = self._get()
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertEqual(data['source'], 'blueprint')
+        self.assertEqual(data['mode'], 'recipe')          # model3d.js بی‌تغییر
+        solved = solve(approved_revision(self.p).data)
+        self.assertEqual(len(data['parts']), len(solved['instances']))
+        by_name = {i['name']: i for i in solved['instances']}
+        for part in data['parts']:
+            ref = by_name[part['name']]
+            self.assertEqual(part['pos'], [round(v, 2) for v in ref['pos']])
+            self.assertEqual(part['size'], [round(v, 2) for v in ref['size']])
+            self.assertEqual(part['rot'], [0, 0, 0])
+        self.assertEqual(data['bounds']['h'], 2000.0)
+        # سوراخ به مشتری نمی‌رسد (اسکیمای نمایش حفظ شد)
+        self.assertNotIn('holes', json.dumps(data))
+        # اسلایدرها: پارامترها با کمینه/بیشینهٔ عددی
+        defs = {d['key']: d for d in data['param_defs']}
+        self.assertIn('H', defs)
+        # کمینه/بیشینهٔ عمومی بوت‌استرپ (۱۰۰..۸۰۰۰) به‌صورت عددی برای اسلایدر
+        self.assertEqual(defs['H']['min'], 100.0)
+        self.assertEqual(defs['H']['max'], 8000.0)
+        self.assertEqual(defs['H']['value'], 2000.0)
+        self.assertIsNotNone(data['price'])
+
+    def test_param_change_drives_same_engine(self):
+        """تغییر پارامتر در فروشگاه همان solve را اجرا می‌کند (سناریوی ۱۴)."""
+        r = self._get('?H=2200')
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertEqual(data['bounds']['h'], 2200.0)
+        solved = solve(approved_revision(self.p).data, {'H': 2200})
+        self.assertEqual(len(data['parts']), len(solved['instances']))
+        by_name = {i['name']: i for i in solved['instances']}
+        for part in data['parts']:
+            self.assertEqual(part['pos'], by_name[part['name']]['pos'])
+        top = next(p for p in data['parts'] if p['kind'] == 'top')
+        self.assertEqual(top['pos'][1], 2192.0)
+
+    def test_blueprint_wins_over_recipe(self):
+        """محصولِ هم رسپی‌دار هم نقشه‌دار: نقشه ملاک است — نه دو حقیقت."""
+        self.p.model3d_recipe = {
+            'params': [{'key': 'w', 'label': 'پهنا', 'expr': 500,
+                        'min': 100, 'max': 900, 'step': 10, 'default': 500,
+                        'unit': ''}],
+            'parts': [{'name': 'جعبهٔ رسپی', 'kind': 'box_top', 'count': '1',
+                       'size': ['w', 20, 200], 'pos': [0, 100, 0],
+                       'rot': [0, 0, 0]}],
+        }
+        self.p.save(update_fields=['model3d_recipe'])
+        r = self._get()
+        self.assertEqual(r.json()['source'], 'blueprint')
+
+    def test_model3d_disabled_404(self):
+        self.p.model3d_enabled = False
+        self.p.save(update_fields=['model3d_enabled'])
+        self.assertEqual(self._get().status_code, 404)
+
+    def test_recipe_product_unaffected(self):
+        """محصول فقط-رسپی (بدون نقشه): پیلود رسپی قدیمی — بازگشتی."""
+        p2 = Product.objects.create(
+            name='رسپی قدیمی', category_id=self.p.category_id,
+            slug='p4-recipe-only', model3d_enabled=True)
+        p2.model3d_recipe = {
+            'params': [{'key': 'w', 'label': 'پهنا', 'expr': 500,
+                        'min': 100, 'max': 900, 'step': 10, 'default': 500,
+                        'unit': ''}],
+            'parts': [{'name': 'جعبه', 'kind': 'box_top', 'count': '1',
+                       'size': ['w', 20, 200], 'pos': [0, 100, 0],
+                       'rot': [0, 0, 0]}],
+        }
+        p2.save()
+        r = self.client.get(reverse('product_model3d_json', args=[p2.slug]))
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        self.assertEqual(data['mode'], 'recipe')
+        self.assertNotEqual(data.get('source'), 'blueprint')
+
+
+def _fmt(v):
+    v = round(float(v), 2)
+    if v == int(v):
+        return str(int(v))
+    return ('%.2f' % v).rstrip('0').rstrip('.')
+
+
+if __name__ == '__main__':
+    import unittest
+    unittest.main()

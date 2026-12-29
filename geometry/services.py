@@ -215,3 +215,57 @@ def bootstrap_product_blueprint(product, user=None,
             report['approved'] = False
             report['approve_error'] = str(e)
     return report, errors
+
+
+# ── خروجی ماشین‌کاری از نقشهٔ تأییدشده (فاز ۴ — سند §۸-۳) ─────────────
+
+def blueprint_body_given(product, cm_values):
+    """مقادیر w/h/d سانتی‌متری ورودی (مثل کوئری zip) → پارامترهای بدنهٔ نقشه.
+
+    فقط پارامترهایی که body دارند جابه‌جا می‌شوند (W/H/D)؛ بقیهٔ پارامترها
+    با پیش‌فرض/قاعدهٔ خودشان حل می‌شوند. بدون نقشهٔ تأییدشده → None."""
+    rev = approved_revision(product)
+    if rev is None:
+        return None
+    given = {}
+    cm_values = cm_values or {}
+    for p in rev.data.get('params') or []:
+        body = p.get('body')
+        if not body:
+            continue
+        raw = cm_values.get({'W': 'w', 'H': 'h', 'D': 'd'}[body])
+        if raw in (None, ''):
+            continue
+        try:
+            given[p['key']] = float(raw) * 10.0     # سانتی‌متر → میلی‌متر
+        except (TypeError, ValueError):
+            continue
+    return given
+
+
+def machine_files_for(product, given=None):
+    """فایل‌های scx/CUT/connections.json برای اندازهٔ خواسته‌شده.
+
+    فقط از نسخهٔ تأییدشده (منبع واحد تولید)؛ بدون نقشه → None (مسیر قدیمی
+    دایان۳۲ فعال می‌ماند). solve خطادار → فایل تولید نمی‌شود و خطاها
+    برمی‌گردند — خروجیِ معیوبِ بی‌صدا ممنوع (الزام §۷ مأموریت)."""
+    rev = approved_revision(product)
+    if rev is None:
+        return None
+    solved = solve(rev.data, given)
+    if not solved['ok']:
+        return None, None, solved['errors']
+    if not solved['instances']:
+        return None, None, [
+            {'where': '', 'message': 'نقشه در این اندازه قطعه‌ای ندارد'}]
+    from .core.machine import machine_files
+    from product.models import Part
+    mat_map = {}
+    part_ids = {p.get('bom_part_id') for p in rev.data.get('parts') or []
+                if p.get('bom_part_id')}
+    if part_ids:
+        mat_map = {pid: m for pid, m in Part.objects.filter(
+            pk__in=part_ids).values_list('pk', 'material__name')}
+    files, manifest = machine_files(solved, rev, materials_map=mat_map,
+                                    label=product.name)
+    return files, manifest, []

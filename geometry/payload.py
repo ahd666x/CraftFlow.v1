@@ -9,6 +9,105 @@
 from __future__ import annotations
 
 from product.drill_archive import ROLE_FA
+from product.models import M3D_ROLE_CODES
+
+
+def build_blueprint_payload(product, solved: dict, revision,
+                            get_price=True) -> dict | None:
+    """خروجی solve → پیلود نمایش مشتری (فاز ۴ — سند §۸-۱).
+
+    همان شکل build_studio_payload (mode=recipe) تا model3d.js بدون هیچ
+    تغییر و اسلایدرهای پارامتر همان‌جا کار کنند. سوراخ ارسال نمی‌شود —
+    مشتری باکس‌ها می‌بیند؛ یک منبع حقیقت: هندسه از همان نقشهٔ نسخه‌دار."""
+    if not solved or not solved.get('instances'):
+        return None
+    parts = []
+    legend = {}
+    area_mm2 = 0.0
+    for it in solved['instances']:
+        parts.append({
+            'name': it['name'], 'kind': it['role'], 'qty': 1,
+            'pos': it['pos'], 'size': it['size'], 'rot': [0, 0, 0],
+        })
+        legend[it['role']] = legend.get(it['role'], 0) + 1
+        dims = sorted((it['size'][0], it['size'][1], it['size'][2]))
+        area_mm2 += dims[1] * dims[2]
+
+    # تعریف اسلایدرها: فقط پارامترهای visible؛ کمینه/بیشینهٔ عبارتی با
+    # مقادیر فعلی عددی می‌شوند (اسلایدر عدد می‌خواهد)
+    params_def = []
+    bp_params = {p.get('key'): p for p in _doc_params(revision)}
+    for key, val in solved['params'].items():
+        p = bp_params.get(key)
+        if p is None or not p.get('visible', True):
+            continue
+        mn, mx = _eval_bounds(p, solved['params'])
+        if mn is None or mx is None or not mx > mn:
+            continue
+        params_def.append({
+            'key': key, 'label': p.get('label') or key,
+            'min': mn, 'max': mx, 'step': p.get('step', 1),
+            'unit': p.get('unit', ''), 'default': val, 'value': val,
+        })
+
+    price = None
+    if get_price and product.base_price:
+        from storefront.pricing import calculate_dimension_price
+        b = solved['bounds']
+        price = calculate_dimension_price(
+            product.base_price,
+            product.length, product.width, product.height,
+            product.length_editable, product.width_editable,
+            product.height_editable,
+            length=max(1, round((b.get('w') or 0) / 10)),
+            width=max(1, round((b.get('d') or 0) / 10)),
+            height=max(1, round((b.get('h') or 0) / 10)),
+            dimension_fee=product.dimension_fee,
+            length_percent=product.length_price_percent,
+            width_percent=product.width_price_percent,
+            height_percent=product.height_price_percent,
+        )
+
+    return {
+        'ok': True,
+        'units': 'mm',
+        'mode': 'recipe',
+        'source': 'blueprint',
+        'family': 'blueprint',
+        'revision': getattr(revision, 'number', None),
+        'product': {
+            'name': product.name,
+            'code': product.code or '',
+            'default_size': product.default_size_display or '',
+        },
+        'bounds': solved['bounds'],
+        'params': solved['params'],
+        'param_defs': params_def,
+        'parts': parts,
+        'legend': [
+            {'kind': k, 'label': M3D_ROLE_CODES.get(k, ROLE_FA.get(k, k)),
+             'count': v}
+            for k, v in sorted(legend.items())
+        ],
+        'area_m2': round(area_mm2 / 1e6, 2),
+        'price': price,
+    }
+
+
+def _doc_params(revision):
+    data = getattr(revision, 'data', None) or {}
+    return data.get('params') or []
+
+
+def _eval_bounds(p, values):
+    from .core.expr import ExprError, eval_expr
+    out = []
+    for k in ('min', 'max'):
+        try:
+            out.append(float(eval_expr(p.get(k, 0), dict(values))))
+        except (ExprError, TypeError, ValueError):
+            out.append(None)
+    return out[0], out[1]
 
 
 def blueprint_studio_payload(product, solved: dict, revision,

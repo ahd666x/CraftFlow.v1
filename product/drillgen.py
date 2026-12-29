@@ -584,20 +584,27 @@ N = '\n            '
 def machining_xml(holes):
     out = ''
     for h in holes:
+        # صفت‌های غایب (قطر/عمق/انتها) عین فایل مبدأ حذف می‌شوند — رفع
+        # از r64: سوراخ‌های آرشیو می‌توانند صفت نداشته باشند
         if h.kind == 'drill':
+            dia = f' Diameter="{fnum(h.dia)}"' if h.dia is not None else ''
+            dep = f' Depth="{fnum(h.depth)}"' if h.depth is not None else ''
             out += (f'<Machining Type="2" IsGenCode="2" Face="{h.face}" '
-                    f'X="{fnum(h.x)}" Y="{fnum(h.y)}" '
-                    f'Diameter="{fnum(h.dia)}" Depth="{fnum(h.depth)}" />{N}')
+                    f'X="{fnum(h.x)}" Y="{fnum(h.y)}"{dia}{dep} />{N}')
         elif h.kind == 'pocket':
+            z = f' Z="{fnum(h.z)}"' if h.z is not None else ''
+            dia = f' Diameter="{fnum(h.dia)}"' if h.dia is not None else ''
+            dep = f' Depth="{fnum(h.depth)}"' if h.depth is not None else ''
             out += (f'<Machining Type="1" IsGenCode="2" Face="{h.face}" '
-                    f'X="{fnum(h.x)}" Y="{fnum(h.y)}" Z="{fnum(h.z)}" '
-                    f'Diameter="{fnum(h.dia)}" Depth="{fnum(h.depth)}" />{N}')
+                    f'X="{fnum(h.x)}" Y="{fnum(h.y)}"{z}{dia}{dep} />{N}')
         elif h.kind == 'groove':
+            endx = f' EndX="{fnum(h.end_x)}"' if h.end_x is not None else ''
+            endy = f' EndY="{fnum(h.end_y)}"' if h.end_y is not None else ''
+            wid = f' Width="{fnum(h.width)}"' if h.width is not None else ''
+            dep = f' Depth="{fnum(h.depth)}"' if h.depth is not None else ''
             out += (f'<Machining Type="4" IsGenCode="2" Face="{h.face}" '
-                    f'X="{fnum(h.x)}" Y="{fnum(h.y)}" Z="0" '
-                    f'EndX="{fnum(h.end_x)}" EndY="{fnum(h.end_y)}" '
-                    f'EndZ="0" Width="{fnum(h.width)}" '
-                    f'Depth="{fnum(h.depth)}" ToolOffset="中"/>{N}')
+                    f'X="{fnum(h.x)}" Y="{fnum(h.y)}" Z="0"'
+                    f'{endx}{endy} EndZ="0"{wid}{dep} ToolOffset="中"/>{N}')
     return out
 
 
