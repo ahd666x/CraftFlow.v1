@@ -189,6 +189,25 @@ class OrderDrillFlowTest(TestCase):
         r = self.client.get(reverse('order_item_drill_zip', args=[item.pk]))
         self.assertIn(r.status_code, (302, 403))
 
+    def test_item_page_shows_drill_button(self):
+        """صفحهٔ آیتم سفارش: با نقشه دکمهٔ zip هست؛ بدون نقشه نیست."""
+        _admin(self.client)
+        order, item, _ = self._gen()
+        from django.urls import reverse as _rev
+        r = self.client.get(_rev('item_detail', args=[item.pk]))
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        self.assertIn('سوراخ‌کاری این اندازهٔ سفارش', html)
+        self.assertIn(str(item.pk), html)
+        # محصول بدون نقشه: دکمه نیست
+        p2 = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'm6-ui-no-bp')
+        from product.models import Part
+        Part.objects.filter(productbom__product=p2).update(routing_code='dr.pvc')
+        order2, item2 = _order_with_item(p2, 32, 60, 220)
+        r2 = self.client.get(_rev('item_detail', args=[item2.pk]))
+        self.assertEqual(r2.status_code, 200)
+        self.assertNotIn('سوراخ‌کاری این اندازهٔ سفارش', r2.content.decode())
+
     def test_files_outside_media_root(self):
         """فایل‌های سفارش بیرون از media می‌مانند — فقط ادمین می‌رسد."""
         order, item, _ = self._gen()

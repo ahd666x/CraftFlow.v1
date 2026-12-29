@@ -202,9 +202,14 @@
                         </table>
                     </div>
                 </div>
-                <div class="card-footer small text-muted">
-                    <i class="bi bi-info-circle"></i> 
-                    ✅ انجام شده | ⏳ آماده انجام | ⏸️ منتظر مرحله قبل |
+                <div class="card-footer small text-muted d-flex align-items-center flex-wrap gap-2">
+                    <span><i class="bi bi-info-circle"></i>
+                    ✅ انجام شده | ⏳ آماده انجام | ⏸️ منتظر مرحله قبل |</span>
+                    {% if drill_zip_url %}
+                    <a href="{{ drill_zip_url }}" class="btn btn-sm btn-outline-primary ms-auto">
+                        <i class="bi bi-download"></i> سوراخ‌کاری این اندازهٔ سفارش (ZIP)
+                    </a>
+                    {% endif %}
                 </div>
             </div>
         </div>

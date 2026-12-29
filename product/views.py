@@ -1617,6 +1617,19 @@ def item_detail(request, pk):
         'category_name': category_name,
         'representative_name': representative_name,
     }
+    # موتور هندسی (r65): نقشهٔ تأییدشده یا مجموعهٔ ازپیش‌ساخته → دکمهٔ
+    # دانلود سوراخ‌کاری «اندازهٔ همین آیتم» برای اپراتور
+    drill_ready = False
+    try:
+        from geometry.order_flow import stored_order_files
+        from geometry.services import approved_revision
+        drill_ready = bool(stored_order_files(item)) or (
+            approved_revision(item.product) is not None)
+    except Exception:
+        drill_ready = False
+    if drill_ready:
+        context['drill_zip_url'] = reverse('order_item_drill_zip',
+                                          args=[item.pk])
     return render(request, 'item.html', context)
 
 
