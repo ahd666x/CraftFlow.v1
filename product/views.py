@@ -7948,6 +7948,13 @@ def product_assemble_studio(request, product_id):
     پیش‌نمایش زنده می‌بیند و ذخیره می‌کند. GET صفحه؛ POST ذخیرهٔ رسپی."""
     product = get_object_or_404(Product, pk=product_id)
     if request.method == 'POST':
+        # §۶ مأموریت: محصولِ واردشده به موتور هندسی دو ویرایشگر مستقل
+        # ندارد — ذخیرهٔ رسپی قدیمی رد می‌شود؛ ویرایش فقط از طریق بازنگری‌هاست
+        if getattr(product, 'geometry_def', None) is not None:
+            return JsonResponse({'ok': False, 'errors': [
+                {'where': '', 'message': 'این محصول وارد موتور هندسی شده؛ '
+                 'ویرایش هندسه فقط از طریق «ویرایش نقشهٔ هندسی» و بازنگری‌ها '
+                 'انجام می‌شود — ذخیرهٔ رسپی قدیمی مجاز نیست.'}]}, status=409)
         from .model3d_recipes import validate_studio_recipe, check_recipe_at_extremes
         recipe, _params, err = _studio_recipe_from_request(request)
         if err:

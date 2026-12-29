@@ -323,6 +323,8 @@ function renderParts() {
       <span>${p.name || p.id}</span>
       <span class="badge bg-secondary">${p.role}</span>
       ${p.qty > 1 ? `<span class="badge bg-dark">${toFa(p.qty)}×</span>` : ''}
+      ${(p.holes || []).length
+        ? `<span class="badge bg-light text-dark">${toFa((p.holes || []).length)} سوراخ</span>` : ''}
       ${pend.has(p.id)
         ? '<span class="badge bg-warning text-dark ms-auto">پیشنهادی <i class="bi bi-hourglass-split"></i></span>'
         : '<span class="badge bg-success ms-auto">تأییدشده</span>'}
@@ -396,27 +398,137 @@ function renderJoints() {
     btn.addEventListener('click', () => approveItems('joint', [...pend]));
     jointsEl.appendChild(btn);
   }
+  const addBtn = document.createElement('button');
+  addBtn.type = 'button';
+  addBtn.className = 'list-group-item list-group-item-action small text-primary';
+  addBtn.innerHTML = '<i class="bi bi-plus-lg"></i> اتصال جدید';
+  addBtn.addEventListener('click', createJoint);
+  jointsEl.appendChild(addBtn);
 }
 
-/* ── پارامترها ─────────────────────────────────────────────────────── */
+function createJoint() {
+  const joints = state.doc.joints = state.doc.joints || [];
+  let n = 1;
+  while (joints.some((j) => j.id === `j_new_${n}`)) n++;
+  const firstTwo = (state.doc.parts || []).slice(0, 2);
+  const j = {
+    id: `j_new_${n}`, kind: 'confirmat',
+    desc: 'اتصال تازه', status: 'proposed', origin: 'manual',
+    a: { part: firstTwo[0]?.id || '', hole: null },
+    b: { part: firstTwo[1]?.id || '', hole: null },
+    coord: { expr: 0 },
+  };
+  joints.push(j);
+  renderJoints();
+  selectJoint(j.id);
+  markDirty();
+}
+
+/* ── پارامترها (§۷ مأموریت) — ویرایش کامل، نه فقط عبارت ────────────── */
+const PARAM_ROLES_FA = {
+  '': '—',
+  W: 'بدنه: پهنا (W)',
+  H: 'بدنه: ارتفاع (H)',
+  D: 'بدنه: عمق (D)',
+};
+const UNITS = [['', 'بدون واحد'], ['mm', 'میلی‌متر'], ['cm', 'سانتی‌متر']];
+
+function _numOrStr(v) {
+  const s = String(v ?? '').trim();
+  if (s === '') return '';
+  const n = Number(s);
+  return isNaN(n) ? s : n;
+}
+
 function renderParams() {
-  paramsEl.innerHTML = (state.doc.params || []).map((p, i) => `
-    <tr>
-      <td dir="ltr" class="small"><b>${p.key}</b>${p.body ? ` <span class="badge bg-secondary">${p.body}</span>` : ''}</td>
-      <td class="small">${p.label || ''}</td>
-      <td>${exprInput(`geo-param-${i}`, p.expr)}</td>
-      <td class="small text-muted" dir="ltr">${p.min ?? ''} … ${p.max ?? ''}</td>
-    </tr>`).join('');
-  (state.doc.params || []).forEach((p, i) => {
-    document.getElementById(`geo-param-${i}`)
-      .addEventListener('input', (e) => {
-        p.expr = e.target.value;
+  const params = state.doc.params || [];
+  paramsEl.innerHTML = params.map((p, i) => `
+    <tr data-geo-param="${i}">
+      <td><input class="form-control form-control-sm" dir="ltr" style="min-width:86px"
+                 data-pf="key" value="${p.key ?? ''}"></td>
+      <td><input class="form-control form-control-sm" style="min-width:96px"
+                 data-pf="label" value="${p.label ?? ''}"></td>
+      <td><input class="form-control form-control-sm" dir="ltr" style="min-width:92px"
+                 data-pf="expr" value="${p.expr ?? ''}"></td>
+      <td><input class="form-control form-control-sm" dir="ltr" style="min-width:80px"
+                 data-pf="min" value="${p.min ?? ''}"></td>
+      <td><input class="form-control form-control-sm" dir="ltr" style="min-width:80px"
+                 data-pf="max" value="${p.max ?? ''}"></td>
+      <td><input class="form-control form-control-sm" dir="ltr" style="min-width:58px"
+                 data-pf="step" value="${p.step ?? 1}"></td>
+      <td>${selectHtml(`geo-param-unit-${i}`, UNITS, p.unit || '')}</td>
+      <td class="text-center"><input type="checkbox" class="form-check-input"
+                 data-pf="visible" ${p.visible !== false ? 'checked' : ''}></td>
+      <td>${selectHtml(`geo-param-body-${i}`, Object.entries(PARAM_ROLES_FA), p.body || '')}</td>
+      <td class="text-center"><input type="checkbox" class="form-check-input"
+                 title="پارامتر شمارشی (مثل تعداد طبقه)"
+                 data-pf="count" ${p.count ? 'checked' : ''}></td>
+      <td><button type="button" class="btn btn-sm btn-outline-danger" data-geo-param-del="${i}">✕</button></td>
+    </tr>`).join('') || '<tr><td colspan="11" class="small text-muted p-2">پارامتری نیست</td></tr>';
+
+  params.forEach((p, i) => {
+    paramsEl.querySelectorAll(`tr[data-geo-param="${i}"] [data-pf]`)
+      .forEach((inp) => {
+        const f = inp.dataset.pf;
+        const handler = () => {
+          if (f === 'visible' || f === 'count') p[f] = inp.checked;
+          else if (f === 'key' || f === 'label' || f === 'unit') p[f] = inp.value.trim();
+          else if (f === 'expr' || f === 'min' || f === 'max') p[f] = _numOrStr(inp.value);
+          else if (f === 'step') p.step = _numOrStr(inp.value);
+          markDirty();
+        };
+        inp.addEventListener(inp.type === 'checkbox' ? 'change' : 'input', handler);
+      });
+    document.getElementById(`geo-param-unit-${i}`)
+      .addEventListener('change', (e) => { p.unit = e.target.value; markDirty(); });
+    document.getElementById(`geo-param-body-${i}`)
+      .addEventListener('change', (e) => {
+        p.body = e.target.value || null;
         markDirty();
       });
   });
+  paramsEl.querySelectorAll('[data-geo-param-del]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.doc.params.splice(Number(b.dataset.geoParamDel), 1);
+      renderParams();
+      markDirty();
+    });
+  });
+  const addBtn = document.getElementById('geo-param-add');
+  if (addBtn && !addBtn.dataset.wired) {
+    addBtn.dataset.wired = '1';
+    addBtn.addEventListener('click', () => {
+      let n = 1;
+      while ((state.doc.params || []).some((p) => p.key === `p${n}`)) n++;
+      state.doc.params = state.doc.params || [];
+      state.doc.params.push({
+        key: `p${n}`, label: `پارامتر ${n}`, expr: 100, min: 0, max: 1000,
+        step: 1, unit: '', visible: true,
+      });
+      renderParams();
+      markDirty();
+    });
+  }
 }
 
-/* ── ویرایش قطعه ──────────────────────────────────────────────────── */
+/* ── ویرایش قطعه (§۸) + سوراخ‌ها (§۹) ──────────────────────────────── */
+const ROLE_OPTS = [
+  ['panel_v', 'وادار (panel_v)'], ['bottom', 'کف (bottom)'],
+  ['top', 'سطح بالا (top)'], ['shelf', 'طبقه (shelf)'],
+  ['post', 'پایه (post)'], ['back_rail', 'ریل پشت (back_rail)'],
+  ['door', 'درب (door)'], ['drawer_front', 'درب کشو (drawer_front)'],
+  ['drawer_box', 'کلاف کشو (drawer_box)'], ['back', 'پشت (back)'],
+  ['part', 'قطعهٔ عام (part)'],
+];
+const HOLE_KIND_OPTS = [['drill', 'سوراخ (drill)'], ['pocket', 'کانال (pocket)'],
+  ['groove', 'شیار (groove)']];
+const FACE_OPTS = [['1', '۱ — تهِ v'], ['2', '۲ — سرِ v'], ['3', '۳ — سرِ u'],
+  ['4', '۴ — تهِ u'], ['5', '۵ — رو (نقطهٔ پشت ۶)'], ['6', '۶ — صورت اصلی']];
+const RULE_FA = {
+  fixed: 'ثابت', edge: 'لبه‌فاصله', param: 'پارامتری',
+  joint: 'از اتصال', part_ref: 'از قطعهٔ دیگر',
+};
+
 function selectPart(id) {
   selPart = id;
   selJoint = null;
@@ -425,6 +537,71 @@ function selectPart(id) {
   renderPartEditor();
   renderJointEditor();
   highlightSelection();
+}
+
+function _holeRowHtml(h, idx) {
+  const isGroove = h.kind === 'groove';
+  return `
+  <div class="border rounded p-2 mb-2" data-geo-hole="${idx}">
+    <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+      <span class="badge bg-secondary" dir="ltr">${h.k}</span>
+      <span class="badge bg-light text-dark">${RULE_FA[h.rule || 'fixed'] || h.rule}</span>
+      <select class="form-select form-select-sm w-auto" data-hf="kind">
+        ${HOLE_KIND_OPTS.map(([v, t]) =>
+          `<option value="${v}"${h.kind === v ? ' selected' : ''}>${t}</option>`).join('')}
+      </select>
+      <select class="form-select form-select-sm w-auto" data-hf="face" title="صورت سوراخ">
+        ${FACE_OPTS.map(([v, t]) =>
+          `<option value="${v}"${String(h.face) === v ? ' selected' : ''}>${t}</option>`).join('')}
+      </select>
+      ${h.tag ? `<span class="badge bg-info text-dark" dir="ltr">${h.tag}</span>` : ''}
+      <button type="button" class="btn btn-sm btn-outline-danger ms-auto"
+              data-geo-hole-del="${idx}" title="حذف سوراخ">✕</button>
+    </div>
+    <div class="row g-2">
+      <div class="col-6 col-lg-3"><label class="small text-muted">x (محلی/عبارت)</label>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="x" value="${h.x ?? ''}"></div>
+      <div class="col-6 col-lg-3"><label class="small text-muted">y (محلی/عبارت)</label>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="y" value="${h.y ?? ''}"></div>
+      <div class="col-6 col-lg-3"><label class="small text-muted">قطر (dia)</label>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="dia" value="${h.dia ?? ''}"></div>
+      <div class="col-6 col-lg-3"><label class="small text-muted">عمق (depth)</label>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="depth" value="${h.depth ?? ''}"></div>
+      ${isGroove ? `
+      <div class="col-6 col-lg-3"><label class="small text-muted">پهنای شیار</label>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="width" value="${h.width ?? ''}"></div>
+      <div class="col-6 col-lg-3"><label class="small text-muted">پایان x</label>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="end_x" value="${h.end_x ?? ''}"></div>
+      <div class="col-6 col-lg-3"><label class="small text-muted">پایان y</label>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="end_y" value="${h.end_y ?? ''}"></div>` : ''}
+    </div>
+  </div>`;
+}
+
+function _wireHoleInputs(host, p) {
+  const holes = p.holes || [];
+  host.querySelectorAll('[data-geo-hole]').forEach((row) => {
+    const idx = Number(row.dataset.geoHole);
+    const h = holes[idx];
+    if (!h) return;
+    row.querySelectorAll('[data-hf]').forEach((inp) => {
+      const f = inp.dataset.hf;
+      inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', () => {
+        if (f === 'kind' || f === 'face') { h[f] = inp.value; renderPartEditor(); }
+        else if (['x', 'y', 'dia', 'depth', 'width', 'end_x', 'end_y'].includes(f)) {
+          h[f] = _numOrStr(inp.value);
+        }
+        markDirty();
+      });
+    });
+  });
+  host.querySelectorAll('[data-geo-hole-del]').forEach((b) => {
+    b.addEventListener('click', () => {
+      p.holes.splice(Number(b.dataset.geoHoleDel), 1);
+      renderPartEditor();
+      markDirty();
+    });
+  });
 }
 
 function renderPartEditor() {
@@ -436,15 +613,35 @@ function renderPartEditor() {
   const pend = unapprovedIds(state.unapproved_parts).has(p.id);
   const a = p.anchor || {};
   const o = p.orient || {};
+  const sz = p.size || {};
+  const src = p.source || {};
+  const bomInfo = src.kind === 'scx'
+    ? `فایل آرشیو <code dir="ltr">${src.file || '—'}</code>`
+    : (p.bom_part_id
+        ? `ردیف BOM #${toFa(p.bom_part_id)}${src.part ? ` — «${src.part}»` : ''}`
+        : 'بدون اتصال به BOM');
   partEdEl.innerHTML = `
-    <div class="d-flex align-items-center gap-2 mb-2">
+    <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
       <span class="badge bg-secondary" dir="ltr">${p.id}</span>
       ${pend ? '<span class="badge bg-warning text-dark">پیشنهادی (مبهم)</span>'
              : '<span class="badge bg-success">تأییدشده</span>'}
       ${pend ? `<button type="button" id="geo-part-ok" class="btn btn-sm btn-outline-success ms-auto">تأیید این قطعه</button>` : ''}
     </div>
+    <div class="small text-muted mb-2">
+      منبع: ${bomInfo}
+      ${p.barcode ? ` · بارکد <code dir="ltr">${p.barcode}</code>` : ''}
+    </div>
     ${fieldRow('نام نمایشی', `<input id="geo-p-name" class="form-control form-control-sm" value="${p.name || ''}">`)}
+    ${fieldRow('نقش قطعه', selectHtml('geo-p-role', ROLE_OPTS, p.role))}
     ${fieldRow('تعداد نمونه (qty)', `<input id="geo-p-qty" type="number" min="1" max="300" class="form-control form-control-sm" dir="ltr" value="${p.qty || 1}">`)}
+    <div class="row g-2 mb-2">
+      <div class="col-4"><label class="small text-muted">طول L (عبارت)</label>
+        <input id="geo-p-L" class="form-control form-control-sm" dir="ltr" value="${sz.L ?? ''}"></div>
+      <div class="col-4"><label class="small text-muted">عرض Wd (عبارت)</label>
+        <input id="geo-p-Wd" class="form-control form-control-sm" dir="ltr" value="${sz.Wd ?? ''}"></div>
+      <div class="col-4"><label class="small text-muted">ضخامت T (عبارت)</label>
+        <input id="geo-p-T" class="form-control form-control-sm" dir="ltr" value="${sz.T ?? ''}"></div>
+    </div>
     ${fieldRow('نوع لنگر', selectHtml('geo-p-kind',
       [['side', 'side — چسبیده به وادار'], ['plane', 'plane — صفحهٔ آزاد'],
        ['joint', 'joint — روی اتصال'], ['front', 'front — روی درس'],
@@ -454,7 +651,15 @@ function renderPartEditor() {
     ${fieldRow('جهت: محور u', selectHtml('geo-p-u', AXIS_OPTS, vecKey(o.u)))}
     ${fieldRow('جهت: محور v', selectHtml('geo-p-v', AXIS_OPTS, vecKey(o.v)))}
     ${fieldRow('جهت: نرمال صورت ۶', selectHtml('geo-p-n6', AXIS_OPTS, vecKey(o.n6)))}
-    <div id="geo-p-orient-hint" class="small text-danger"></div>`;
+    <div id="geo-p-orient-hint" class="small text-danger"></div>
+    <hr class="my-3">
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <b class="small">سوراخ‌ها (${toFa((p.holes || []).length)})</b>
+      <span class="small text-muted">مختصات محلی روی همان قطعه — میلی‌متر</span>
+      <button type="button" id="geo-hole-add" class="btn btn-sm btn-outline-primary ms-auto">+ سوراخ ثابت</button>
+    </div>
+    <div id="geo-holes">${(p.holes || []).map((h, i) => _holeRowHtml(h, i)).join('')
+      || '<div class="small text-muted">سوراخی ندارد</div>'}</div>`;
 
   const extra = partEdEl.querySelector('#geo-p-anchor-extra');
   const renderAnchor = () => {
@@ -480,7 +685,6 @@ function renderPartEditor() {
     wireAnchorInputs();
   };
   const wireAnchorInputs = () => {
-    const kind = document.getElementById('geo-p-kind').value;
     const bindExpr = (sel, axis) => {
       const el = document.getElementById(sel);
       if (!el) return;
@@ -518,9 +722,19 @@ function renderPartEditor() {
   document.getElementById('geo-p-name').addEventListener('input', (e) => {
     p.name = e.target.value; markDirty();
   });
+  document.getElementById('geo-p-role').addEventListener('change', (e) => {
+    p.role = e.target.value; markDirty();
+  });
   document.getElementById('geo-p-qty').addEventListener('input', (e) => {
     p.qty = Math.max(1, parseInt(e.target.value || '1', 10));
     markDirty();
+  });
+  ['L', 'Wd', 'T'].forEach((f) => {
+    document.getElementById(`geo-p-${f}`).addEventListener('input', (e) => {
+      p.size = p.size || {};
+      p.size[f] = _numOrStr(e.target.value);
+      markDirty();
+    });
   });
   const bindAxis = (sel, key) => {
     document.getElementById(sel).addEventListener('change', (e) => {
@@ -534,6 +748,18 @@ function renderPartEditor() {
   bindAxis('geo-p-u', 'u');
   bindAxis('geo-p-v', 'v');
   bindAxis('geo-p-n6', 'n6');
+  _wireHoleInputs(partEdEl.querySelector('#geo-holes'), p);
+  document.getElementById('geo-hole-add').addEventListener('click', () => {
+    p.holes = p.holes || [];
+    let n = 1;
+    while (p.holes.some((h) => h.k === `h_new_${n}`)) n++;
+    p.holes.push({
+      k: `h_new_${n}`, kind: 'drill', face: '6', rule: 'fixed',
+      x: 50, y: 50, dia: 8, depth: 12, origin: 'manual',
+    });
+    renderPartEditor();
+    markDirty();
+  });
   const okBtn = document.getElementById('geo-part-ok');
   if (okBtn) okBtn.addEventListener('click', () => approveItems('part', [p.id]));
   checkOrtho(p);
@@ -575,11 +801,13 @@ function renderJointEditor() {
   const pend = unapprovedIds(state.unapproved_joints).has(j.id);
   const partOpts = (state.doc.parts || []).map((p) => [p.id, `${p.name} (${p.id})`]);
   jointEdEl.innerHTML = `
-    <div class="d-flex align-items-center gap-2 mb-2">
+    <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
       <span class="badge bg-secondary" dir="ltr">${j.id}</span>
       ${pend ? '<span class="badge bg-warning text-dark">پیشنهادی (تشخیص خودکار)</span>'
              : '<span class="badge bg-success">تأییدشده</span>'}
       ${pend ? `<button type="button" id="geo-joint-ok" class="btn btn-sm btn-outline-success ms-auto">تأیید این اتصال</button>` : ''}
+      <button type="button" id="geo-joint-del" class="btn btn-sm btn-outline-danger"
+              title="حذف اتصال از نقشه">حذف اتصال</button>
     </div>
     ${fieldRow('نوع اتصال', selectHtml('geo-j-kind',
       [['confirmat', 'کنفرمات'], ['edge', 'کمانه/لبه'], ['pin', 'سوزن/پین']],
@@ -633,6 +861,14 @@ function renderJointEditor() {
   });
   const okBtn = document.getElementById('geo-joint-ok');
   if (okBtn) okBtn.addEventListener('click', () => approveItems('joint', [j.id]));
+  document.getElementById('geo-joint-del').addEventListener('click', () => {
+    state.doc.joints = (state.doc.joints || []).filter((x) => x.id !== j.id);
+    selJoint = null;
+    renderJoints();
+    renderJointEditor();
+    highlightSelection();
+    markDirty();
+  });
 }
 
 /* ── دکمه‌های عمل ──────────────────────────────────────────────────── */
@@ -656,9 +892,30 @@ document.getElementById('geo-save-btn').addEventListener('click', async () => {
 });
 
 document.getElementById('geo-approve-btn').addEventListener('click', async () => {
+  // §۱۲: تأیید با آیتم مبهم فقط با دلیل اورراید — ثبت‌شده در ApprovalEvent.
+  // شمارش زنده از سند جاری (ویرایش‌های ذخیره‌نشده هم دیده می‌شوند)
+  const nPend =
+    ((state?.doc?.parts || []).filter((p) => p.status !== 'approved')).length +
+    ((state?.doc?.joints || []).filter((j) => j.status !== 'approved')).length;
+  const body = new URLSearchParams();
+  if (nPend) {
+    const reason = prompt(
+      'این بازنگری ' + nPend + ' قطعه/اتصال تأییدنشده (proposed) دارد.\n' +
+      'تأیید فقط با دلیل اورراید ممکن است و کاربر/دلیل/زمان ثبت می‌شود.\n' +
+      'دلیل را بنویسید (خالی = لغو):');
+    if (reason === null || !reason.trim()) {
+      alert('بدون دلیل تأیید نمی‌شود — ابتدا آیتم‌ها را با دکمهٔ «تأیید» هر آیتم تأیید کنید.');
+      return;
+    }
+    body.set('override_reason', reason.trim());
+  }
   const res = await fetch(window.__GEO_APPROVE_REV_URL__, {
     method: 'POST',
-    headers: { 'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest' },
+    headers: {
+      'X-CSRFToken': csrf, 'X-Requested-With': 'XMLHttpRequest',
+      ...(nPend ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+    },
+    body: nPend ? body.toString() : undefined,
   });
   window.location.reload();   // پیام موفقیت/خطا از messages جانگو دیده می‌شود
   void res;

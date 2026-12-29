@@ -49,7 +49,11 @@
     <span id="save-state" class="badge bg-secondary">—</span>
     <div class="ms-auto d-flex gap-2">
       <a class="btn btn-sm btn-outline-secondary" href="{% url 'product_bom_edit' product.id %}">بازگشت به فرمول ساخت</a>
+      {# §۶ مأموریت: در حالت موتور هندسی ویرایشگر رسپی قدیمی فعال نیست — #}
+      {# تنها ویرایشگر، «ویرایش نقشهٔ هندسی» از طریق بازنگری‌هاست #}
+      {% if not geometry_mode %}
       <button type="button" id="btn-save" class="btn btn-sm btn-primary">ذخیره رسپی</button>
+      {% endif %}
     </div>
   </div>
 
@@ -231,9 +235,11 @@
         اتصال‌های سوراخ‌کاری <span id="drill-tab-bad" class="badge bg-danger ms-1" hidden></span>
       </button>
     </li>
+    {% if not geometry_mode %}
     <li class="nav-item">
       <button type="button" class="nav-link" data-tab="recipe">رسپی پارامتریک</button>
     </li>
+    {% endif %}
     {% if geometry_mode %}
     <li class="nav-item">
       <button type="button" class="nav-link" data-tab="geo">
@@ -379,12 +385,17 @@
         <div class="card card-modern">
           <div class="card-header bg-dark text-white d-flex align-items-center flex-wrap gap-2">
             <h5 class="mb-0">پارامترها</h5>
-            <span class="ms-auto small text-muted">عبارت پیش‌فرض هر پارامتر — یک منبع حقیقت</span>
+            <button type="button" id="geo-param-add" class="btn btn-sm btn-light ms-auto">+ پارامتر</button>
+            <span class="small text-muted">ویرایش کامل: کلید/برچسب/حدود/گام/واحد/نمایش/بدنه/شمارش</span>
           </div>
-          <div class="card-body p-0">
-            <table class="table table-sm mb-0">
+          <div class="card-body p-0 table-responsive">
+            <table class="table table-sm mb-0 align-middle">
               <thead>
-                <tr><th>کلید</th><th>برچسب</th><th>پیش‌فرض (عبارت)</th><th>حدود</th></tr>
+                <tr>
+                  <th>کلید</th><th>برچسب</th><th>پیش‌فرض (عبارت)</th>
+                  <th>کمینه</th><th>بیشینه</th><th>گام</th><th>واحد</th>
+                  <th>نمایش مشتری</th><th>نقش بدنه</th><th>شمارشی</th><th></th>
+                </tr>
               </thead>
               <tbody id="geo-params"></tbody>
             </table>
@@ -428,6 +439,7 @@
   </div>
   {% endif %}
 
+  {% if not geometry_mode %}
   <div id="tab-recipe" class="asu-tab" {% if drill_payload %}hidden{% endif %}>
     <div class="alert alert-light border small asu-intro">
     مبدأ گوشهٔ پایین-چپ-عقب محصول است؛ <b>x</b> به راست، <b>y</b> به بالا، <b>z</b> به جلو.
@@ -499,6 +511,7 @@
     </div>
   </div>
   </div><!-- /tab-recipe -->
+  {% endif %}
 </div>
 
 {{ initial_recipe|json_script:"id-initial-recipe" }}
@@ -556,7 +569,7 @@ function geoApproveSubmit(form) {
 </script>
 <script type="module" src="{% static 'model3d/drillstudio.js' %}?v=10"></script>
 {% if geometry_mode %}
-<script type="module" src="{% static 'model3d/geoeditor.js' %}?v=3"></script>
+<script type="module" src="{% static 'model3d/geoeditor.js' %}?v=4"></script>
 <script>
 (function () {
   'use strict';
@@ -613,10 +626,13 @@ function geoApproveSubmit(form) {
 <script>
 (function () {
   'use strict';
+  // §۶ مأموریت: در حالت موتور هندسی ویرایشگر رسپی قدیمی وجود ندارد —
+  // این اسکریپت فقط برای محصولات مهاجرت‌نکرده اجرا می‌شود
+  const root = document.getElementById('asu-m3d');
+  if (!root || !document.getElementById('btn-save')) return;
   const j = (id) => JSON.parse(document.getElementById(id).textContent);
   let params = JSON.parse(JSON.stringify(j('id-initial-recipe').params || []));
   let parts = JSON.parse(JSON.stringify(j('id-initial-recipe').parts || []));
-  const root = document.getElementById('asu-m3d');
   const errPanel = document.getElementById('err-panel');
   const saveState = document.getElementById('save-state');
   const UNITS = [['', 'عدد'], ['mm', 'mm'], ['cm', 'cm']];

@@ -10,6 +10,7 @@
 """
 
 import copy
+import json
 from pathlib import Path
 
 from django.test import TestCase, override_settings
@@ -210,6 +211,34 @@ class StudioBlueprintModeTest(TestCase):
         self.assertIsNotNone(defn.approved)
         self.assertIsNone(defn.draft)
 
+    def test_geometry_mode_hides_legacy_recipe_editor(self):
+        """§۶ مأموریت: در حالت نقشه، تب «رسپی پارامتریک» و دکمهٔ «ذخیرهٔ
+        رسپی» وجود ندارند — دو ویرایشگر مستقل برای یک محصول ممنوع است."""
+        bootstrap_product_blueprint(self.p)
+        r = self._get()
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        self.assertNotIn('data-tab="recipe"', html)
+        self.assertNotIn('id="btn-save"', html)
+        self.assertNotIn('id="tab-recipe"', html)
+        self.assertIn('id="tab-geo"', html)           # ویرایشگر واقعی هست
+        # POST ذخیرهٔ رسپی قدیمی هم رد می‌شود (نه فقط فرم پنهان است)
+        r2 = self.client.post(
+            reverse('product_assemble_studio', args=[self.p.pk]),
+            data=json.dumps({'recipe': {'params': [], 'parts': []}}),
+            content_type='application/json')
+        self.assertEqual(r2.status_code, 409)
+        self.assertFalse(r2.json()['ok'])
+        self.p.refresh_from_db()
+        self.assertIsNone(self.p.model3d_recipe)
+        # محصول قدیمی: هر دو سر جای خودشان
+        p2 = self._legacy_product()
+        r3 = self.client.get(
+            reverse('product_assemble_studio', args=[p2.pk]))
+        html3 = r3.content.decode()
+        self.assertIn('data-tab="recipe"', html3)
+        self.assertIn('id="btn-save"', html3)
+
     def test_geometry_mode_js_runtime_guards(self):
         """خطای شمارهٔ ۱ ممیزی: در حالت نقشه دکمه‌های ویرایشگر قدیمی نیستند،
         پس بایندهای drillstudio.js باید گارد داشته باشند (TypeError قبلی کل
@@ -340,6 +369,59 @@ class PublishFlowTest(TestCase):
             approve_revision(self.p, draft_revision(self.p))
         self.assertIn('proposed', str(ctx.exception))
         self.assertIsNone(approved_revision(self.p))
+
+
+    def test_geoeditor_full_editing_present(self):
+        """ساختار ویرایشگر هندسی (§۷–§۹): ویرایش پارامترها (کلید/حدود/
+        گام/واحد/visible/بدنه/شمارش)، ابعاد و نقش قطعه، سوراخ‌ها و ساخت/
+        حذف اتصال — در حالت نقشه همه از بازنگری‌ها ذخیره می‌شوند."""
+        js = Path('static/model3d/geoeditor.js').read_text(encoding='utf-8')
+        # §۷ — پارامترها
+        for needle in ['data-pf="key"', 'data-pf="min"', 'data-pf="max"',
+                       'data-pf="step"', 'data-pf="visible"',
+                       'data-pf="count"', 'geo-param-body-',
+                       'geo-param-add', 'data-geo-param-del']:
+            self.assertIn(needle, js, needle)
+        # §۸ — قطعه: نقش، ابعاد L/Wd/T (id="geo-p-${f}")
+        for needle in ['geo-p-role', 'id="geo-p-', 'geo-p-qty"']:
+            self.assertIn(needle, js, needle)
+        # §۹ — سوراخ‌ها: نوع/صورت/مختصات/حذف/افزودن
+        for needle in ['data-hf="kind"', 'data-hf="face"', 'data-hf="dia"',
+                       'data-hf="depth"', 'data-geo-hole-del',
+                       'geo-hole-add']:
+            self.assertIn(needle, js, needle)
+        # §۹ — اتصال: ساخت/حذف
+        self.assertIn('function createJoint', js)
+        self.assertIn("id=\"geo-joint-del\"", js)
+        # §۱۲ — اورراید با دلیل در تأیید ویرایشگر
+        self.assertIn('override_reason', js)
+
+    def test_preview_endpoint_full_param_edit_roundtrip(self):
+        """§۷/§۱۱ رفتاری: سند با پارامتر ویرایش‌شده (min/max/visible/step)
+        در پیش‌نمایش پذیرفته می‌شود و اسلایدرها از همان قواعد می‌آیند."""
+        bootstrap_product_blueprint(self.p)
+        from geometry.payload import build_blueprint_payload
+        from geometry.services import (approve_revision, preview_blueprint,
+                                       solve_approved)
+        # پارامتر پنهان → در فروشگاه نیست؛ در solve هست
+        doc = draft_revision(self.p).data
+        for prm in doc.get('params') or []:
+            if prm.get('body') == 'W':
+                prm['visible'] = False
+        solved, errs = preview_blueprint(self.p, doc)
+        self.assertEqual(errs, [])
+        self.assertTrue(solved['ok'], solved['errors'])
+        approve_revision(self.p, draft_revision(self.p),
+                         override_reason='تست')
+        rev = self.p.geometry_def.approved
+        self.p.model3d_enabled = True
+        self.p.save(update_fields=['model3d_enabled'])
+        payload = build_blueprint_payload(self.p, solve_approved(self.p), rev)
+        hidden = {prm['key'] for prm in doc['params']
+                  if prm.get('visible') is False}
+        for d in payload['param_defs']:
+            self.assertNotIn(d['key'], hidden)      # §۱۶: پنهان نمایش نمی‌یابد
+        self.assertTrue(hidden)                     # و واقعاً پنهانی هست
 
 
 class AssetVersionConsistencyTest(TestCase):
