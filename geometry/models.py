@@ -47,6 +47,11 @@ class ProductDefinition(models.Model):
         max_length=12, default='draft', choices=STATUS_CHOICES,
         verbose_name='وضعیت',
     )
+    visual_map = models.JSONField(
+        null=True, blank=True, verbose_name='نگاشت هندسهٔ ظاهری',
+        help_text='لایهٔ نگاشت مدل ظاهری (SketchUp/OBJ) به نمونه‌های نقشه — '
+                  'گزارش پوشش و دریفت؛ حل‌کننده منبع حقیقت می‌ماند',
+    )
     updated_at = models.DateTimeField(auto_now=True, verbose_name='به‌روزشده')
 
     class Meta:

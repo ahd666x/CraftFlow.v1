@@ -7501,6 +7501,7 @@ def _geometry_studio_state(product):
         'solve_ok': solved['ok'],
         'solve_errors': solved['errors'],
         'solve_warnings': solved['warnings'],
+        'visual_map': getattr(defn, 'visual_map', None),
     }
     shown = 'draft' if defn.draft_id == rev.pk else 'approved'
     return {'shown': shown, 'revision': rev, 'solved': solved, 'card': card}
@@ -7756,6 +7757,49 @@ def product_geometry_approve_item(request, product_id):
         'message': (f'{n} آیتم تأیید شد — بازنگری #{current.number}.'
                     if n else 'این شناسه‌ها در وضعیت proposed نبودند؛ چیزی تغییر نکرد.'),
     })
+
+
+@login_required
+@admin_required
+def product_geometry_visual(request, product_id):
+    """لایهٔ نگاشت هندسهٔ ظاهری (مرحلهٔ سوم ممیزی — r74).
+
+    GET  → گزارش نگاشت ذخیره‌شده (VisualMap یا 404 اگر نقشه نیست)
+    POST → ایمپورت متن OBJ صادره از SketchUp با قرارداد نام‌گذاری
+    (cf__inst__<شناسه> / cf__part__<شناسهٔ قطعه> / نام نمایشی)؛ نگاشت روی
+    نمونه‌های نقشه + گزارش پوشش و دریفت؛ نقشه هرگز تغییر نمی‌کند."""
+    from geometry.visual import VisualMapError, import_visual_map
+    product = get_object_or_404(Product, pk=product_id)
+    defn = getattr(product, 'geometry_def', None)
+    if request.method == 'GET':
+        if defn is None:
+            return JsonResponse({'ok': False, 'errors': [
+                {'where': '', 'message': 'این محصول هنوز نقشهٔ هندسی ندارد'}]},
+                status=404)
+        return JsonResponse({'ok': True,
+                             'visual_map': defn.visual_map})
+    if request.method != 'POST':
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'فقط GET یا POST مجاز است'}]}, status=405)
+    obj_text = None
+    if request.content_type and 'json' in request.content_type:
+        body, err = _geometry_json_body(request)
+        if err:
+            return err
+        obj_text = body.get('obj') if isinstance(body, dict) else None
+    else:
+        obj_text = request.body.decode('utf-8', errors='strict') \
+            if request.content_type == 'text/plain' else None
+    if not isinstance(obj_text, str) or not obj_text.strip():
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'متن OBJ لازم است — بدنهٔ JSON با فیلد '
+             'obj یا بدنهٔ text/plain'}]}, status=400)
+    try:
+        stored = import_visual_map(product, obj_text, user=request.user)
+    except VisualMapError as e:
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': str(e)}]}, status=400)
+    return JsonResponse({'ok': True, 'visual_map': stored})
 
 
 # ------------------------------------------------------------------

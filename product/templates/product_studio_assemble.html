@@ -138,6 +138,37 @@
         در حالت نقشه، صحنه از سند نسخه‌دار می‌آید (یک منبع حقیقت)؛
         ویرایش اتصال‌ها از طریق بازنگری‌ها انجام می‌شود، نه ویرایشگر قدیمی.
       </div>
+      {# r74: لایهٔ نگاشت هندسهٔ ظاهری (SketchUp/OBJ) — گزارش پوشش + درِ ایمپورت #}
+      {% with vm=geometry_card.visual_map %}
+      <div class="mt-2 pt-2 border-top small" id="geo-visual-block">
+        <div class="d-flex flex-wrap align-items-center gap-2">
+          <b>هندسهٔ ظاهری (SketchUp/OBJ):</b>
+          {% if vm %}
+          <span class="badge bg-success">{{ vm.report.summary }}</span>
+          <span class="badge bg-secondary">بازنگری #{{ vm.revision }}</span>
+          {% if vm.report.n_bad_drift %}
+          <span class="badge bg-danger">{{ vm.report.n_bad_drift }} دریفت بزرگ</span>
+          {% endif %}
+          {% if vm.report.n_weak_name_match %}
+          <span class="badge bg-warning text-dark">{{ vm.report.n_weak_name_match }} تطبیق فقط-نامی</span>
+          {% endif %}
+          {% else %}
+          <span class="text-muted">مدل ظاهری نگاشت نشده — خروجی OBJ از SketchUp (میلی‌متر، مبدأ گوشهٔ عقب) با گروه‌های
+            <code dir="ltr">cf__inst__&lt;شناسهٔ نمونه&gt;</code> بارگذاری کنید.</span>
+          {% endif %}
+          <input type="file" id="geo-visual-file" accept=".obj,text/plain" class="form-control form-control-sm" style="max-width: 260px;">
+          <button type="button" id="geo-visual-import" class="btn btn-sm btn-outline-primary">نگاشت فایل OBJ</button>
+        </div>
+        {% if vm and vm.unmatched %}
+        <div class="text-warning-emphasis mt-1">گروه‌های بی‌تطبیق:
+          {% for u in vm.unmatched %}<code dir="ltr">{{ u.group|default:"(بی‌نام)" }}</code>{% if not forloop.last %}، {% endif %}{% endfor %}
+        </div>
+        {% endif %}
+        {% if vm and vm.missing %}
+        <div class="text-secondary mt-1">نمونه‌های بی‌تصویر: {{ vm.missing|length }}</div>
+        {% endif %}
+      </div>
+      {% endwith %}
     </div>
   </div>
   {% elif geometry_intro %}
@@ -466,11 +497,50 @@
   window.__GEO_SAVE_URL__ = "{% url 'product_geometry_edit_save' product.id %}";
   window.__GEO_APPROVE_ITEM_URL__ = "{% url 'product_geometry_approve_item' product.id %}";
   window.__GEO_APPROVE_REV_URL__ = "{% url 'product_geometry_approve' product.id %}";
+  window.__GEO_VISUAL_URL__ = "{% url 'product_geometry_visual' product.id %}";
   {% endif %}
 </script>
 <script type="module" src="{% static 'model3d/drillstudio.js' %}?v=10"></script>
 {% if geometry_mode %}
 <script type="module" src="{% static 'model3d/geoeditor.js' %}?v=1"></script>
+<script>
+(function () {
+  'use strict';
+  // r74: درِ ایمپورت نگاشت ظاهری — فایل OBJ → گزارش پوشش؛ نقشه دست‌نخورده
+  const fileEl = document.getElementById('geo-visual-file');
+  const btn = document.getElementById('geo-visual-import');
+  if (!fileEl || !btn || !window.__GEO_VISUAL_URL__) return;
+  const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value ||
+    (document.cookie.split('; ').find((r) => r.startsWith('csrftoken=')) || '')
+      .split('=')[1];
+  btn.addEventListener('click', async () => {
+    const f = fileEl.files[0];
+    if (!f) { alert('ابتدا فایل OBJ را انتخاب کنید.'); return; }
+    btn.disabled = true;
+    try {
+      const text = await f.text();
+      const res = await fetch(window.__GEO_VISUAL_URL__, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json', 'X-CSRFToken': csrf,
+          'X-Requested-With': 'XMLHttpRequest',
+        },
+        body: JSON.stringify({ obj: text }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok) {
+        alert('نگاشت ظاهری ثبت شد: ' + data.visual_map.report.summary);
+        window.location.reload();
+      } else {
+        alert((data?.errors || []).map((e) => e.message || e).join('\n') ||
+              'نگاشت انجام نشد.');
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+})();
+</script>
 {% endif %}
 <script>
 (function () {
