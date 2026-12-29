@@ -140,6 +140,29 @@
       </div>
     </div>
   </div>
+  {% elif geometry_intro %}
+  {# r66: درِ ورود موتور — این محصول هنوز نقشه ندارد؛ بوت‌استرپ از خود صفحه #}
+  <div class="card card-modern mb-3" id="geo-intro-card">
+    <div class="card-body d-flex flex-wrap align-items-center gap-3">
+      <div class="flex-grow-1">
+        <b><i class="bi bi-diagram-3"></i> موتور هندسی محصول</b>
+        <div class="text-muted small">
+          این محصول هنوز نقشهٔ هندسی ندارد. با «بوت‌استرپ»، فایل‌های scx آرشیو
+          سوراخ‌کاری با BOM تطبیق داده می‌شوند، نقش‌ها از هندسه تشخیص داده
+          می‌شوند و یک نقشهٔ پارامتریک می‌سازد — بعد از تأیید، تغییر اندازه
+          (ارتفاع/عمق/پهنا) خودکار سوراخ‌های وابسته را جابه‌جا و اتصال‌ها را
+          سالم نگه می‌دارد؛ فروشگاه و فایل‌های ماشین‌کاری هم از همین نقشه
+          می‌آیند. فایل‌های آرشیو فقط خوانده می‌شوند.
+        </div>
+      </div>
+      <form method="post" action="{% url 'product_geometry_bootstrap' product.id %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-sm btn-primary">
+          <i class="bi bi-magic"></i> ساخت نقشه از آرشیو (بوت‌استرپ)
+        </button>
+      </form>
+    </div>
+  </div>
   {% endif %}
 
   {% if drill_payload %}

@@ -287,6 +287,14 @@ document.addEventListener('DOMContentLoaded', function() {
                     .then(response => response.json())
                     .then(data => {
                         if (data.success) {
+                            // r66: نتایج موتور هندسی/CNC را اپراتور ببیند —
+                            // پیش از این هر دو بی‌صدا می‌شدند و فقط reload
+                            const notes = []
+                                .concat(data.drill_notes || [])
+                                .concat(data.cnc_warnings || []);
+                            if (notes.length) {
+                                alert(notes.join('\n'));
+                            }
                             location.reload();
                     } else {
                         alert('خطا: ' + (data.error || 'نامشخص'));

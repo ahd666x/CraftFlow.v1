@@ -68,11 +68,16 @@ class StudioBlueprintModeTest(TestCase):
                                        args=[self.p.pk]))
 
     def test_without_blueprint_legacy_path(self):
-        """قبل از بوت‌استرپ: رفتار قدیمی (کارت موتور هم نیست)."""
+        """قبل از بوت‌استرپ: مسیر قدیمی فعّال + کارت ورود موتور دیده می‌شود
+        (r66 — پیش از این دکمهٔ شروع از صفحه مخفی بود)."""
         r = self._get()
         self.assertEqual(r.status_code, 200)
-        self.assertNotIn('موتور هندسی محصول', r.content.decode())
-        self.assertIn('تحلیل آرشیو سوراخکاری', r.content.decode())
+        html = r.content.decode()
+        self.assertIn('موتور هندسی محصول', html)      # کارت ورود
+        self.assertIn('ساخت نقشه از آرشیو', html)      # دکمهٔ بوت‌استرپ
+        self.assertIn('geo-intro-card', html)
+        self.assertIn('تحلیل آرشیو سوراخکاری', html)    # مسیر قدیمی فعّال
+        self.assertIn('id="drill-save"', html)         # ویرایشگر قدیمی باز
 
     def test_after_bootstrap_page_uses_blueprint(self):
         bootstrap_product_blueprint(self.p)
@@ -182,14 +187,16 @@ class StudioBlueprintModeTest(TestCase):
         self.assertIsNone(defn.draft)
 
     def test_legacy_drill_family_product_unaffected(self):
-        """محصول دایان۳۲ (drill_family) بدون نقشه: مسیر قدیمی عین r53."""
+        """محصول دایان۳۲ (drill_family) بدون نقشه: پیلود همان r53 است؛
+        کارت ورود موتور فقط پیشنهادِ شروع است و چیزی را جابه‌جا نمی‌کند."""
         self.p.drill_family = 'dayan32'
         self.p.length, self.p.width, self.p.height = 32, 60, 200
         self.p.save()
         r = self._get()
         self.assertEqual(r.status_code, 200)
         html = r.content.decode()
-        self.assertNotIn('موتور هندسی محصول', html)
+        self.assertIn('window.__DRILL_FAMILY__ = "dayan32"', html)
+        self.assertIn('geo-intro-card', html)          # پیشنهاد شروع (r66)
 
 
 if __name__ == '__main__':

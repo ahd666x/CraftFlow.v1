@@ -7653,8 +7653,13 @@ def product_assemble_studio(request, product_id):
     archive_report = None
     geometry_card = None
     geometry_mode = False
+    geometry_intro = False      # r66: درِ ورود موتور — بدون نقشه هم دیده شود
     geo = _geometry_studio_state(product)
-    if geo is not None:
+    if geo is None:
+        # هنوز نقشه‌ای نیست: کارت معرفی + دکمهٔ بوت‌استرپ. پیش از r66 تنها
+        # راه شروع، فرمان مدیریتی بود و از خود صفحه دیده نمی‌شد.
+        geometry_intro = True
+    else:
         from geometry.payload import blueprint_studio_payload
         geometry_card = geo['card']
         drill_payload = blueprint_studio_payload(
@@ -7684,6 +7689,7 @@ def product_assemble_studio(request, product_id):
         'archive_report': archive_report,
         'geometry_card': geometry_card,
         'geometry_mode': geometry_mode,
+        'geometry_intro': geometry_intro,
     }
     return render(request, 'product_studio_assemble.html', context)
 
