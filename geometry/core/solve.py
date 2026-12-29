@@ -20,6 +20,7 @@ from dataclasses import dataclass
 
 from .blueprint import Blueprint, Part
 from .expr import ExprError, eval_count, eval_expr
+from .fa import fa_num
 from .frame import Frame, box_size, hole_world, point_line_dist, PASS_TOL_MM
 from .schema import MAX_QTY, validate_blueprint
 from .validate import validate_solved
@@ -378,9 +379,13 @@ def solve(doc, given=None) -> dict:
             if pos is None:
                 continue
             inst_id = part.id if n == 1 else f'{part.id}#{i + 1}'
+            # r71 (ایراد ممیزی ۶): نام نمایشی نمونه‌های چندتایی یکتا می‌شود
+            # (شناسهٔ پایدار id است؛ نام فقط برچسب — نام تکراری مانیفست و
+            # panelByName در JS را تصادم می‌داد و داده از دست می‌رفت)
+            name = part.name if n == 1 else f'{part.name} {fa_num(i + 1)}'
             inst = {
                 'id': inst_id, 'part': part.id, 'i': i, 'n': n,
-                'name': part.name, 'role': part.role,
+                'name': name, 'role': part.role,
                 'status': part.status, 'origin': part.origin,
                 'L': L, 'Wd': Wd, 'T': T,
                 'size': [round(v, 2) for v in size],

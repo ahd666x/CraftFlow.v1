@@ -56,10 +56,11 @@ def _machining_lines(text):
     return sorted(re.findall(r'<Machining [^>]+/>', text))
 
 
-def _side_name(manifest):
-    return next(k for k in manifest['panels']
-                if manifest['panels'][k]['role'] == 'panel_v'
-                and k.endswith('۲'))     # وادار چپِ بارکدی در فیکسچر «۲» است
+def _side_entry(manifest):
+    """ورودی مانیفست وادار چپِ بارکدی — کلید مانیفست id است نه نام (r71)."""
+    return next(v for v in manifest['panels'].values()
+                if v['role'] == 'panel_v'
+                and v['name'].endswith('۲'))
 
 
 @override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
@@ -100,17 +101,19 @@ class MachineFilesTest(TestCase):
         files0, m0 = self._files_for()
         files_h, m_h = self._files_for({'H': 2200.0})
         files_d, m_d = self._files_for({'D': 620.0})
-        side_name = _side_name(m0)
+        side_e = _side_entry(m0)
+        side_eh = _side_entry(m_h)
+        side_ed = _side_entry(m_d)
         # یک سوراخ fixed واقعی از سند: سوزن طبقهٔ شناور (هیچ اتصالی ندارد)
         side_doc = next(q for q in self.doc['parts']
-                        if q['name'] == side_name)
+                        if q['id'] == side_e['part'])
         fixed = next(h for h in side_doc['holes']
                     if h['rule'] == 'fixed' and h['kind'] == 'drill')
         # نام فایل هر اندازه از مانیفست همان اندازه (ابعاد در نام است)
-        f0 = files0[m0['panels'][side_name]['file'] + '.scx']
-        fh = files_h[m_h['panels'][side_name]['file'] + '.scx']
-        fd = files_d[m_d['panels'][side_name]['file'] + '.scx']
-        self.assertIn('2200.0x600.0', m_h['panels'][side_name]['file'])
+        f0 = files0[side_e['file'] + '.scx']
+        fh = files_h[side_eh['file'] + '.scx']
+        fd = files_d[side_ed['file'] + '.scx']
+        self.assertIn('2200.0x600.0', side_eh['file'])
         # در اندازهٔ پیش‌فرض نام فایل همان فایل آرشیو است (ابعاد برابر) —
         # خطِ ماشینیِ سوراخ ثابت باید در فایل مبدأ کارگاه هم عیناً باشد
         # فایل مبدأ کارگاه از source قطعه (شماره‌گذاری کارگاه با موتور فرق دارد)
@@ -132,7 +135,7 @@ class MachineFilesTest(TestCase):
         _, m0 = self._files_for()
         _, m_h = self._files_for({'H': 2200.0})
         self.assertEqual(m_h['fid'], '32.60.220')
-        side_name = _side_name(m0)
+        side_e = _side_entry(m0)
         top_conn = next(c for c in m0['connections']
                         if c['desc'].startswith('melamin 600.0x288.0 ۲'))
         # وادارِ بارکدی u=y → مختصات محلی پایه = مقدار coord جهانی
@@ -192,6 +195,45 @@ class MachineFilesTest(TestCase):
         self.assertTrue(data['ok'])
         self.assertEqual(data['manifest']['family'], 'blueprint')
         self.assertEqual(len(data['manifest']['connections']), 42)
+
+    def test_duplicate_instances_no_collision_mandatory(self):
+        """تست اجباری مرحلهٔ ۴: شناسهٔ نمونه‌های تکراری نباید تداخل کند.
+
+        سناریوی ممیزی ۶: قطعهٔ qty=2 → دو نمونه با نام همسان؛ مانیفستِ
+        کلید-به-نام یک ورودی را با ورودی دیگر بازنویسی می‌کرد (اتلاف داده).
+        اکنون: نام‌های نمایشی یکتا + کلید مانیفست = شناسهٔ پایدار نمونه."""
+        import copy
+        from geometry.dbtests._helpers import approve_all_blueprint_items
+        from geometry.services import (approved_revision, approve_revision,
+                                        draft_revision, save_revision,
+                                        machine_files_for)
+        doc = copy.deepcopy(approved_revision(self.p).data)
+        doc['parts'].append({
+            'id': 'p_guide_pair', 'name': 'راهنمای کشو', 'role': 'part',
+            'qty': 2, 'size': {'L': 100, 'Wd': 100, 'T': 16},
+            'anchor': {'kind': 'plane',
+                       'pos': {'x': 'W/2', 'y': '1500 + i*300'}},
+            'orient': {'u': [1, 0, 0], 'v': [0, 1, 0], 'n6': [0, 0, 1]},
+            'source': {'kind': 'bom'}, 'status': 'approved',
+        })
+        save_revision(self.p, doc, origin='manual')
+        approve_revision(self.p, draft_revision(self.p))
+        approve_all_blueprint_items(self.p)
+        files, manifest, errors = machine_files_for(self.p)
+        self.assertEqual(errors, [])
+        pair = [v for v in manifest['panels'].values()
+                if v['name'].startswith('راهنمای کشو')]
+        self.assertEqual(len(pair), 2, manifest['panels'].keys())
+        # نام‌های نمایشی یکتا و کلیدها (id) متمایز
+        names = [v['name'] for v in pair]
+        self.assertEqual(len(set(names)), 2)
+        self.assertEqual(len({v['id'] for v in pair}), 2)
+        # فایل‌های scx جدا برای هر نمونه + ورودی‌های CUT هر دو
+        self.assertEqual(len({v['file'] for v in pair}), 2)
+        for v in pair:
+            self.assertIn(v['file'] + '.scx', files)
+        cut = files['melamin.CUT']
+        self.assertEqual(cut.count('راهنمای کشو'), 2)
 
     def test_legacy_dayan32_path_untouched(self):
         """محصول drill_family بدون نقشه: همان zip دایان۳۲ r53."""

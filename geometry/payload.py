@@ -122,6 +122,7 @@ def blueprint_studio_payload(product, solved: dict, revision,
         src = it.get('source') or {}
         panels.append({
             'name': it['name'], 'label': it['name'],
+            'bid': it['id'],                       # شناسهٔ پایدار (r71)
             'file': src.get('file', ''),
             'role': it['role'],
             'role_fa': ROLE_FA.get(it['role'], it['role']),

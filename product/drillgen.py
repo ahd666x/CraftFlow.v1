@@ -37,8 +37,9 @@ FA_DIGITS = '۰۱۲۳۴۵۶۷۸۹'
 
 
 def fa_num(n) -> str:
-    s = str(n)
-    return s.translate(str.maketrans('0123456789.', '۰۱۲۳۴۵۶۷۸۹٫'))
+    # منبع واحد در هستهٔ موتور (r71) — رفتار عین قبل
+    from geometry.core.fa import fa_num as _fa
+    return _fa(n)
 
 
 def fnum(v) -> str:

@@ -79,7 +79,11 @@ def machine_files(solved: dict, revision, materials_map=None,
         mat = materials_map.get(inst.get('bom_part_id')) \
             or (_MAT_DEFAULT_THICK if T > 6 else _MAT_DEFAULT_THIN)
         cut_groups.setdefault(mat, []).append((L, Wd, inst['name'], ident))
-        panels_manifest[inst['name']] = {
+        # r71 (ایراد ممیزی ۶): کلید مانیفست = شناسهٔ پایدار نمونه، نه نام
+        # نمایشی — قطعه‌های چندنمونه‌ای با نام همسان دیگر داده را بازنویسی
+        # نمی‌کنند (اثبات ممیزی: qty=2 → یک ورودی به‌جای دو)
+        panels_manifest[inst['id']] = {
+            'id': inst['id'], 'name': inst['name'],
             'part': inst['part'], 'length': L, 'width': Wd, 'thickness': T,
             'holes': len(inst['holes']), 'file': ident,
             'barcode': ident, 'role': inst['role'],
@@ -98,9 +102,11 @@ def machine_files(solved: dict, revision, materials_map=None,
         conns.append({
             'id': j['id'], 'kind': j['kind'], 'desc': j['desc'],
             'status': {'dist_mm': j['dist_mm'], 'ok': j['ok']},
-            'part_a': {'name': ia['name'], 'file': panels_manifest[ia['name']]['file'],
+            'part_a': {'name': ia['name'], 'inst': ia['id'],
+                       'file': panels_manifest[ia['id']]['file'],
                        'holes': _holes_local(ia, j['a'], solved)},
-            'part_b': {'name': ib['name'], 'file': panels_manifest[ib['name']]['file'],
+            'part_b': {'name': ib['name'], 'inst': ib['id'],
+                       'file': panels_manifest[ib['id']]['file'],
                        'holes': _holes_local(ib, j['b'], solved)},
         })
 
