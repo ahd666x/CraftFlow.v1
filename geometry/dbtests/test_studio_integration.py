@@ -186,6 +186,41 @@ class StudioBlueprintModeTest(TestCase):
         self.assertIsNotNone(defn.approved)
         self.assertIsNone(defn.draft)
 
+    def test_geometry_mode_js_runtime_guards(self):
+        """خطای شمارهٔ ۱ ممیزی: در حالت نقشه دکمه‌های ویرایشگر قدیمی نیستند،
+        پس بایندهای drillstudio.js باید گارد داشته باشند (TypeError قبلی کل
+        ماژول را می‌کشت و صحنه رندر نمی‌شد). این تست تلهٔ رگرسیون است؛
+        اثبات کامل runtime با مرورگر headless در r67 اجرا شد (صفر خطای
+        کنسول + ۱۷ آیتم لیست اتصال‌ها = اجرای کامل ماژول).
+        """
+        from pathlib import Path
+        bootstrap_product_blueprint(self.p)
+        r = self._get()
+        html = r.content.decode()
+        self.assertIn('window.__GEOMETRY_MODE__ = true', html)
+        self.assertNotIn('id="drill-save"', html)          # دکمه حذف شده
+        self.assertIn('drillstudio.js?v=', html)            # کش‌شکن حاضر
+        js = Path('static/model3d/drillstudio.js').read_text(encoding='utf-8')
+        self.assertIn("const saveBtnEl = document.getElementById('drill-save')",
+                      js)
+        self.assertIn('if (saveBtnEl)', js)                 # گارد ذخیره
+        self.assertIn('if (resetBtnEl)', js)                 # گارد بازنشانی
+        # در حالت قدیمی: پرچم false و دکمه‌ها حاضر
+        p2 = self._legacy_product()
+        r2 = self.client.get(
+            reverse('product_assemble_studio', args=[p2.pk]))
+        html2 = r2.content.decode()
+        self.assertIn('window.__GEOMETRY_MODE__ = false', html2)
+        self.assertIn('id="drill-save"', html2)
+
+    def _legacy_product(self):
+        from product.models import ProductCategory
+        cat, _ = ProductCategory.objects.get_or_create(name='هندسه-قدیمی')
+        p2 = Product.objects.create(name='قدیمی', category=cat,
+                                    slug='studio-legacy-js', drill_family='dayan32',
+                                    length=32, width=60, height=200)
+        return p2
+
     def test_legacy_drill_family_product_unaffected(self):
         """محصول دایان۳۲ (drill_family) بدون نقشه: پیلود همان r53 است؛
         کارت ورود موتور فقط پیشنهادِ شروع است و چیزی را جابه‌جا نمی‌کند."""

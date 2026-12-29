@@ -416,7 +416,13 @@ async function saveConnections(connectionsBody) {
   };
 }
 
-document.getElementById('drill-save').addEventListener('click', async () => {
+/* r67: در حالت نقشهٔ موتور هندسی، دکمه‌های ویرایشگر قدیمی از قالب حذف
+   می‌شوند — بایندها باید گارد داشته باشند وگرنه TypeError کل ماژول را
+   می‌کشد و صحنه هرگز رندر نمی‌شود (خطای شمارهٔ ۱ ممیزی). */
+const GEOMETRY_MODE = !!window.__GEOMETRY_MODE__;
+
+const saveBtnEl = document.getElementById('drill-save');
+if (saveBtnEl) saveBtnEl.addEventListener('click', async () => {
   const body = serializeConnections();
   const r = await saveConnections(body);
   if (r.ok) {
@@ -427,7 +433,8 @@ document.getElementById('drill-save').addEventListener('click', async () => {
   }
 });
 
-document.getElementById('drill-reset').addEventListener('click', async () => {
+const resetBtnEl = document.getElementById('drill-reset');
+if (resetBtnEl) resetBtnEl.addEventListener('click', async () => {
   const r = await saveConnections([]);
   if (r.ok) {
     alertEl.innerHTML = '<div class="text-success small">ویرایش‌ها حذف شد — بازگشت به اسمبل خودکار…</div>';

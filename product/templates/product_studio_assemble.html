@@ -360,8 +360,9 @@
   window.__DRILL_FAMILY__ = "{{ drill_payload.family }}";
   window.__DRILL_MANIFEST_URL__ = "{% url 'product_drillgen_manifest' product.id %}";
   window.__DRILL_SAVE_URL__ = "{% url 'product_drill_archive_save' product.id %}";
+  window.__GEOMETRY_MODE__ = {% if geometry_mode %}true{% else %}false{% endif %};
 </script>
-<script type="module" src="{% static 'model3d/drillstudio.js' %}?v=9"></script>
+<script type="module" src="{% static 'model3d/drillstudio.js' %}?v=10"></script>
 <script>
 (function () {
   'use strict';
