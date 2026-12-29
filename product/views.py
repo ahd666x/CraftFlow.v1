@@ -26,6 +26,7 @@ from django.contrib import messages
 from django.db import transaction
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.timezone import localtime
 from django.utils.http import url_has_allowed_host_and_scheme
 
 from django.contrib.auth.decorators import login_required
@@ -7421,6 +7422,136 @@ def product_model3d_family_set(request, product_id):
 
 
 # ------------------------------------------------------------------
+# موتور هندسی محصول (Unified Geometry Engine) — بوت‌استرپ/تأیید/بازگشت (r62)
+# ------------------------------------------------------------------
+
+def _geometry_studio_state(product):
+    """وضعیت موتور برای صفحهٔ استودیو: بازنگریِ در حال نمایش + پیلود.
+
+    ترتیب نمایش: پیش‌نویس (برای بازبینی طراح) → نسخهٔ تأییدشده.
+    خروجی: None یا {'shown','revision','solved','card'}"""
+    from geometry.services import (approved_revision, draft_revision,
+                                   get_definition, revision_list)
+    defn = getattr(product, 'geometry_def', None)
+    if defn is None:
+        return None
+    rev = draft_revision(product) or approved_revision(product)
+    if rev is None:
+        return None
+    from geometry.core.solve import solve
+    solved = solve(rev.data)
+    bootstrap = (rev.data.get('meta') or {}).get('bootstrap') or {}
+    revisions = [{'number': r.number, 'origin': r.get_origin_display(),
+                  'created_at': localtime(r.created_at), 'is_approved': r.pk == defn.approved_id,
+                  'is_draft': r.pk == defn.draft_id}
+                 for r in revision_list(product)]
+    card = {
+        'status': defn.status,
+        'approved_number': defn.approved.number if defn.approved_id else None,
+        'draft_number': defn.draft.number if defn.draft_id else None,
+        'revisions': revisions,
+        'bootstrap': bootstrap,
+        'solve_ok': solved['ok'],
+        'solve_errors': solved['errors'],
+        'solve_warnings': solved['warnings'],
+    }
+    shown = 'draft' if defn.draft_id == rev.pk else 'approved'
+    return {'shown': shown, 'revision': rev, 'solved': solved, 'card': card}
+
+
+def _geometry_redirect(product, request):
+    name = 'product_assemble_studio'
+    return redirect(name, product_id=product.pk)
+
+
+@login_required
+@admin_required
+@require_POST
+def product_geometry_bootstrap(request, product_id):
+    """ساخت پیش‌نویس نقشه از آرشیو+BOM — نسخهٔ تأییدشده دست نمی‌خورد."""
+    from geometry.services import RevisionError, bootstrap_product_blueprint
+    product = get_object_or_404(Product, pk=product_id)
+    try:
+        report, errors = bootstrap_product_blueprint(product, user=request.user)
+    except RevisionError as e:
+        messages.error(request, str(e))
+        return _geometry_redirect(product, request)
+    msg = (f"پیش‌نویس نقشه ساخته شد: {report['n_parts']} قطعه "
+           f"({report['n_parts'] - report['n_approved_parts']} پیشنهادی) · "
+           f"{report['n_joints']} اتصال "
+           f"({report['n_joints'] - report['n_approved_joints']} پیشنهادی)")
+    if report['ambiguity']:
+        messages.warning(request, msg + ' — موارد مبهم نیاز به تأیید دارند.')
+    else:
+        messages.success(request, msg)
+    for e in errors[:5]:
+        messages.error(request, f"خطای اسکیما {e['where']}: {e['message']}")
+    return _geometry_redirect(product, request)
+
+
+@login_required
+@admin_required
+@require_POST
+def product_geometry_approve(request, product_id):
+    """تأیید پیش‌نویس — فقط با solve سالم (اتصال تأییدشدهٔ شکسته = رد)."""
+    from geometry.services import RevisionError, approve_revision, draft_revision
+    product = get_object_or_404(Product, pk=product_id)
+    rev = draft_revision(product)
+    if rev is None:
+        messages.error(request, 'پیش‌نویسی برای تأیید وجود ندارد.')
+        return _geometry_redirect(product, request)
+    try:
+        approve_revision(product, rev, user=request.user)
+    except RevisionError as e:
+        messages.error(request, str(e))
+        return _geometry_redirect(product, request)
+    messages.success(request, f'بازنگری #{rev.number} تأیید و فعال شد.')
+    return _geometry_redirect(product, request)
+
+
+@login_required
+@admin_required
+@require_POST
+def product_geometry_rollback(request, product_id):
+    """بازگشت به نسخهٔ قبلی — بازنگری تازه با مبدأ rollback."""
+    from geometry.models import GeometryRevision
+    from geometry.services import RevisionError, get_definition, rollback_revision
+    product = get_object_or_404(Product, pk=product_id)
+    try:
+        number = int(request.POST.get('rev') or 0)
+    except ValueError:
+        number = 0
+    defn = getattr(product, 'geometry_def', None)
+    target = None
+    if defn is not None and number:
+        target = GeometryRevision.objects.filter(
+            definition=defn, number=number).first()
+    if target is None:
+        messages.error(request, 'نسخهٔ هدف یافت نشد.')
+        return _geometry_redirect(product, request)
+    try:
+        rev = rollback_revision(product, target, user=request.user)
+    except RevisionError as e:
+        messages.error(request, str(e))
+        return _geometry_redirect(product, request)
+    messages.success(request,
+                     f'به نسخهٔ #{target.number} بازگشت شد (بازنگری #{rev.number}).')
+    return _geometry_redirect(product, request)
+
+
+@login_required
+@admin_required
+@require_POST
+def product_geometry_draft_clear(request, product_id):
+    """حذف پیش‌نویس — نسخهٔ تأییدشده سر جایش می‌ماند."""
+    from geometry.services import clear_draft
+    product = get_object_or_404(Product, pk=product_id)
+    clear_draft(product)
+    messages.success(request, 'پیش‌نویس حذف شد.')
+    return _geometry_redirect(product, request)
+
+
+# ------------------------------------------------------------------
 # استودیو اسمبل — رسپی پارامتریک قابل‌ویرایشِ طراح (r33)
 # ------------------------------------------------------------------
 
@@ -7469,21 +7600,33 @@ def product_assemble_studio(request, product_id):
     if not isinstance(initial, dict) or not initial.get('parts'):
         # اگر خانواده دارد، استودیو با قالب همان خانواده شروع می‌شود
         initial = WALL_SHELF_RECIPE_TEMPLATE if product.model3d_family == 'wall_shelf' else STARTER_RECIPE
-    # استودیو سوراخ‌کاری: محصولی که خانوادهٔ سوراخ‌کاری دارد با قطعه‌ها و
-    # اتصال‌های واقعی خودش باز می‌شود (اصلاح شمارهٔ سوراخ‌ها، نه ساخت از صفر)
+    # موتور هندسی (r62): محصولی که نقشهٔ هندسی دارد از همان تغذیه می‌شود —
+    # یک منبع حقیقت. نمایش: پیش‌نویس (برای بازبینی) → نسخهٔ تأییدشده.
     drill_payload = None
     archive_report = None
-    if getattr(product, 'drill_family', ''):
-        from .drill_studio import studio_payload
-        drill_payload = studio_payload(product)
-    else:
-        # آرشیو سوراخکاری: خواندن scxهای واقعی کارگاه از آرشیو، تطبیق با
-        # BOM برش، تشخیص خودکار نقش قطعه‌ها و اسمبل با الگوریتم پیش‌فرض —
-        # طراح فقط مشکل‌های اسمبل را در همین صفحه اصلاح می‌کند
-        from .drill_archive import archive_payload
-        drill_payload = archive_payload(product)
-        if drill_payload and drill_payload.get('ok'):
-            archive_report = drill_payload.get('report')
+    geometry_card = None
+    geometry_mode = False
+    geo = _geometry_studio_state(product)
+    if geo is not None:
+        from geometry.payload import blueprint_studio_payload
+        geometry_card = geo['card']
+        drill_payload = blueprint_studio_payload(
+            product, geo['solved'], geo['revision'], shown=geo['shown'])
+        geometry_mode = drill_payload is not None
+    if not geometry_mode:
+        # استودیو سوراخ‌کاری: محصولی که خانوادهٔ سوراخ‌کاری دارد با قطعه‌ها و
+        # اتصال‌های واقعی خودش باز می‌شود (اصلاح شمارهٔ سوراخ‌ها، نه ساخت از صفر)
+        if getattr(product, 'drill_family', ''):
+            from .drill_studio import studio_payload
+            drill_payload = studio_payload(product)
+        else:
+            # آرشیو سوراخکاری: خواندن scxهای واقعی کارگاه از آرشیو، تطبیق با
+            # BOM برش، تشخیص خودکار نقش قطعه‌ها و اسمبل با الگوریتم پیش‌فرض —
+            # طراح فقط مشکل‌های اسمبل را در همین صفحه اصلاح می‌کند
+            from .drill_archive import archive_payload
+            drill_payload = archive_payload(product)
+            if drill_payload and drill_payload.get('ok'):
+                archive_report = drill_payload.get('report')
     context = {
         'product': product,
         'initial_recipe': initial,
@@ -7492,6 +7635,8 @@ def product_assemble_studio(request, product_id):
         'studio_kinds': STUDIO_KINDS,
         'drill_payload': drill_payload,
         'archive_report': archive_report,
+        'geometry_card': geometry_card,
+        'geometry_mode': geometry_mode,
     }
     return render(request, 'product_studio_assemble.html', context)
 

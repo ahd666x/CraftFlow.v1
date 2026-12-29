@@ -53,6 +53,95 @@
     </div>
   </div>
 
+  {% if geometry_card %}
+  <div class="card card-modern mb-3" id="geo-card">
+    <div class="card-header bg-dark text-white d-flex align-items-center flex-wrap gap-2">
+      <h5 class="mb-0"><i class="bi bi-diagram-3"></i> موتور هندسی محصول</h5>
+      {% if geometry_card.status == 'approved' %}
+        <span class="badge bg-success">نسخهٔ تأییدشدهٔ فعال{% if geometry_card.approved_number %} · بازنگری {{ geometry_card.approved_number }}{% endif %}</span>
+      {% else %}
+        <span class="badge bg-warning text-dark">هنوز نسخهٔ تأییدشده‌ای فعال نیست</span>
+      {% endif %}
+      {% if geometry_card.draft_number %}
+        <span class="badge bg-info text-dark">پیش‌نویس بازنگری {{ geometry_card.draft_number }} در حال نمایش</span>
+      {% endif %}
+      {% if not geometry_card.solve_ok %}
+        <span class="badge bg-danger">solve خطا دارد — تأیید ممکن نیست</span>
+      {% endif %}
+    </div>
+    <div class="card-body">
+      {% with boot=geometry_card.bootstrap %}
+      {% if boot %}
+      <div class="d-flex flex-wrap gap-3 mb-2 small">
+        <span><b>{{ boot.n_parts }}</b> قطعه (<b class="text-warning">{{ boot.n_approved_parts }}</b> تأییدشده)</span>
+        <span><b>{{ boot.n_joints }}</b> اتصال (<b class="text-warning">{{ boot.n_approved_joints }}</b> تأییدشده)</span>
+        {% if boot.bounds %}
+        <span>بدنهٔ <b>{{ boot.bounds.w }}×{{ boot.bounds.h }}×{{ boot.bounds.d }}</b> میلی‌متر</span>
+        {% endif %}
+      </div>
+      {% if boot.ambiguity %}
+      <div class="alert alert-warning py-2 small mb-2">
+        <b>موارد مبهم — فقط پیشنهاد؛ تا تأیید شما قطعی نمی‌شوند:</b>
+        <ul class="mb-0">
+          {% for a in boot.ambiguity %}
+          <li>«{{ a.name }}» (فایل {{ a.file }}) —
+            {% if a.kind == 'family' %}خانوادهٔ بارکدِ مصرف‌شده{% else %}تطبیق ابعادی{% endif %};
+            کاندیدها:
+            {% for c in a.candidates %}{{ c.name }} ({{ c.size }}){% if not forloop.last %}، {% endif %}{% endfor %}</li>
+          {% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+      {% endif %}
+      {% endwith %}
+      {% if geometry_card.solve_warnings %}
+      <div class="alert alert-secondary py-2 small mb-2">
+        <b>هشدارهای solve:</b>
+        <ul class="mb-0">{% for w in geometry_card.solve_warnings %}<li>{{ w }}</li>{% endfor %}</ul>
+      </div>
+      {% endif %}
+      {% if geometry_card.solve_errors %}
+      <div class="alert alert-danger py-2 small mb-2">
+        <b>خطاهای solve (تأیید رد می‌شود تا اصلاح شوند):</b>
+        <ul class="mb-0">{% for e in geometry_card.solve_errors %}<li>{{ e.where }}: {{ e.message }}</li>{% endfor %}</ul>
+      </div>
+      {% endif %}
+      <div class="d-flex flex-wrap gap-2 align-items-center">
+        <form method="post" action="{% url 'product_geometry_bootstrap' product.id %}" class="d-inline">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-sm btn-outline-primary">بوت‌استرپ از آرشیو (پیش‌نویس تازه)</button>
+        </form>
+        {% if geometry_card.draft_number %}
+        <form method="post" action="{% url 'product_geometry_approve' product.id %}" class="d-inline">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-sm btn-success" {% if not geometry_card.solve_ok %}disabled{% endif %}>تأیید پیش‌نویس</button>
+        </form>
+        <form method="post" action="{% url 'product_geometry_draft_clear' product.id %}" class="d-inline"
+              onsubmit="return confirm('پیش‌نویس حذف شود؟ نسخهٔ تأییدشده دست نمی‌خورد.');">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-sm btn-outline-secondary">حذف پیش‌نویس</button>
+        </form>
+        {% endif %}
+        {% if geometry_card.revisions %}
+        <form method="post" action="{% url 'product_geometry_rollback' product.id %}" class="d-flex gap-2 align-items-center">
+          {% csrf_token %}
+          <select name="rev" class="form-select form-select-sm" style="width:auto">
+            {% for r in geometry_card.revisions %}
+            <option value="{{ r.number }}">#{{ r.number }} — {{ r.origin }} — {{ r.created_at|date:"H:i d-m" }}</option>
+            {% endfor %}
+          </select>
+          <button type="submit" class="btn btn-sm btn-outline-warning">بازگشت به این نسخه</button>
+        </form>
+        {% endif %}
+      </div>
+      <div class="text-muted small mt-2">
+        در حالت نقشه، صحنه از سند نسخه‌دار می‌آید (یک منبع حقیقت)؛
+        ویرایش اتصال‌ها از طریق بازنگری‌ها انجام می‌شود، نه ویرایشگر قدیمی.
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
   {% if drill_payload %}
   <ul class="nav nav-pills mb-3 asu-tabs">
     <li class="nav-item">
@@ -134,8 +223,12 @@
           <div class="card-header bg-dark text-white d-flex align-items-center">
             <h5 class="mb-0">اتصال‌ها</h5>
             <div class="ms-auto d-flex gap-2">
+              {% if not geometry_mode %}
               <button type="button" id="drill-reset" class="btn btn-sm btn-outline-light">حذف ویرایش‌ها</button>
               <button type="button" id="drill-save" class="btn btn-sm btn-primary">ذخیره</button>
+              {% else %}
+              <span class="badge bg-light text-dark">حالت نقشه — ویرایش از طریق بازنگری</span>
+              {% endif %}
             </div>
           </div>
           <div class="card-body p-0">

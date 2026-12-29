@@ -233,6 +233,10 @@ path('orders/<int:order_id>/combined-print/', views.order_combined_print, name='
     path('product/<int:product_id>/drillgen/file/<str:name>/', views.product_drillgen_file, name='product_drillgen_file'),
     path('product/<int:product_id>/drillgen/enable/', views.product_drillgen_enable, name='product_drillgen_enable'),
     path('product/<int:product_id>/drill_archive/save/', views.product_drill_archive_save, name='product_drill_archive_save'),
+    path('product/<int:product_id>/geometry/bootstrap/', views.product_geometry_bootstrap, name='product_geometry_bootstrap'),
+    path('product/<int:product_id>/geometry/approve/', views.product_geometry_approve, name='product_geometry_approve'),
+    path('product/<int:product_id>/geometry/rollback/', views.product_geometry_rollback, name='product_geometry_rollback'),
+    path('product/<int:product_id>/geometry/draft/clear/', views.product_geometry_draft_clear, name='product_geometry_draft_clear'),
 
 ]
 

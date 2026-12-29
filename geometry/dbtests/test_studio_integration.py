@@ -1,0 +1,197 @@
+# -*- coding: utf-8 -*-
+"""تست یکپارچگی استودیو با موتور هندسی (فاز ۲ — گام آخر).
+
+اثبات می‌شود:
+- صفحهٔ استودیو برای محصولِ نقشه‌دار از solve بازنگری تغذیه می‌شود
+  (نه از تحلیل لحظه‌ای آرشیو) — یک منبع حقیقت؛
+- پیلود نقشه با پیلود r55 هم‌پایه است (برابری مکان‌ها/فاصله‌ها)؛
+- دکمه‌های بوت‌استرپ/تأیید/بازگشت کار می‌کنند و مسیرهای قدیمی برای
+  محصول بی‌نقشه دست‌نخورده‌اند.
+"""
+
+import copy
+from pathlib import Path
+
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from geometry.core.solve import solve
+from geometry.payload import blueprint_studio_payload
+from geometry.services import (approve_revision, bootstrap_product_blueprint,
+                               draft_revision, approved_revision,
+                               rollback_revision, save_revision)
+from product.drill_archive import archive_payload
+from product.models import Product
+
+FIX = Path(__file__).resolve().parents[2] / 'product' / 'tests' / 'fixtures' / 'drill'
+
+
+def _product(cut_names, sample, slug):
+    from product.cut_import import materialize_cutlists, parse_cutlist
+    from product.models import ProductCategory
+    cat, _ = ProductCategory.objects.get_or_create(name='هندسه-صفحه')
+    p = Product.objects.create(name=f'صفحه {sample}', category=cat, slug=slug)
+    cls = []
+    for name in cut_names:
+        r = parse_cutlist(name, (FIX / sample / name).read_bytes())
+        cls.extend(r if isinstance(r, list) else [r])
+    materialize_cutlists(p, cls)
+    return p
+
+
+def _fresh_state(p):
+    """وضعیت تازهٔ موتور از DB — نمونهٔ قدیمی محصول کش geometry_def دارد."""
+    from geometry.models import ProductDefinition
+    from product.models import Product
+    fresh = Product.objects.get(pk=p.pk)
+    defn = ProductDefinition.objects.get(product_id=p.pk)
+    return fresh, defn
+
+
+def _admin(client):
+    from django.contrib.auth.models import User
+    u = User.objects.create_superuser('geo_admin', 'g@b.c', 'x')
+    client.force_login(u)
+    return u
+
+
+@override_settings(DR_SOURCE_DIR=str(FIX / 'laundry'))
+class StudioBlueprintModeTest(TestCase):
+    """محصول نقشه‌دار: صحنه از سند می‌آید؛ مسیر آرشیو خاموش است."""
+
+    def setUp(self):
+        self.p = _product(['melamin.CUT'], 'laundry', 'studio-laundry')
+        _admin(self.client)
+
+    def _get(self):
+        return self.client.get(reverse('product_assemble_studio',
+                                       args=[self.p.pk]))
+
+    def test_without_blueprint_legacy_path(self):
+        """قبل از بوت‌استرپ: رفتار قدیمی (کارت موتور هم نیست)."""
+        r = self._get()
+        self.assertEqual(r.status_code, 200)
+        self.assertNotIn('موتور هندسی محصول', r.content.decode())
+        self.assertIn('تحلیل آرشیو سوراخکاری', r.content.decode())
+
+    def test_after_bootstrap_page_uses_blueprint(self):
+        bootstrap_product_blueprint(self.p)
+        r = self._get()
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        self.assertIn('موتور هندسی محصول', html)
+        self.assertIn('پیش‌نویس بازنگری', html)
+        # کارت تحلیل آرشیو خاموش — دیگر تحلیل لحظه‌ای نمایش داده نمی‌شود
+        self.assertNotIn('تحلیل آرشیو سوراخکاری', html)
+        # ویرایشگر قدیمی در حالت نقشه قفل است
+        self.assertIn('حالت نقشه — ویرایش از طریق بازنگری', html)
+        self.assertNotIn('id="drill-save"', html)
+
+    def test_blueprint_payload_matches_r55(self):
+        """پیلود نقشه هم‌پایهٔ r55: مکان/اندازهٔ پنل‌ها و فاصلهٔ اتصال‌ها."""
+        bootstrap_product_blueprint(self.p)
+        rev = draft_revision(self.p)
+        payload = blueprint_studio_payload(self.p, solve(rev.data), rev)
+        self.assertIsNotNone(payload)
+        self.assertEqual(payload['family'], 'blueprint')
+        arc = archive_payload(self.p)
+        by_name = {pn['name']: pn for pn in arc['panels']}
+        self.assertEqual(len(payload['panels']), len(arc['panels']))
+        for panel in payload['panels']:
+            ref = by_name[panel['name']]
+            for k in range(3):
+                self.assertAlmostEqual(panel['pos'][k], ref['pos'][k], places=1)
+                self.assertAlmostEqual(panel['size'][k], ref['size'][k], places=1)
+        arc_d = sorted(round(c['status']['dist_mm'], 1)
+                       for c in arc['connections'])
+        bp_d = sorted(round(c['status']['dist_mm'], 1)
+                      for c in payload['connections'])
+        self.assertEqual(bp_d, arc_d)
+        # شناسه‌های نمایشی عددی (قرارداد کارگاه)
+        self.assertTrue(all(c['id'].isdigit() for c in payload['connections']))
+
+    def test_bootstrap_button_creates_draft(self):
+        r = self.client.post(reverse('product_geometry_bootstrap',
+                                     args=[self.p.pk]))
+        self.assertEqual(r.status_code, 302)
+        self.assertIsNotNone(draft_revision(self.p))
+
+    def test_approve_button_activates(self):
+        bootstrap_product_blueprint(self.p)
+        r = self.client.post(reverse('product_geometry_approve',
+                                     args=[self.p.pk]))
+        self.assertEqual(r.status_code, 302)
+        fresh, defn = _fresh_state(self.p)
+        self.assertIsNotNone(defn.approved)
+        self.assertEqual(defn.status, 'approved')
+        # پیام موفقیت
+        msgs = [str(m) for m in r.wsgi_request._messages]
+        self.assertTrue(any('تأیید' in m for m in msgs))
+
+    def test_approve_refused_when_solve_broken(self):
+        """اتصال تأییدشدهٔ شکسته → تأیید از UI هم رد می‌شود (الزام §۴)."""
+        bootstrap_product_blueprint(self.p)
+        doc = copy.deepcopy(draft_revision(self.p).data)
+        approve_revision(self.p)              # نسخهٔ سالم تأیید شد
+        # پیش‌نویس تازه با اتصال معیوبِ «تأییدشده»
+        j = next(x for x in doc['joints'] if x['status'] == 'approved')
+        a_part = next(q for q in doc['parts'] if q['id'] == j['a']['part'])
+        hole = next(h for h in a_part['holes'] if h['k'] == j['a']['hole'])
+        hole['x'] = float(hole['x']) + 30     # کانال ۳۰میلی جابه‌جا = شکست
+        save_revision(self.p, doc, origin='manual')
+        r = self.client.post(reverse('product_geometry_approve',
+                                     args=[self.p.pk]))
+        self.assertEqual(r.status_code, 302)
+        # نسخهٔ تأییدشدهٔ قبلی هنوز فعال است — پیش‌نویس معیوب رد شد
+        self.assertEqual(approved_revision(self.p).origin, 'bootstrap')
+        self.assertEqual(
+            len(approved_revision(self.p).data['joints']),
+            len([x for x in doc['joints']]))
+
+    def test_rollback_button_scenario16(self):
+        """سناریوی ۱۶: بازگشت به نسخهٔ قبلی از UI — تاریخچه دست‌نخورده."""
+        from geometry.services import get_definition
+        bootstrap_product_blueprint(self.p)
+        rev1 = draft_revision(self.p)
+        approve_revision(self.p, rev1)
+        doc = copy.deepcopy(rev1.data)
+        doc['params'][0]['expr'] = float(doc['params'][0]['expr']) + 10
+        save_revision(self.p, doc, origin='edit')
+        approve_revision(self.p, draft_revision(self.p))
+        self.assertEqual(approved_revision(self.p).number, 2)
+        r = self.client.post(reverse('product_geometry_rollback', args=[self.p.pk]),
+                             {'rev': '1'})
+        self.assertEqual(r.status_code, 302)
+        fresh, defn = _fresh_state(self.p)
+        active = defn.approved
+        self.assertEqual(active.origin, 'rollback')
+        self.assertEqual(active.parent.number, 1)
+        # دادهٔ فعال = دادهٔ نسخهٔ ۱؛ هر سه بازنگری در تاریخچه‌اند
+        self.assertEqual(active.data['params'][0]['expr'],
+                         rev1.data['params'][0]['expr'])
+        self.assertEqual(defn.revisions.count(), 3)
+
+    def test_draft_clear_button(self):
+        bootstrap_product_blueprint(self.p)
+        approve_revision(self.p)
+        r = self.client.post(reverse('product_geometry_draft_clear',
+                                     args=[self.p.pk]))
+        self.assertEqual(r.status_code, 302)
+        fresh, defn = _fresh_state(self.p)
+        self.assertIsNotNone(defn.approved)
+        self.assertIsNone(defn.draft)
+
+    def test_legacy_drill_family_product_unaffected(self):
+        """محصول دایان۳۲ (drill_family) بدون نقشه: مسیر قدیمی عین r53."""
+        self.p.drill_family = 'dayan32'
+        self.p.length, self.p.width, self.p.height = 32, 60, 200
+        self.p.save()
+        r = self._get()
+        self.assertEqual(r.status_code, 200)
+        html = r.content.decode()
+        self.assertNotIn('موتور هندسی محصول', html)
+
+
+if __name__ == '__main__':
+    import unittest
+    unittest.main()
