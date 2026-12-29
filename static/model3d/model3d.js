@@ -315,9 +315,27 @@ async function start3D(root, data, model) {
   const texLoader = new THREE.TextureLoader();
   let needsRender = true;
   let woodFailed = false;          // بافت لود نشد → متریال سادهٔ رنگی
-  let lastModel = null;            // برای بازسازی مش‌ها پس از خطای بافت
+  let lastModel = null;            // برای بازسازی مش‌ها پس از آماده‌شدن/خطای بافت
+  /* اصلاح §۱۵ (اثبات‌شده در E2E): clone یک بافتِ هنوز-بارگذاری‌نشده هیچ
+     تصویری ندارد و برای همیشه بی‌بافت می‌ماند (هشدار مکرر «Texture marked
+     for update but no image data» + باکس‌های سفید). الگوی درست: متریال‌ها
+     تا آماده‌شدن بافت با رنگ نقش ساخته می‌شوند؛ به‌محض بارگذاری تصویر،
+     کش متریال‌ها آزاد و صحنه با بافت واقعی بازسازی می‌شود. */
+  let woodReady = false;
+  const mats = {};
+  const texCache = {};
+  const texReady = new Set();      // کلیدهای بافتِ داده‌ای با تصویر آماده
+  const onTexReady = () => {
+    needsRender = true;
+    for (const [k, m] of Object.entries(mats)) {
+      if (m.map) m.map.dispose();  // آزادسازی بافت clone‌شدهٔ بی‌استفاده (§۱۵)
+      m.dispose();
+      delete mats[k];              // متریال موقت کنار می‌رود
+    }
+    if (lastModel) fillParts(lastModel);
+  };
   const woodTex = texLoader.load('/static/model3d/wood.jpg',
-    () => { needsRender = true; },
+    () => { woodReady = true; onTexReady(); },
     undefined,
     () => {                          // خطای بارگذاری Texture — بی‌صدا نمی‌ماند
       woodFailed = true;
@@ -326,32 +344,36 @@ async function start3D(root, data, model) {
     });
   woodTex.colorSpace = THREE.SRGBColorSpace;
   woodTex.wrapS = woodTex.wrapT = THREE.RepeatWrapping;
-
-  const mats = {};
-  const texCache = {};
   const texOf = (mat) => {
     if (!mat || !data.tex) return null;
     const url = data.tex[mat];
     if (!url) return null;
     if (!texCache[mat]) {
-      const t = texLoader.load(url, () => needsRender = true);
+      const t = texLoader.load(url, () => {
+        texReady.add(mat);
+        onTexReady();
+      });
       t.colorSpace = THREE.SRGBColorSpace;
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       texCache[mat] = t;
     }
-    return texCache[mat];
+    return texReady.has(mat) ? texCache[mat] : null;
   };
   const materialFor = (role, mat) => {
-    const key = role + '|' + (mat || '') + (woodFailed ? '|plain' : '');
+    // بافتِ آمادهٔ متریال (data.tex) مقدم است؛ وگرنه بافت چوب اگر آماده است
+    const tex = texOf(mat);
+    const useTex = tex !== null || (woodReady && !woodFailed);
+    const key = role + '|' + (mat || '') + (useTex ? '' : '|plain');
     if (!mats[key]) {
-      if (woodFailed) {
-        // بافت در دسترس نیست — رنگ نقش (FILL ۲بعدی) به‌جای مش سیاه
+      if (!useTex) {
+        // بافت هنوز آماده نیست — رنگ نقش (FILL ۲بعدی)؛ با آماده‌شدن بافت
+        // صحنه با بافت واقعی بازسازی می‌شود
         mats[key] = new THREE.MeshStandardMaterial({
           color: WOOD_FALLBACK[role] || 0xd9b98c, roughness: 0.85, metalness: 0.0,
         });
         return mats[key];
       }
-      const t = (texOf(mat) || woodTex).clone();
+      const t = (tex || woodTex).clone();
       t.needsUpdate = true;
       t.repeat.set(1.4, 1.4);
       t.offset.set(Math.random() * 0.6, Math.random() * 0.6);
