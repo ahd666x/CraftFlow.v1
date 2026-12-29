@@ -513,14 +513,15 @@ class Order(models.Model):
             except Exception as exc:
                 logger.exception('تولید سوراخ‌کاری سفارش %s آیتم %s شکست خورد',
                                  self.pk, item.pk)
-                rep = {'ok': False, 'reason': 'exception', 'errors': [str(exc)]}
+                rep = {'ok': False, 'reason': 'exception',
+                       'errors': [{'message': str(exc)}]}
             if rep.get('ok'):
                 drill_notes.append(
                     f"{item.product.name}: فایل‌های سوراخ‌کاری اندازهٔ سفارش "
                     f"({rep['n_files']} فایل، {rep['n_joints']} اتصال) آماده شد")
             elif rep.get('reason') == 'no_blueprint':
                 continue          # محصول نقشه ندارد — رفتار قبلی، بی‌صدا
-            elif rep.get('reason') == 'solve_errors':
+            elif rep.get('reason') in ('errors', 'solve_errors', 'exception'):
                 msgs = '؛ '.join(e.get('message', '') for e in rep.get('errors', [])[:2])
                 drill_notes.append(
                     f"{item.product.name}: سوراخ‌کاری اندازهٔ سفارش تولید نشد — {msgs}")

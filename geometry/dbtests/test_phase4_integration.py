@@ -70,6 +70,9 @@ class MachineFilesTest(TestCase):
         self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'p4-dayan32')
         bootstrap_product_blueprint(self.p)
         approve_revision(self.p, draft_revision(self.p))
+        # طراح آیتم‌های مبهم بوت‌استرپ را تأیید می‌کند (ویرایشگر r72+)
+        from geometry.dbtests._helpers import approve_all_blueprint_items
+        approve_all_blueprint_items(self.p)
         self.shas_before = _fixture_shas('dayan32')
         self.doc = approved_revision(self.p).data
 
@@ -217,6 +220,8 @@ class CustomerViewParityTest(TestCase):
         self.p.save()
         bootstrap_product_blueprint(self.p)
         approve_revision(self.p, draft_revision(self.p))
+        # نمایش مشتری گره ندارد — هندسه با آیتم پیشنهادی هم دیده می‌شود؛
+        # گرهٔ proposed فقط خروجی ماشینی را می‌بندد (r68)
 
     def _get(self, qs=''):
         return self.client.get(

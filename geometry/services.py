@@ -243,15 +243,47 @@ def blueprint_body_given(product, cm_values):
     return given
 
 
+def unapproved_items(rev):
+    """قطعه‌ها/اتصال‌های هنوز-تأییدنشدهٔ یک نقشه (الزام §۴ مأموریت).
+
+    خروجی: (خطاهای قابل‌نمایش، فهرست). قطعهٔ proposed یعنی تطبیقِ مبهم با BOM
+    (ابعادی/خانوادهٔ اشباع) — هویت قطعه در تولید قطعی نیست؛ اتصال proposed
+    یعنی تشخیص خودکارِ تأییدنشده. هیچ‌کدام حق ورود به خروجی ماشین را
+    ندارند (r68 — ایراد ممیزی ۳)."""
+    parts = [(p.get('id'), p.get('name') or p.get('id'))
+             for p in rev.data.get('parts') or []
+             if p.get('status') != 'approved']
+    joints = [(j.get('id'), j.get('desc') or j.get('id'))
+              for j in rev.data.get('joints') or []
+              if j.get('status') != 'approved']
+    errors = []
+    for pid, name in parts:
+        errors.append({'where': f'parts[{pid}]',
+                       'message': f'قطعهٔ «{name}» هنوز تأیید نشده '
+                                  '(proposed) — پیش از تولید فایل، از '
+                                  'استودیو تأییدش کنید'})
+    for jid, desc in joints:
+        errors.append({'where': f'joints[{jid}]',
+                       'message': f'اتصال {jid} «{desc}» هنوز تأیید نشده '
+                                  '(proposed) — پیش از تولید فایل، از '
+                                  'استودیو تأییدش کنید'})
+    return errors, (parts, joints)
+
+
 def machine_files_for(product, given=None):
     """فایل‌های scx/CUT/connections.json برای اندازهٔ خواسته‌شده.
 
     فقط از نسخهٔ تأییدشده (منبع واحد تولید)؛ بدون نقشه → None (مسیر قدیمی
     دایان۳۲ فعال می‌ماند). solve خطادار → فایل تولید نمی‌شود و خطاها
-    برمی‌گردند — خروجیِ معیوبِ بی‌صدا ممنوع (الزام §۷ مأموریت)."""
+    برمی‌گردند — خروجیِ معیوبِ بی‌صدا ممنوع (الزام §۷ مأموریت).
+    r68: قطعه/اتصالِ proposed هم خروجی را می‌بندد (ایراد ممیزی ۳) —
+    «محصول دارای قطعهٔ مبهم نباید خروجی تولیدی بگیرد»."""
     rev = approved_revision(product)
     if rev is None:
         return None
+    errors, _items = unapproved_items(rev)
+    if errors:
+        return None, None, errors
     solved = solve(rev.data, given)
     if not solved['ok']:
         return None, None, solved['errors']

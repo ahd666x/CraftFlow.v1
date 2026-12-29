@@ -76,6 +76,10 @@ class OrderDrillFlowTest(TestCase):
         self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'm6-dayan32')
         bootstrap_product_blueprint(self.p)
         approve_revision(self.p, draft_revision(self.p))
+        # کار واقعی طراح: تأیید آیتم‌های مبهم بوت‌استرپ (ویرایشگر r72+ همین
+        # را UI دارد؛ پیش از r68 آیتم‌های proposed بی‌گارد وارد خروجی می‌شدند)
+        from geometry.dbtests._helpers import approve_all_blueprint_items
+        approve_all_blueprint_items(self.p)
 
     def tearDown(self):
         shutil.rmtree(_orders_root(), ignore_errors=True)
@@ -188,6 +192,37 @@ class OrderDrillFlowTest(TestCase):
         self.client.force_login(worker)
         r = self.client.get(reverse('order_item_drill_zip', args=[item.pk]))
         self.assertIn(r.status_code, (302, 403))
+
+    def test_ambiguous_product_gets_no_output_mandatory(self):
+        """تست اجباری مرحلهٔ ۴: محصول دارای قطعهٔ مبهم نباید خروجی بگیرد.
+
+        قبل از approve_all_blueprint_items: بوت‌استرپ → تأیید بازنگری →
+        machine_files_for باید خطای «تأیید نشده» بدهد و فایل نسازد."""
+        from geometry.services import (bootstrap_product_blueprint,
+                                        approve_revision, draft_revision,
+                                        machine_files_for)
+        from geometry.dbtests import _helpers
+        import shutil
+        shutil.rmtree(_orders_root(), ignore_errors=True)
+        from product.models import ProductCategory
+        cat, _ = ProductCategory.objects.get_or_create(name='هندسه-مبهم')
+        p2 = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'm6-ambiguous')
+        bootstrap_product_blueprint(p2)
+        approve_revision(p2, draft_revision(p2))
+        outcome = machine_files_for(p2)
+        self.assertIsNotNone(outcome)
+        files, manifest, errors = outcome
+        self.assertIsNone(files)
+        self.assertTrue(any('تأیید نشده' in e['message'] for e in errors),
+                        errors)
+        # قطعهٔ مبهم (وادار خانوادهٔ اشباع) و اتصال‌هایش صریح فهرست شده‌اند
+        self.assertTrue(any('proposed' in e['message'] for e in errors))
+        # حالا تأیید آیتم‌به‌آیتم → خروجی آزاد می‌شود
+        _helpers.approve_all_blueprint_items(p2)
+        files2, manifest2, errors2 = machine_files_for(p2)
+        self.assertEqual(errors2, [])
+        self.assertIsNotNone(files2)
+        self.assertEqual(len(manifest2['connections']), 42)
 
     def test_item_page_shows_drill_button(self):
         """صفحهٔ آیتم سفارش: با نقشه دکمهٔ zip هست؛ بدون نقشه نیست."""

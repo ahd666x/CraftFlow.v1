@@ -75,30 +75,26 @@ def _write_set(out: Path, files: dict, manifest: dict):
 def ensure_order_drill_files(order_item) -> dict:
     """تولید/به‌روزرسانی مجموعهٔ سوراخ‌کاری این آیتم — idempotent.
 
+    r68: از services.machine_files_for تغذیه می‌شود — گرهٔ قطعه/اتصالِ
+    proposed و همهٔ اعتبارسنجی‌ها در همان یک نقطه اعمال می‌شود (پیش از این
+    منطق تکراری بود و گره را دور می‌زد).
+
     خروجی (گزارش):
       {'ok': False, 'reason': 'no_blueprint'}        محصول نقشهٔ تأییدشده ندارد
-      {'ok': False, 'reason': 'solve_errors', 'errors': [...]}
+      {'ok': False, 'reason': 'errors', 'errors': [...]}
       {'ok': True, 'fid': …, 'n_files': …, 'dir': …, 'n_joints': …,
        'n_bad_joints': …, 'params': {…}}
     """
     rev, given = _body_given(order_item)
     if rev is None:
         return {'ok': False, 'reason': 'no_blueprint'}
-    solved = solve(rev.data, given)
-    if not solved['ok']:
-        return {'ok': False, 'reason': 'solve_errors', 'errors': solved['errors']}
-    if not solved.get('instances'):
-        return {'ok': False, 'reason': 'solve_errors',
-                'errors': [{'where': '', 'message': 'نقشه در این اندازه قطعه‌ای ندارد'}]}
-    from product.models import Part
-    part_ids = {p.get('bom_part_id') for p in rev.data.get('parts') or []
-                if p.get('bom_part_id')}
-    mat_map = {}
-    if part_ids:
-        mat_map = {pid: m for pid, m in Part.objects.filter(
-            pk__in=part_ids).values_list('pk', 'material__name')}
-    files, manifest = machine_files(
-        solved, rev, materials_map=mat_map, label=order_item.product.name)
+    from .services import machine_files_for
+    outcome = machine_files_for(order_item.product, given)
+    if outcome is None:
+        return {'ok': False, 'reason': 'no_blueprint'}
+    files, manifest, errors = outcome
+    if errors:
+        return {'ok': False, 'reason': 'errors', 'errors': errors}
     out = order_drill_dir(order_item)
     _write_set(out, files, manifest)
     return {
@@ -109,7 +105,7 @@ def ensure_order_drill_files(order_item) -> dict:
         'n_joints': len(manifest['connections']),
         'n_bad_joints': sum(1 for c in manifest['connections']
                             if not c['status']['ok']),
-        'params': solved['params'],
+        'params': manifest.get('params', {}),
     }
 
 
