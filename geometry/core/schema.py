@@ -479,6 +479,12 @@ def _parse_joints(raw, parts, param_names, errors):
         if expr is not None:
             _check_names(expr, param_names, f'{where}.coord.expr', errors)
             joint.coord = {'expr': expr}
+        axis = c.get('axis')
+        if axis:
+            if axis not in AXES:
+                _err(errors, f'{where}.axis', 'محور باید x یا y یا z باشد')
+            else:
+                joint.axis = axis
         joint.desc = c.get('desc') if isinstance(c.get('desc'), str) else ''
         joint.status = c.get('status', 'proposed')
         if joint.status not in STATUSES:

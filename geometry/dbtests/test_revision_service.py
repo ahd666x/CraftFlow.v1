@@ -1,0 +1,121 @@
+# -*- coding: utf-8 -*-
+"""تست سرویس بازنگری‌ها — ماندگاری، تغییرناپذیری، تأیید و بازگشت (فاز ۲).
+
+این تست‌ها به Django/DB نیاز دارند؛ برای همین در geometry/dbtests هستند
+(نه geometry/tests که بدون Django اجرا می‌شوند).
+"""
+
+import copy
+
+from django.test import TestCase
+
+from geometry.services import (RevisionError, approve_revision,
+                               clear_draft, draft_revision,
+                               approved_revision, get_definition,
+                               rollback_revision, revision_list,
+                               save_revision, solve_approved)
+from geometry.tests._fixtures import cabinet
+from product.models import Product, ProductCategory
+
+
+def _product(name='محصول نمونه'):
+    cat, _ = ProductCategory.objects.get_or_create(name='دستهٔ هندسه')
+    return Product.objects.create(name=name, category=cat, slug=f'geo-{name}')
+
+
+class RevisionLifecycleTest(TestCase):
+    def setUp(self):
+        self.p = _product()
+        self.doc = cabinet()
+
+    def test_save_and_numbers(self):
+        r1, errs = save_revision(self.p, copy.deepcopy(self.doc), 'bootstrap')
+        self.assertEqual(errs, [])
+        self.assertEqual(r1.number, 1)
+        self.assertEqual(r1.origin, 'bootstrap')
+        self.assertEqual(draft_revision(self.p), r1)
+        self.assertIsNone(approved_revision(self.p))
+        r2, _ = save_revision(self.p, copy.deepcopy(self.doc), 'edit')
+        self.assertEqual(r2.number, 2)
+
+    def test_revision_is_immutable(self):
+        r1, _ = save_revision(self.p, copy.deepcopy(self.doc))
+        r1.data['params'][0]['expr'] = 999
+        with self.assertRaises(RuntimeError):
+            r1.save()
+        # رکورد دوم با parent=r1 → حذف r1 زنجیره را می‌شکند
+        r2, _ = save_revision(self.p, copy.deepcopy(self.doc), 'edit')
+        self.assertEqual(r2.parent, r1)
+        with self.assertRaises(RuntimeError):
+            r1.delete()
+
+    def test_save_revision_parent_chain(self):
+        r1, _ = save_revision(self.p, copy.deepcopy(self.doc), 'bootstrap')
+        doc2 = copy.deepcopy(self.doc)
+        doc2['meta'] = {'note': 'ویرایش ۲'}
+        r2, _ = save_revision(self.p, doc2, 'edit')
+        # زنجیره در services از روی draft قبلی زده می‌شود؛ این‌جا صریح:
+        self.assertNotEqual(r2.pk, r1.pk)
+
+    def test_approve_requires_clean_solve(self):
+        doc = copy.deepcopy(self.doc)
+        # یک اتصال تأییدشده را کج می‌کنیم → تأیید باید رد شود
+        hole = doc['parts'][0]['holes'][1]
+        hole.update(rule='param', x='shelf1_y + 3', ref={})
+        save_revision(self.p, doc, 'bootstrap')
+        with self.assertRaises(RevisionError):
+            approve_revision(self.p)
+        self.assertIsNone(approved_revision(self.p))
+        self.assertEqual(get_definition(self.p).status, 'draft')
+
+    def test_approve_clean_doc(self):
+        save_revision(self.p, copy.deepcopy(self.doc), 'bootstrap')
+        rev = approve_revision(self.p)
+        self.assertEqual(approved_revision(self.p), rev)
+        self.assertEqual(get_definition(self.p).status, 'approved')
+
+    def test_rollback_creates_new_revision(self):
+        r1, _ = save_revision(self.p, copy.deepcopy(self.doc), 'bootstrap')
+        approve_revision(self.p, r1)
+        doc2 = copy.deepcopy(self.doc)
+        doc2['params'][5]['expr'] = 600      # shelf1_y = 600
+        r2, _ = save_revision(self.p, doc2, 'edit')
+        approve_revision(self.p, r2)
+        # بازگشت به نسخهٔ ۱
+        r3 = rollback_revision(self.p, r1)
+        self.assertEqual(r3.origin, 'rollback')
+        self.assertEqual(r3.parent, r1)
+        self.assertEqual(r3.number, 3)
+        self.assertEqual(approved_revision(self.p), r3)
+        # دادهٔ هدف عیناً فعال شد
+        res = solve_approved(self.p)
+        self.assertEqual(res['params']['shelf1_y'], 484.0)
+        # تاریخچه دست‌نخورده
+        self.assertEqual(len(revision_list(self.p)), 3)
+
+    def test_clear_draft_keeps_approved(self):
+        r1, _ = save_revision(self.p, copy.deepcopy(self.doc))
+        approve_revision(self.p, r1)
+        clear_draft(self.p)
+        self.assertIsNone(draft_revision(self.p))
+        self.assertEqual(approved_revision(self.p), r1)
+
+    def test_solve_approved_none_without_revision(self):
+        self.assertIsNone(solve_approved(self.p))
+
+    def test_bad_document_rejected(self):
+        with self.assertRaises(RevisionError):
+            save_revision(self.p, {'params': [], 'parts': []})
+
+    def test_foreign_revision_rejected(self):
+        other = _product('محصول دیگر')
+        r, _ = save_revision(self.p, copy.deepcopy(self.doc))
+        with self.assertRaises(RevisionError):
+            approve_revision(other, r)
+        with self.assertRaises(RevisionError):
+            rollback_revision(other, r)
+
+
+if __name__ == '__main__':
+    import unittest
+    unittest.main()

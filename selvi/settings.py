@@ -90,6 +90,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'django.contrib.sitemaps',
     'product',
+    'geometry',
     'inventory',
     'craftflow_ai',
     'storefront',

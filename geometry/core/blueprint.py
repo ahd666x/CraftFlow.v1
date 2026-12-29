@@ -102,6 +102,7 @@ class Joint:
     a: dict = field(default_factory=dict)   # {'part','hole'} — سمتِ کانال/گیرنده
     b: dict = field(default_factory=dict)   # {'part','hole'} — سمتِ پایه/ورود پیچ
     coord: dict = field(default_factory=dict)   # {'expr': عدد یا عبارت}
+    axis: str = ''                    # محور جهانی مختصات مشترک ('x'|'y'|'z')
     desc: str = ''
     status: str = 'proposed'
     origin: str = 'auto'
@@ -143,8 +144,9 @@ class Blueprint:
             'parts': [self._part_dict(q) for q in self.parts],
             'joints': [{
                 'id': j.id, 'kind': j.kind, 'a': dict(j.a), 'b': dict(j.b),
-                'coord': dict(j.coord), 'desc': j.desc, 'status': j.status,
-                'origin': j.origin, 'confidence': j.confidence,
+                'coord': dict(j.coord), 'axis': j.axis, 'desc': j.desc,
+                'status': j.status, 'origin': j.origin,
+                'confidence': j.confidence,
             } for j in self.joints],
             'constraints': [{'kind': c.kind, **c.data}
                             for c in self.constraints],

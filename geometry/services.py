@@ -1,0 +1,149 @@
+# -*- coding: utf-8 -*-
+"""سرویس بازنگری‌ها — تنها مسیر مجاز نوشتن در مدل‌های geometry (فاز ۲).
+
+قواعد (سند §۳-۴ و §۸-۲):
+- هر اصلاح = بازنگری تازه؛ بازنگری موجود هرگز تغییر نمی‌کند.
+- تأیید فقط وقتی مجاز است که solve در پارامترهای پیش‌فرض بدون خطا باشد —
+  «هیچ اتصال نامطمئنی به‌عنوان تأییدشده ذخیره نمی‌شود» (مأموریت §۴)؛
+  خطای solve یعنی اتصال تأییدشدهٔ شکسته یا هندسهٔ نامعتبر.
+- بازگشت = بازنگری تازه با origin=rollback و parent=نسخهٔ هدف (ممیزی حفظ
+  می‌شود؛ دادهٔ قدیمی دست‌نخورده می‌ماند).
+"""
+
+from __future__ import annotations
+
+from .core.schema import validate_blueprint
+from .core.solve import solve
+from .models import GeometryRevision, ProductDefinition
+
+
+class RevisionError(ValueError):
+    """خطای قابل‌نمایش به کاربر."""
+
+
+def get_definition(product, create=True) -> ProductDefinition | None:
+    defn = getattr(product, 'geometry_def', None)
+    if defn is not None or not create:
+        return defn
+    return ProductDefinition.objects.create(product=product)
+
+
+def approved_revision(product) -> GeometryRevision | None:
+    defn = getattr(product, 'geometry_def', None)
+    if defn is None or defn.approved_id is None:
+        return None
+    return defn.approved
+
+
+def draft_revision(product) -> GeometryRevision | None:
+    defn = getattr(product, 'geometry_def', None)
+    if defn is None or defn.draft_id is None:
+        return None
+    return defn.draft
+
+
+def _next_number(defn: ProductDefinition) -> int:
+    last = (GeometryRevision.objects.filter(definition=defn)
+            .order_by('-number').values_list('number', flat=True).first())
+    return (last + 1) if last else 1
+
+
+def save_revision(product, doc, origin='edit', user=None,
+                  approve=False) -> tuple[GeometryRevision, list]:
+    """اعتبارسنجی → ذخیرهٔ بازنگری تازه (پیش‌نویس).
+
+    doc: دیکشنری نقشه. خروجی: (بازنگری، خطاهای اسکیما).
+    با approve=True در صورت سلامت، همان بازنگری تأییدشدهٔ فعال هم می‌شود.
+    """
+    if not isinstance(doc, dict):
+        raise RevisionError('سند نقشه باید آبجکت JSON باشد')
+    _, errors = validate_blueprint(doc)
+    if not doc.get('parts'):
+        # نقشهٔ بدون قطعه بی‌معناست — ذخیره نمی‌شود
+        raise RevisionError('نقشه باید دست‌کم یک قطعه داشته باشد')
+    defn = get_definition(product)
+    number = _next_number(defn)
+    parent = defn.draft                     # زنجیرهٔ ممیزی از پیش‌نویس قبلی
+    rev = GeometryRevision.objects.create(
+        definition=defn, number=number,
+        schema_version=doc.get('schema_version', 1),
+        data=doc, origin=origin, parent=parent, created_by=user,
+    )
+    defn.draft = rev
+    defn.save(update_fields=['draft', 'updated_at'])
+    if approve:
+        try:
+            approve_revision(product, rev, user)
+        except RevisionError:
+            pass                      # پیش‌نویس ماند؛ تأیید جداگانه انجام شود
+    return rev, errors
+
+
+def _check_rev(defn, rev):
+    if rev is None or rev.definition_id != defn.pk:
+        raise RevisionError('بازنگری متعلق به این محصول نیست')
+
+
+def approve_revision(product, rev=None, user=None) -> GeometryRevision:
+    """تأیید یک بازنگری — فقط با solve سالم در پارامترهای پیش‌فرض.
+
+    خطای solve = رد تأیید (اتصال تأییدشدهٔ شکسته، سوراخ بیرون بدنه و…).
+    هشدارها (اتصال پیشنهادی، قطعهٔ بی‌لنگر) مانع تأیید نیستند — صادقانه
+    در صفحه دیده می‌شوند."""
+    defn = get_definition(product)
+    if rev is None:
+        rev = defn.draft
+    _check_rev(defn, rev)
+    res = solve(rev.data)
+    if not res['ok']:
+        raise RevisionError(
+            'تأیید ممکن نیست؛ solve خطا دارد: '
+            + '؛ '.join(e['message'] for e in res['errors'][:5]))
+    defn.approved = rev
+    defn.status = 'approved'
+    defn.save(update_fields=['approved', 'status', 'updated_at'])
+    return rev
+
+
+def rollback_revision(product, target: GeometryRevision,
+                      user=None) -> GeometryRevision:
+    """بازگشت به نسخهٔ قبلی = بازنگری تازه با دادهٔ هدف (بدون تخریب تاریخچه)."""
+    defn = get_definition(product)
+    _check_rev(defn, target)
+    doc = dict(target.data)
+    number = _next_number(defn)
+    rev = GeometryRevision.objects.create(
+        definition=defn, number=number,
+        schema_version=target.schema_version,
+        data=doc, origin='rollback', parent=target, created_by=user,
+    )
+    defn.approved = rev
+    defn.status = 'approved'
+    defn.draft = rev
+    defn.save(update_fields=['approved', 'status', 'draft', 'updated_at'])
+    return rev
+
+
+def clear_draft(product):
+    """پاک‌کردن پیش‌نویس (تأییدشده دست نمی‌خورد)."""
+    defn = getattr(product, 'geometry_def', None)
+    if defn is None:
+        return
+    defn.draft = None
+    defn.save(update_fields=['draft', 'updated_at'])
+
+
+def revision_list(product):
+    defn = getattr(product, 'geometry_def', None)
+    if defn is None:
+        return []
+    return list(GeometryRevision.objects.filter(definition=defn))
+
+
+def solve_approved(product, given=None) -> dict | None:
+    """solve نسخهٔ تأییدشدهٔ فعال — این همان «منبع واحد» صفحات است (M3).
+    نسخهٔ تأییدشده نبود = None و صفحه به مسیر قدیمی برمی‌گردد."""
+    rev = approved_revision(product)
+    if rev is None:
+        return None
+    return solve(rev.data, given)
