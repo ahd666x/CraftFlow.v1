@@ -193,6 +193,41 @@ class OrderDrillFlowTest(TestCase):
         r = self.client.get(reverse('order_item_drill_zip', args=[item.pk]))
         self.assertIn(r.status_code, (302, 403))
 
+    def test_regenerate_removes_stale_files_mandatory(self):
+        """تست اجباری مرحلهٔ ۴: تولید مجدد ZIP نباید فایل قدیمی بگذارد.
+
+        سناریوی ممیزی ۵: سفارش H=220 تولید شد؛ آیتم به H=200 اصلاح و
+        بازتولید شد → پیش از r70 پانزده فایل scx قدیمیِ 220 می‌ماند و ZIP
+        هر دو اندازه را داشت. اکنون: فقط مجموعهٔ تازه؛ اثبات عددی."""
+        import zipfile, io
+        order, item, result = self._gen(length=32, width=60, height=220)
+        self.assertTrue(result['success'])
+        names220 = stored_order_files(item)
+        scx220 = [n for n in names220 if n.endswith('.scx')]
+        self.assertEqual(len(scx220), 15)
+        self.assertTrue(all('.220.' in n or n.startswith('32.60.220.')
+                            for n in scx220), scx220[:3])
+        # اصلاح سفارش (واقعیت کارگاه) و تولید مجدد
+        item.height = 200
+        item.save(update_fields=['height'])
+        from geometry.order_flow import ensure_order_drill_files
+        rep = ensure_order_drill_files(item)
+        self.assertTrue(rep['ok'], rep)
+        names200 = stored_order_files(item)
+        self.assertEqual(len(names200), len(names220))       # هیچ فایل اضافه
+        self.assertFalse(any('32.60.220.' in n for n in names200),
+                         [n for n in names200 if '220' in n][:3])
+        self.assertTrue(all('32.60.200.' in n or n.endswith('.CUT')
+                            or n == 'connections.json' for n in names200))
+        # ZIP فقط اندازهٔ تازه
+        _admin(self.client)
+        r = self.client.get(reverse('order_item_drill_zip', args=[item.pk]))
+        self.assertEqual(r.status_code, 200)
+        with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+            inner = zf.namelist()
+        self.assertFalse(any('32.60.220.' in n for n in inner))
+        self.assertEqual(len([n for n in inner if n.endswith('.scx')]), 15)
+
     def test_ambiguous_product_gets_no_output_mandatory(self):
         """تست اجباری مرحلهٔ ۴: محصول دارای قطعهٔ مبهم نباید خروجی بگیرد.
 

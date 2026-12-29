@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import shutil
 from pathlib import Path
 
 from django.conf import settings
@@ -33,6 +35,41 @@ logger = logging.getLogger(__name__)
 def order_drill_dir(order_item) -> Path:
     """پوشهٔ سوراخ‌کاری این آیتم سفارش — جدا از drillgen محصول."""
     return Path(settings.DATA_DIR) / 'geometry' / 'orders' / str(order_item.pk)
+
+
+def _write_set(out: Path, files: dict, manifest: dict):
+    """نوشتن اتمیک مجموعه (r70 — ایراد ممیزی ۵).
+
+    پیش از این، بازنویسی روی پوشهٔ موجود فایل‌های اندازهٔ قبلی را نگه
+    می‌داشت (اثبات ممیزی: تولید در H=220 سپس H=200 → ۳۳ فایل؛ ZIP هر دو
+    اندازه را داشت — اپراتور می‌توانست اندازهٔ غلط را سوراخ‌کاری کند).
+
+    الگو: نوشتن کامل در پوشهٔ موقت خواهرخوان → جابه‌جایی پوشه‌ها با rename
+    (اتمیک در سطح سیستم‌عامل) → پاک‌کردن پوشهٔ قدیمی. شکست در میانهٔ نوشتن
+    مجموعهٔ قبلی را دست‌نخورده می‌گذارد؛ پنجرهٔ بی‌فایل به یک rename
+    محدود می‌شود و فایل منسوخ هرگز نمی‌ماند."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_name(out.name + '.tmp')
+    old = out.with_name(out.name + '.old')
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.rmtree(old, ignore_errors=True)
+    tmp.mkdir(parents=True)
+    for name, text in files.items():
+        enc = 'utf-16' if name.endswith('.CUT') else 'utf-8'
+        (tmp / name).write_text(text, encoding=enc)
+    (tmp / 'connections.json').write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
+    replaced = False
+    if out.exists():
+        os.rename(out, old)
+        replaced = True
+    try:
+        os.rename(tmp, out)
+    except OSError:
+        if replaced and not out.exists():
+            os.rename(old, out)          # بازگرداندن مجموعهٔ قبلی
+        raise
+    shutil.rmtree(old, ignore_errors=True)
 
 
 def _body_given(order_item):
@@ -61,15 +98,6 @@ def _body_given(order_item):
         except (TypeError, ValueError):
             continue
     return rev, given
-
-
-def _write_set(out: Path, files: dict, manifest: dict):
-    out.mkdir(parents=True, exist_ok=True)
-    for name, text in files.items():
-        enc = 'utf-16' if name.endswith('.CUT') else 'utf-8'
-        (out / name).write_text(text, encoding=enc)
-    (out / 'connections.json').write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2), encoding='utf-8')
 
 
 def ensure_order_drill_files(order_item) -> dict:
