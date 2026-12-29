@@ -95,6 +95,24 @@ class RevisionLifecycleTest(TestCase):
         # تاریخچه دست‌نخورده
         self.assertEqual(len(revision_list(self.p)), 3)
 
+    def test_rollback_refuses_proposed_items_mandatory(self):
+        """الزام §۱۳: بازگشت به نسخهٔ دارای قطعه/اتصال proposed رد می‌شود —
+        گرهٔ آیتم مبهم همان تأیید است (وگرنه نسخهٔ فعال با آیتم مبهم ساخته
+        می‌شد)."""
+        r1, _ = save_revision(self.p, copy.deepcopy(self.doc))
+        approve_revision(self.p, r1)
+        # نسخهٔ ۲: سند سالم اما با یک قطعهٔ proposed (الزام §۱۲ یعنی
+        # approve_revision خودش رد می‌کند — پس فقط در تاریخچه می‌نشیند)
+        doc2 = copy.deepcopy(self.doc)
+        doc2['parts'][0]['status'] = 'proposed'
+        r2, _ = save_revision(self.p, doc2, 'edit')
+        with self.assertRaises(RevisionError) as ctx:
+            rollback_revision(self.p, r2)
+        self.assertIn('تأییدنشده', str(ctx.exception))
+        self.assertIn('proposed', str(ctx.exception))
+        # نسخهٔ فعال همان قبلی است
+        self.assertEqual(approved_revision(self.p).pk, r1.pk)
+
     def test_rollback_refuses_broken_revision_mandatory(self):
         """تست اجباری مرحلهٔ ۴: نسخهٔ خراب نباید با rollback فعال شود.
 

@@ -337,6 +337,40 @@ class PublishFlowTest(TestCase):
         self.assertIn('publish', acts)
         self.assertIn('unpublish', acts)
 
+    def test_approved_but_unpublished_status_shown(self):
+        """سناریوی ۳ مأموریت: تأییدشده اما منتشرنشده — استودیو وضعیت را
+        درست نشان می‌دهد و دکمهٔ انتشار فعال است (§۲)."""
+        from geometry.dbtests._helpers import approve_all_blueprint_items
+        approve_all_blueprint_items(self.p)
+        r = self._studio_page()
+        html = r.content.decode()
+        self.assertIn('تأییدشده اما منتشرنشده', html)
+        self.assertIn('انتشار در فروشگاه', html)
+        self.assertNotIn('خروج از فروشگاه', html)
+        # پس از انتشار، وضعیت و دکمه برعکس می‌شوند
+        self.client.post(reverse('product_geometry_publish',
+                                 args=[self.p.pk]), {'on': '1'})
+        html2 = self._studio_page().content.decode()
+        self.assertIn('تأییدشده و منتشرشده در فروشگاه', html2)
+        self.assertIn('خروج از فروشگاه', html2)
+
+    def test_preview_reports_extreme_size_warnings(self):
+        """الزام §۷: بررسی نتیجه در ابعاد حداقل/حداکثر — پیش‌نمایش
+        هشدار می‌دهد که نقشه در کمینهٔ H حل نمی‌شود (سوراخ ثابت درب)."""
+        bootstrap_product_blueprint(self.p)
+        from geometry.services import draft_revision, preview_blueprint
+        doc = draft_revision(self.p).data
+        solved, errs = preview_blueprint(self.p, doc)
+        self.assertEqual(errs, [])
+        self.assertTrue(solved['ok'])
+        self.assertTrue(any('کمینه' in w or 'بیشینه' in w
+                            for w in solved['warnings']),
+                        solved['warnings'])
+
+    def _studio_page(self):
+        return self.client.get(reverse('product_assemble_studio',
+                                       args=[self.p.pk]))
+
     def test_unpublish_works_without_approval(self):
         """محصول منتشرشدهٔ بدون تأیید (وضعیت تاریخی): خروج آزاد است."""
         self.p.model3d_enabled = True

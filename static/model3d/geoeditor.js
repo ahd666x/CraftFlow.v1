@@ -284,8 +284,13 @@ async function preview() {
     updateCounts();
     const revB = document.getElementById('geo-rev');
     revB.textContent = `پیش‌نمایش روی بازنگری #${toFa(state.revision)}`;
+    // §۷: هشدارهای solve (از جمله بررسی کمینه/بیشینهٔ ابعاد بدنه) — از
+    // خروجی واقعی موتور، نه محاسبهٔ مستقل مرورگر
+    const warns = (r.data.warnings || []).slice(0, 5);
     alertEl.innerHTML = '<div class="text-success small">پیش‌نمایش سالم است' +
-      ' — برای اعمال، ذخیره و سپس تأیید بازنگری.</div>';
+      ' — برای اعمال، ذخیره و سپس تأیید بازنگری.</div>' +
+      (warns.length ? '<div class="small text-warning-emphasis">هشدارها:' +
+        warns.map((w) => `<div>• ${w}</div>`).join('') + '</div>' : '');
     renderJoints();   // نشانگر سالم/خراب اتصال‌ها از پیش‌نمایش تازه
   } else {
     showErrors(r.data?.errors || [{ where: '', message: 'پیش‌نمایش نشد' }]);

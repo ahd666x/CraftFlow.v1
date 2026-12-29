@@ -303,7 +303,41 @@ def preview_blueprint(product, doc, given=None):
     _, errors = validate_blueprint(doc)
     if errors:
         return None, errors
-    return solve(doc, given), []
+    solved = solve(doc, given)
+    if solved['ok']:
+        # الزام §۷: بررسی نتیجه در ابعاد حداقل/حداکثر پارامترهای بدنه —
+        # خطای اندازه‌های مرزی به‌عنوان هشدار به طراح گزارش می‌شود؛
+        # داوری اصلی همان solve اندازهٔ فعلی است
+        extreme_warn = check_blueprint_extremes(doc, values=solved['params'])
+        solved = dict(solved)
+        solved['warnings'] = list(solved.get('warnings', [])) + extreme_warn
+    return solved, []
+
+
+def check_blueprint_extremes(doc, values):
+    """حل نقشه در کمینه/بیشینهٔ هر پارامتر بدنه — هشدارهای مرزی (§۷).
+
+    برای هر پارامتری که body دارد (W/H/D)، solve در min و max آن اجرا
+    می‌شود (بقیه در مقدار پیش‌فرض). خطای مرزی = هشدارِ قابل‌نمایش؛
+    اندازهٔ فعلی دست‌نخورده می‌ماند (داوری با همان solve اصلی است)."""
+    from .core.expr import ExprError, eval_expr
+    warnings = []
+    for p in doc.get('params') or []:
+        key, body = p.get('key'), p.get('body')
+        if not body:
+            continue
+        for bound in ('min', 'max'):
+            try:
+                v = float(eval_expr(p.get(bound), dict(values or {})))
+            except (ExprError, TypeError, ValueError):
+                continue
+            res = solve(doc, {key: v})
+            if not res['ok']:
+                msgs = '؛ '.join(e['message'] for e in res['errors'][:2])
+                warnings.append(
+                    f'در {("کمینه" if bound == "min" else "بیشینه")}ٔ {body} '
+                    f'({key}={v:g}) نقشه حل نمی‌شود: {msgs}')
+    return warnings
 
 
 def approve_blueprint_items(product, kind, ids, user=None):
