@@ -257,6 +257,49 @@ class Dayan32ParametrizeTest(TestCase):
                               fixed):
                 self.assertEqual((h['x'], h['y']), (ref['x'], ref['y']))
 
+    # ── سناریوی ۶: تغییر شمارهٔ سوراخ اتصال (اصلاح شماره‌گذاری کارگاه) ──
+    def test_scenario6_renumber_hole(self):
+        """جابه‌جایی اشتباهِ ردیف‌های کانال → خطای سخت در solve؛ اصلاح با
+        مرجعِ سوراخ پایدار → اتصال‌ها سالم و ویرایش به‌صورت بازنگری تازه ماند."""
+        from geometry.services import save_revision, draft_revision, \
+            approved_revision
+        import copy as _copy
+        from geometry.services import approve_revision
+        approve_revision(self.p)                 # نسخهٔ سالم تأیید می‌شود
+        doc = _copy.deepcopy(self.doc)
+        # دو اتصال طبقهٔ ثابت در یک وادار با دو ردیف عمقیِ متفاوت
+        # (جابه‌جایی ردیف‌ها در سنجهٔ فاصله دیده می‌شود؛ جابه‌جایی چپ/راست
+        # نه — کانال امتدادش در راستای پیچ است)
+        shelf_js = [j for j in doc['joints'] if j['coord']['expr'] == 'shelf1_y']
+        left_js = [j for j in shelf_js if 'l_new' in j['b']['part']]
+        self.assertEqual(len(left_js), 3)
+        j1, j2 = left_js[0], left_js[1]
+        self.assertNotEqual(j1['a']['hole'], j2['a']['hole'])
+        # کارگاه ردیف‌های جلو/وسط را جابه‌جا شماره‌گذاری کرده: هر دو خراب
+        j1['a']['hole'], j2['a']['hole'] = j2['a']['hole'], j1['a']['hole']
+        broken = solve(doc)
+        # اتصال «تأییدشده» که ناهم‌راستا شود = خطای سخت (نه هشدار) —
+        # موتور صادقانه اجازه نمی‌دهد شماره‌گذاری خراب بی‌صدا بماند
+        self.assertFalse(broken['ok'])
+        self.assertTrue(any('هم‌راستا نیست' in e['message']
+                            for e in broken['errors']))
+        for j in broken['joints']:
+            if j['id'] in (j1['id'], j2['id']):
+                self.assertFalse(j['ok'], j['id'])
+                self.assertGreater(j['dist_mm'], 200.0)   # گام ردیف ≈ ۲۵۳
+        # طراح اصلاح می‌کند (همان جابه‌جایی برعکس) — بازنگری تازه
+        j1['a']['hole'], j2['a']['hole'] = j2['a']['hole'], j1['a']['hole']
+        j1['origin'] = j2['origin'] = 'manual'
+        save_revision(self.p, doc, origin='manual')
+        fixed = solve(draft_revision(self.p).data)
+        for j in fixed['joints']:
+            if j['id'] in (j1['id'], j2['id']):
+                self.assertTrue(j['ok'], j)
+                self.assertLessEqual(j['dist_mm'], 0.01)
+        # نسخهٔ تأییدشدهٔ قدیمی دست‌نخورده (اصلاح هنوز تأیید نشده)
+        old = solve(approved_revision(self.p).data)
+        self.assertTrue(all(j['ok'] for j in old['joints']))
+
     # ── سناریوهای ۹/۱۰ در سطح هسته: تعداد و فاصلهٔ طبقات ──────────
     def test_shelf_count_and_spacing_core(self):
         doc = {
