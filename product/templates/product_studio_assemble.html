@@ -97,7 +97,9 @@
             <ul class="small ps-3 mb-2">
               {% for w in archive_report.role_warnings %}<li>{{ w }}</li>{% endfor %}
               {% for w in archive_report.open_channels %}<li class="text-danger">کانال بی‌پایه: {{ w }}</li>{% endfor %}
+              {% for w in archive_report.lonely_pilots %}<li class="text-secondary">پایه بدون کانال: {{ w }}</li>{% endfor %}
               {% for w in warnings %}<li class="text-warning-emphasis">{{ w }}</li>{% endfor %}
+              {% if archive_report.alternates %}<li class="text-secondary">نسخهٔ جایگزین (نادیده گرفته شد): {% for a in archive_report.alternates %}<span dir="ltr">{{ a.file }}</span>{% if not forloop.last %}، {% endif %}{% endfor %}</li>{% endif %}
             </ul>
             <div class="small text-muted">
               بدنه: {{ archive_report.bounds.w|floatformat:0 }}×{{ archive_report.bounds.h|floatformat:0 }}×{{ archive_report.bounds.d|floatformat:0 }} میلی‌متر ·
@@ -243,7 +245,7 @@
   window.__DRILL_MANIFEST_URL__ = "{% url 'product_drillgen_manifest' product.id %}";
   window.__DRILL_SAVE_URL__ = "{% url 'product_drill_archive_save' product.id %}";
 </script>
-<script type="module" src="{% static 'model3d/drillstudio.js' %}?v=8"></script>
+<script type="module" src="{% static 'model3d/drillstudio.js' %}?v=9"></script>
 <script>
 (function () {
   'use strict';

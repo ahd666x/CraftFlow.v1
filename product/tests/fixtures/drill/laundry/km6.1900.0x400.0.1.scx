@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Root Cad="BuiltInCad" version="2.0">
+    <Project>
+        <Panels>
+            <Panel IsProduce="true" ID="km6.1900.0x400.0.1" Name="Test" Length="400.0" Width="1900.0" Thickness="16" MachiningPoint="1">
+                <Outline>
+                    <Point X="400.0" Y="1900.0" />
+            <Point X="0" Y="1900.0" />
+            <Point X="0" Y="0" />
+            <Point X="400.0" Y="0" />
+                </Outline>
+                <Machines>
+                    <Machining Type="2" IsGenCode="2" Face="5" X="350.0" Y="68.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="50.0" Y="68.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="200.0" Y="68.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="8.0" Y="30.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="392.0" Y="30.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="392.0" Y="126.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="392.0" Y="276.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="392.0" Y="1055.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="392.0" Y="905.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="392.0" Y="1834.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="392.0" Y="1684.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="50.0" Y="1892.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="350.0" Y="1892.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="200.0" Y="1892.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="37.0" Y="684.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="343.0" Y="684.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="20.0" Y="832.23" Diameter="2.0" Depth="1.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="35.6" Y="832.23" Diameter="2.0" Depth="1.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="115.6" Y="832.23" Diameter="2.0" Depth="2.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="131.5" Y="832.23" Diameter="2.0" Depth="2.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="259.6" Y="832.23" Diameter="2.0" Depth="2.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="20.0" Y="1127.73" Diameter="2.0" Depth="1.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="35.6" Y="1127.73" Diameter="2.0" Depth="1.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="115.6" Y="1127.73" Diameter="2.0" Depth="2.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="131.5" Y="1127.73" Diameter="2.0" Depth="2.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="259.6" Y="1127.73" Diameter="2.0" Depth="2.0" />
+
+            <Machining Type="4" IsGenCode="2" Face="5" X="382.0" Y="68.0" Z="16" EndX="382.0" EndY="1892.0" EndZ="16" Width="4.0" Depth="8.0" ToolOffset="中"/>
+
+            
+                </Machines>
+                <EdgeGroup X1="0" Y1="0">
+                    <Edge Face="2" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                    <Edge Face="1" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                    <Edge Face="4" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                    <Edge Face="3" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                </EdgeGroup>
+            </Panel>
+        </Panels>
+    </Project>
+</Root>

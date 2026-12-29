@@ -36,7 +36,7 @@ const panelByName = {};
 
 const ROLE_COLORS = {
   panel_v: 0xd9c9a3, bottom: 0xc9b28c, top: 0xc9b28c, shelf: 0xe3d4b0,
-  post: 0xb8a47e, door: 0xa8b5c2, drawer_front: 0xa8b5c2,
+  post: 0xb8a47e, back_rail: 0xb8a47e, door: 0xa8b5c2, drawer_front: 0xa8b5c2,
   drawer_box: 0xcdb891, back: 0x9aa08f, part: 0xd0c8b8, slide: 0x8a94a6,
 };
 const HOLE_COLORS = {

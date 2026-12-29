@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Root Cad="BuiltInCad" version="2.0">
+    <Project>
+        <Panels>
+            <Panel IsProduce="true" ID="km6.400.0x398.0.5" Name="Test" Length="398.0" Width="400.0" Thickness="16" MachiningPoint="1">
+                <Outline>
+                    <Point X="398.0" Y="400.0" />
+            <Point X="0" Y="400.0" />
+            <Point X="0" Y="0" />
+            <Point X="398.0" Y="0" />
+                </Outline>
+                <Machines>
+                    <Machining Type="2" IsGenCode="2" Face="5" X="50.0" Y="392.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="348.0" Y="392.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="4" IsGenCode="2" Face="5" X="0.0" Y="382.0" Z="16" EndX="398.0" EndY="382.0" EndZ="16" Width="4.0" Depth="8.0" ToolOffset="中"/>
+
+            
+                </Machines>
+                <EdgeGroup X1="0" Y1="0">
+                    <Edge Face="2" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                    <Edge Face="1" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                    <Edge Face="4" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                    <Edge Face="3" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                </EdgeGroup>
+            </Panel>
+        </Panels>
+    </Project>
+</Root>

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Root Cad="BuiltInCad" version="2.0">
+    <Project>
+        <Panels>
+            <Panel IsProduce="true" ID="km6.430.0x293.5.10" Name="Test" Length="293.5" Width="430.0" Thickness="16" MachiningPoint="1">
+                <Outline>
+                    <Point X="293.5" Y="430.0" />
+            <Point X="0" Y="430.0" />
+            <Point X="0" Y="0" />
+            <Point X="293.5" Y="0" />
+                </Outline>
+                <Machines>
+                    <Machining Type="2" IsGenCode="2" Face="5" X="107.27" Y="393.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="183.27" Y="393.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="107.27" Y="37.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="183.27" Y="37.0" Diameter="10.0" Depth="12.0" />
+
+            <Machining Type="4" IsGenCode="2" Face="5" X="202.77" Y="37.0" Z="16" EndX="202.77" EndY="393.0" EndZ="16" Width="3.0" Depth="8.0" ToolOffset="中"/>
+
+            
+                </Machines>
+                <EdgeGroup X1="0" Y1="0">
+                    <Edge Face="2" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                    <Edge Face="1" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                    <Edge Face="4" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                    <Edge Face="3" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                </EdgeGroup>
+            </Panel>
+        </Panels>
+    </Project>
+</Root>

@@ -219,7 +219,7 @@ class DetectionTests(SimpleTestCase):
         for pn in panels:
             pn.name = pn.label = pn.file_id
         _build_frames(panels, 430.0, 1900.0, 400.0, 16.0)
-        conns, open_ch = build_connections(panels)
+        conns, open_ch, _lonely = build_connections(panels)
         # هر چهار کانالِ دو پاسنگ به پایه‌های وادار می‌رسند (فاصله ≈ صفر)
         self.assertEqual(len(conns), 4)
         self.assertTrue(all(c['status']['ok'] for c in conns))
@@ -236,5 +236,5 @@ class DetectionTests(SimpleTestCase):
         for pn in panels2:
             pn.name = pn.label = pn.file_id
         _build_frames(panels2, 430.0, 1900.0, 400.0, 16.0)
-        conns2, open_ch2 = build_connections(panels2)
+        conns2, open_ch2, _lonely2 = build_connections(panels2)
         self.assertTrue(any(not c['status']['ok'] for c in conns2))

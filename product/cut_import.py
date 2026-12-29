@@ -16,6 +16,7 @@
 """
 import io
 import os
+import re
 import zipfile
 import xml.etree.ElementTree as ET
 from decimal import Decimal, InvalidOperation
@@ -59,6 +60,24 @@ def _cut_stem(filename):
     if '.' in base:
         base = base.rsplit('.', 1)[0]
     return base.strip()
+
+
+_THICK_NAME_RE = re.compile(r'^\s*(\d+(?:\.\d+)?)\s*(?:mm|میل|میلی)?\b', re.IGNORECASE)
+
+
+def _thickness_from_name(name):
+    """ضخامتِ کدشده در نام متریال («3mm»، «16 mm»، «18میل») → Decimal یا None.
+
+    فایل‌های CUT کارگاه Ply را برای همهٔ متریال‌ها ۱۰ می‌نویسند، پس برای
+    متریال نازک (پشت‌کار ۳میل) فقط نام فایل ضخامت واقعی را می‌گوید."""
+    m = _THICK_NAME_RE.match(name or '')
+    if not m:
+        return None
+    try:
+        v = Decimal(m.group(1))
+    except InvalidOperation:
+        return None
+    return v if 0 < v <= _MAX_THICKNESS else None
 
 
 def parse_cutlist(filename, payload):
@@ -226,7 +245,8 @@ def materialize_cutlists(product, cutlists):
     for cutlist in cutlists:
         material, created = Material.objects.get_or_create(
             name=cutlist['material_name'],
-            defaults={'thickness': cutlist['thickness'] or DEFAULT_THICKNESS},
+            defaults={'thickness': _thickness_from_name(cutlist['material_name'])
+                      or cutlist['thickness'] or DEFAULT_THICKNESS},
         )
         if created:
             stats['materials'] += 1

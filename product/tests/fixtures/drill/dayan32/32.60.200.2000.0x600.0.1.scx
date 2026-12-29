@@ -1,0 +1,66 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Root Cad="BuiltInCad" version="2.0">
+  <Project>
+    <Panels>
+      <Panel IsProduce="true" ID="32.60.200.2000.0x600.0.1" Name="Test" Length="2000" Width="600" Thickness="16" MachiningPoint="1">
+        <Outline>
+          <Point X="2000" Y="600" />
+          <Point X="2000" Y="0" />
+          <Point X="0" Y="0" />
+          <Point X="0" Y="600" />
+        </Outline>
+        <Machines>
+          <Machining Type="2" IsGenCode="2" Face="6" X="1934" Y="592" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1784" Y="592" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1075" Y="592" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="925" Y="592" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="276" Y="592" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="126" Y="592" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="30" Y="592" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="30" Y="9" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="68" Y="550" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="68" Y="50" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="68" Y="300" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="484" Y="544" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="484" Y="290.5" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="484" Y="37" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1992" Y="563" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1992" Y="300" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1992" Y="37" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="669.5" Y="37" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="669.5" Y="544" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="769.5" Y="37" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="769.5" Y="544" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="869.5" Y="37" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="869.5" Y="544" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="969.5" Y="37" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="969.5" Y="544" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1069.5" Y="37" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1069.5" Y="544" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1169.5" Y="37" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1169.5" Y="544" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1269.5" Y="37" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1269.5" Y="544" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1369.5" Y="37" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1369.5" Y="544" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1469.5" Y="37" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1469.5" Y="544" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1569.5" Y="37" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1569.5" Y="544" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1669.5" Y="37" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1669.5" Y="544" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1785.5" Y="37" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="1785.5" Y="544" Diameter="5" Depth="10" />
+          <Machining Type="2" IsGenCode="2" Face="5" X="1942.857" Y="564.182" Diameter="1" Depth="1" />
+          <Machining Type="4" IsGenCode="2" Face="6" X="1992" Y="582" Z="0" EndX="68" EndY="582" EndZ="0" Depth="8" Width="4" ToolOffset="中" />
+        </Machines>
+        <EdgeGroup X1="0" Y1="0">
+          <Edge Face="2" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+          <Edge Face="1" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+          <Edge Face="4" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+          <Edge Face="3" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+        </EdgeGroup>
+      </Panel>
+    </Panels>
+  </Project>
+</Root>

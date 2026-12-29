@@ -1,0 +1,42 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Root Cad="BuiltInCad" version="2.0">
+  <Project>
+    <Panels>
+      <Panel IsProduce="true" ID="32.60.200.600.0x288.0.0" Name="Test" Length="600" Width="288" Thickness="16" MachiningPoint="1">
+        <Outline>
+          <Point X="600" Y="0" />
+          <Point X="600" Y="288" />
+          <Point X="0" Y="288" />
+          <Point X="0" Y="0" />
+        </Outline>
+        <Machines>
+          <Machining Type="2" IsGenCode="2" Face="6" X="592" Y="238" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="6" X="592" Y="50" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="5" X="592" Y="218" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="5" X="592" Y="70" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="5" X="9" Y="218" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="5" X="9" Y="70" Diameter="10" Depth="12" />
+          <Machining Type="2" IsGenCode="2" Face="5" X="550" Y="253" Diameter="15" Depth="14" />
+          <Machining Type="2" IsGenCode="2" Face="5" X="50" Y="253" Diameter="15" Depth="14" />
+          <Machining Type="2" IsGenCode="2" Face="5" X="550" Y="35" Diameter="15" Depth="14" />
+          <Machining Type="2" IsGenCode="2" Face="5" X="50" Y="35" Diameter="15" Depth="14" />
+          <Machining Type="2" IsGenCode="2" Face="5" X="300" Y="253" Diameter="15" Depth="14" />
+          <Machining Type="2" IsGenCode="2" Face="5" X="300" Y="35" Diameter="15" Depth="14" />
+          <Machining Type="1" IsGenCode="2" Face="2" X="550" Y="0" Z="8" Diameter="8" Depth="35" />
+          <Machining Type="1" IsGenCode="2" Face="2" X="50" Y="0" Z="8" Diameter="8" Depth="35" />
+          <Machining Type="1" IsGenCode="2" Face="2" X="300" Y="0" Z="8" Diameter="8" Depth="35" />
+          <Machining Type="1" IsGenCode="2" Face="1" X="550" Y="288" Z="8" Diameter="8" Depth="35" />
+          <Machining Type="1" IsGenCode="2" Face="1" X="50" Y="288" Z="8" Diameter="8" Depth="35" />
+          <Machining Type="1" IsGenCode="2" Face="1" X="300" Y="288" Z="8" Diameter="8" Depth="35" />
+          <Machining Type="4" IsGenCode="2" Face="6" X="582" Y="288" Z="0" EndX="582" EndY="0" EndZ="0" Depth="10" Width="4" ToolOffset="中" />
+        </Machines>
+        <EdgeGroup X1="0" Y1="0">
+          <Edge Face="2" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+          <Edge Face="1" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+          <Edge Face="4" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+          <Edge Face="3" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+        </EdgeGroup>
+      </Panel>
+    </Panels>
+  </Project>
+</Root>

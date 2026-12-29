@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Root Cad="BuiltInCad" version="2.0">
+    <Project>
+        <Panels>
+            <Panel IsProduce="true" ID="km6.300.0x150.0.18" Name="Test" Length="150.0" Width="300.0" Thickness="16" MachiningPoint="1">
+                <Outline>
+                    <Point X="150.0" Y="300.0" />
+            <Point X="0" Y="300.0" />
+            <Point X="0" Y="0" />
+            <Point X="150.0" Y="0" />
+                </Outline>
+                <Machines>
+                    <Machining Type="2" IsGenCode="2" Face="5" X="37.0" Y="265.0" Diameter="15.0" Depth="14.0" />
+
+            <Machining Type="1" IsGenCode="2" Face="1" X="37.0" Y="300.0" Z="8" Diameter="8" Depth="35" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="113.0" Y="265.0" Diameter="15.0" Depth="14.0" />
+
+            <Machining Type="1" IsGenCode="2" Face="1" X="113.0" Y="300.0" Z="8" Diameter="8" Depth="35" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="75.0" Y="280.0" Diameter="2.0" Depth="1.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="75.0" Y="264.4" Diameter="2.0" Depth="1.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="75.0" Y="184.4" Diameter="2.0" Depth="2.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="75.0" Y="168.5" Diameter="2.0" Depth="2.0" />
+
+            <Machining Type="2" IsGenCode="2" Face="5" X="75.0" Y="40.4" Diameter="2.0" Depth="2.0" />
+
+            
+                </Machines>
+                <EdgeGroup X1="0" Y1="0">
+                    <Edge Face="2" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                    <Edge Face="1" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                    <Edge Face="4" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                    <Edge Face="3" Thickness="0" Pre_Milling="0" X="0" Y="0" CentralAngle="0" />
+                </EdgeGroup>
+            </Panel>
+        </Panels>
+    </Project>
+</Root>
