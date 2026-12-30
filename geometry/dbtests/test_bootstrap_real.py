@@ -236,7 +236,8 @@ class BootstrapLaundryTest(TestCase):
         p = _product(['melamin.CUT'], 'laundry')
         bootstrap_product_blueprint(p)
         from geometry.services import approve_revision
-        approve_revision(p)
+        # r87: بازهٔ مرزی دادهٔ واقعی → پذیرش آگاهانه با دلیل
+        approve_revision(p, override_reason='بازهٔ کارگاهی پذیرفته شد')
         approved_before = copy.deepcopy(approved_revision(p).data)
         doc = copy.deepcopy(approved_before)
         target = next(j for j in doc['joints'] if j['axis'] == 'y')

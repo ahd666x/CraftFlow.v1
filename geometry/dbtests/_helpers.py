@@ -5,15 +5,24 @@ approve_all_blueprint_items = همان کاری که ویرایشگر استود
 تأیید آیتم‌به‌آیتم می‌کند؛ در تست‌ها برای رسیدن به نقشهٔ کاملاً-تأییدشده
 مثل کارِ واقعی طراح استفاده می‌شود. سوراخ‌ها هم تأیید می‌شوند (r83 —
 گروه سوراخ هم در گرهٔ تأیید/تولید است).
+
+r87 (ایراد ۷ بازبینی): گرهٔ تأیید حالت‌های مرزی را هم می‌بندد؛ برای
+نقشهٔ واقعی دایان۳۲ که بازهٔ کامل ۱۰۰..۸۰۰۰ دارد و در کمینه‌ها نمی‌شود،
+جریان واقعی طراح = پذیرش آگاهانهٔ بازهٔ کارگاهی با دلیل اورراید (ثبت
+ApprovalEvent). گرهٔ خودِ مرزی در تست‌های اختصاصی رد/باز اثبات می‌شود.
 """
 
 import copy
 
 
 def approve_all_blueprint_items(product, user=None):
-    """تأیید همهٔ قطعه‌ها/اتصال‌ها/سوراخ‌های نقشهٔ فعال — بازنگری تازه."""
-    from geometry.services import (approve_revision, approved_revision,
-                                    draft_revision, save_revision)
+    """تأیید همهٔ قطعه‌ها/اتصال‌ها/سوراخ‌های نقشهٔ فعال — بازنگری تازه.
+
+    اگر تنها مانع، هشدار حالت‌های مرزی باشد (آیتم‌ها همه سالم)، مثل
+    طراح واقعی با «دلیل اورراید» می‌پذیرد — ممیزی ثبت می‌شود."""
+    from geometry.services import (RevisionError, approve_revision,
+                                   approved_revision, draft_revision,
+                                   save_revision)
     base = draft_revision(product) or approved_revision(product)
     assert base is not None, 'نقشه‌ای برای تأیید نیست'
     doc = copy.deepcopy(base.data)
@@ -24,5 +33,15 @@ def approve_all_blueprint_items(product, user=None):
     for j in doc.get('joints') or []:
         j['status'] = 'approved'
     rev, _errors = save_revision(product, doc, origin='manual', user=user)
-    approve_revision(product, rev, user=user)
+    try:
+        approve_revision(product, rev, user=user)
+    except RevisionError as e:
+        msg = str(e)
+        if 'حالت‌های مرزی' in msg or 'مرزی' in msg:
+            approve_revision(
+                product, rev, user=user,
+                override_reason='پذیرش بازهٔ کارگاهی محصول — تولید فقط '
+                                'در اندازه‌های سفارش‌شده مجاز است')
+        else:
+            raise
     return rev

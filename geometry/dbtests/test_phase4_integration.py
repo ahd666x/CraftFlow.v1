@@ -349,7 +349,9 @@ class MachineFilesTest(TestCase):
             'source': {'kind': 'bom'}, 'status': 'approved',
         })
         save_revision(self.p, doc, origin='manual')
-        approve_revision(self.p, draft_revision(self.p))
+        # r87: بازهٔ مرزی دادهٔ واقعی → اوررایدِ دارای دلیل
+        approve_revision(self.p, draft_revision(self.p),
+                         override_reason='بازهٔ کارگاهی پذیرفته شد')
         approve_all_blueprint_items(self.p)
         files, manifest, errors = machine_files_for(self.p)
         self.assertEqual(errors, [])
@@ -431,7 +433,8 @@ class MachineFilesTest(TestCase):
         rev, n = approve_blueprint_items(
             self.p, 'hole', [f"{part['id']}/h_new_1"])
         self.assertEqual(n, 1)
-        approve_revision(self.p, rev)
+        approve_revision(self.p, rev,
+                         override_reason='بازهٔ کارگاهی پذیرفته شد')
         errors2, lists2 = unapproved_items(approved_revision(self.p))
         self.assertEqual((errors2, lists2), ([], ([], [], [])))
         files, manifest = self._files_for()
@@ -471,7 +474,8 @@ class MachineFilesTest(TestCase):
         # تأیید پیش‌نویس → گره تولید باز می‌شود
         # (نمونهٔ تازه: ویو با نمونهٔ خودش پیش‌نویس را عوض کرده)
         p_fresh = Product.objects.get(pk=self.p.pk)
-        approve_revision(p_fresh, draft_revision(p_fresh))
+        approve_revision(p_fresh, draft_revision(p_fresh),
+                         override_reason='بازهٔ کارگاهی پذیرفته شد')
         outcome = machine_files_for(Product.objects.get(pk=self.p.pk))
         self.assertIsNotNone(outcome)
         files, manifest, errors = outcome

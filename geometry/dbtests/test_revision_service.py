@@ -77,6 +77,76 @@ class RevisionLifecycleTest(TestCase):
         self.assertEqual(approved_revision(self.p), rev)
         self.assertEqual(get_definition(self.p).status, 'approved')
 
+    # ── r87 (ایراد ۷ بازبینی): حالت‌های مرزی شرط تأیید است ──────────
+    def test_approve_blocked_by_extremes_until_override_mandatory(self):
+        """تست اجباری: نقشه‌ای که فقط در اندازهٔ فعلی سالم است رد می‌شود.
+
+        کمینهٔ H ناسازگار (طبقهٔ مرجع بیرون بدنه در H کوچک) → تأیید بدون
+        اورراید رد؛ نسخهٔ فعال نمی‌شود؛ با اوررایدِ دارای دلیل فعال می‌شود
+        و رویداد approve_override ثبت می‌شود."""
+        from geometry.models import ApprovalEvent
+        from geometry.services import RevisionError
+        doc = copy.deepcopy(self.doc)
+        for p in doc['params']:
+            if p['key'] == 'H':
+                p['min'] = 150        # shelf3 در ۱۸۰۰ بیرون بدنه می‌افتد
+        save_revision(self.p, doc, 'bootstrap')
+        with self.assertRaises(RevisionError) as ctx:
+            approve_revision(self.p)
+        self.assertIn('مرزی', str(ctx.exception))
+        self.assertIsNone(approved_revision(self.p))
+        self.assertEqual(get_definition(self.p).status, 'draft')
+        # هشدار مرزی در پیش‌نمایش هم دیده می‌شود (بلافاصله، نه در تولید)
+        from geometry.services import preview_blueprint
+        solved, errs = preview_blueprint(self.p, doc)
+        self.assertEqual(errs, [])
+        self.assertTrue(any('مرزی' in w for w in solved['warnings']),
+                        solved['warnings'])
+        # اوررایدِ دارای دلیل: فعال می‌شود و ممیزی ثبت می‌شود
+        rev = approve_revision(
+            self.p, override_reason='بازهٔ سفارش با عملیات محدود است')
+        self.assertEqual(approved_revision(self.p), rev)
+        ev = ApprovalEvent.objects.filter(
+            definition=get_definition(self.p), action='approve_override',
+            revision=rev).first()
+        self.assertIsNotNone(ev)
+        self.assertIn('بازهٔ سفارش', ev.note)
+
+    def test_approve_blocked_by_corner_combination_mandatory(self):
+        """تست اجباری: گوشهٔ ترکیبی (W کمینه + H کمینه) چک می‌شود.
+
+        محورها جداگانه سالم‌اند اما ترکیب مرزی می‌شکند — pre-r87 این حالت
+        اصلاً چک نمی‌شد. سوراخی با عبارت ترکیبیِ W و H روی وادار چپ:
+        در هر تک‌محور داخل بدنه می‌ماند ولی در گوشهٔ (W,H)کمینه بیرون
+        می‌افتد (پارازیتِ چند-پارامتری)."""
+        from geometry.services import RevisionError, check_blueprint_extremes
+        from geometry.core.solve import solve as _solve
+        doc = copy.deepcopy(self.doc)
+        for part in doc['parts']:
+            if part['id'] == 'p_side_l':
+                part['holes'].append({
+                    'k': 'h_corner', 'kind': 'drill', 'face': '6',
+                    'x': 'H/2 + 920 + (320 - W)*0.35', 'y': 30,
+                    'dia': 5, 'depth': 10, 'rule': 'param', 'ref': {},
+                    'status': 'approved'})
+        save_revision(self.p, doc, 'bootstrap')
+        # خودِ سند در پیش‌فرض و تک‌محورها سالم است
+        self.assertTrue(_solve(doc)['ok'])
+        for key, v in (('W', 150.0), ('H', 1900.0)):
+            self.assertTrue(_solve(doc, {key: v})['ok'],
+                            f'تک‌محور {key}={v} باید سالم باشد')
+        # ... ولی گوشهٔ (Wکمینه، Hکمینه) می‌شکند
+        self.assertFalse(_solve(doc, {'W': 150.0, 'H': 1900.0})['ok'])
+        warns = check_blueprint_extremes(
+            doc, values=_solve(doc)['params'])
+        corner = [w for w in warns if 'گوشهٔ مرزی' in w]
+        self.assertTrue(corner, warns)
+        self.assertTrue(all('W=150' in w and 'H=1900' in w for w in corner))
+        with self.assertRaises(RevisionError) as ctx:
+            approve_revision(self.p)
+        self.assertIn('گوشهٔ مرزی', str(ctx.exception))
+        self.assertIsNone(approved_revision(self.p))
+
     def test_rollback_creates_new_revision(self):
         r1, _ = save_revision(self.p, copy.deepcopy(self.doc), 'bootstrap')
         approve_revision(self.p, r1)

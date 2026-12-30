@@ -148,8 +148,11 @@ class StudioBlueprintModeTest(TestCase):
 
     def test_approve_button_activates(self):
         bootstrap_product_blueprint(self.p)
+        # r87: دادهٔ واقعی لباسشویی بازهٔ مرزی دارد؛ جریان واقعی طراح =
+        # اوررایدِ دارای دلیل (فرم همان چیزی را می‌فرستد که UI می‌گیرد)
         r = self.client.post(reverse('product_geometry_approve',
-                                     args=[self.p.pk]))
+                                     args=[self.p.pk]),
+                             {'override_reason': 'بازهٔ کارگاهی پذیرفته شد'})
         self.assertEqual(r.status_code, 302)
         fresh, defn = _fresh_state(self.p)
         self.assertIsNotNone(defn.approved)
@@ -157,12 +160,17 @@ class StudioBlueprintModeTest(TestCase):
         # پیام موفقیت
         msgs = [str(m) for m in r.wsgi_request._messages]
         self.assertTrue(any('تأیید' in m for m in msgs))
+        # و رویداد اورراید هم ثبت شد (رد ممیزی)
+        from geometry.models import ApprovalEvent
+        self.assertTrue(ApprovalEvent.objects.filter(
+            definition=defn, action='approve_override').exists())
 
     def test_approve_refused_when_solve_broken(self):
         """اتصال تأییدشدهٔ شکسته → تأیید از UI هم رد می‌شود (الزام §۴)."""
         bootstrap_product_blueprint(self.p)
         doc = copy.deepcopy(draft_revision(self.p).data)
-        approve_revision(self.p)              # نسخهٔ سالم تأیید شد
+        approve_revision(self.p,              # نسخهٔ سالم تأیید شد
+                         override_reason='بازهٔ کارگاهی پذیرفته شد')
         # پیش‌نویس تازه با اتصال معیوبِ «تأییدشده»
         j = next(x for x in doc['joints'] if x['status'] == 'approved')
         a_part = next(q for q in doc['parts'] if q['id'] == j['a']['part'])
@@ -183,11 +191,14 @@ class StudioBlueprintModeTest(TestCase):
         from geometry.services import get_definition
         bootstrap_product_blueprint(self.p)
         rev1 = draft_revision(self.p)
-        approve_revision(self.p, rev1)
+        # r87: بازهٔ مرزی دادهٔ واقعی → پذیرش آگاهانه با دلیل (ممیزی)
+        approve_revision(self.p, rev1,
+                         override_reason='بازهٔ کارگاهی پذیرفته شد')
         doc = copy.deepcopy(rev1.data)
         doc['params'][0]['expr'] = float(doc['params'][0]['expr']) + 10
         save_revision(self.p, doc, origin='edit')
-        approve_revision(self.p, draft_revision(self.p))
+        approve_revision(self.p, draft_revision(self.p),
+                         override_reason='بازهٔ کارگاهی پذیرفته شد')
         self.assertEqual(approved_revision(self.p).number, 2)
         r = self.client.post(reverse('product_geometry_rollback', args=[self.p.pk]),
                              {'rev': '1'})
@@ -203,7 +214,8 @@ class StudioBlueprintModeTest(TestCase):
 
     def test_draft_clear_button(self):
         bootstrap_product_blueprint(self.p)
-        approve_revision(self.p)
+        approve_revision(self.p,
+                         override_reason='بازهٔ کارگاهی پذیرفته شد')
         r = self.client.post(reverse('product_geometry_draft_clear',
                                      args=[self.p.pk]))
         self.assertEqual(r.status_code, 302)

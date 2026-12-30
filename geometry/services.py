@@ -177,6 +177,10 @@ def approve_revision(product, rev=None, user=None,
     - solve در پارامترهای پیش‌فرض سالم باشد (اتصال تأییدشدهٔ شکسته = رد)؛
     - قطعه/اتصال «proposed» (مبهم) باقی نمانده باشد — نسخه‌ای که آیتم مؤثرش
       هنوز تأییدنشده است بدون تأیید صریح وارد تولید/انتشار نمی‌شود.
+    - r87 (ایراد ۷ بازبینی): نقشه در حالت‌های مرزی (کمینه/بیشینهٔ هر پارامتر
+      بدنه و گوشه‌های ترکیبی) هم باید حل شود — هشدار مرزی شرط تأیید است،
+      نه فقط پیام پیش‌نمایش؛ نسخهٔ معیوب در اندازهٔ سفارشی مشتری بی‌صدا به
+      تولید نمی‌رسد.
 
     اورراید مدیریتی فقط با دلیل صریح؛ کاربر، دلیل و زمان در ApprovalEvent
     ثبت می‌شود (نادیده‌گرفتن هشدار بدون ردی ممنوع است)."""
@@ -190,18 +194,23 @@ def approve_revision(product, rev=None, user=None,
             'تأیید ممکن نیست؛ solve خطا دارد: '
             + '؛ '.join(e['message'] for e in res['errors'][:5]))
     errors, (parts, joints, holes) = unapproved_items(rev)
-    if errors and not override_reason:
-        raise RevisionError(
-            'تأیید ممکن نیست؛ این نسخه هنوز '
-            f'{len(parts)} قطعه، {len(joints)} اتصال و '
-            f'{len(holes)} سوراخ تأییدنشده (proposed) دارد. '
-            'ابتدا از استودیو آیتم‌ها را تأیید کنید؛ برای تأیید با '
-            'این وضعیت، «دلیل اورراید» الزامی است. '
-            + '؛ '.join(e['message'] for e in errors[:3]))
+    extremes = check_blueprint_extremes(rev.data, values=res['params'])
+    if (errors or extremes) and not override_reason:
+        head = ('تأیید ممکن نیست؛ این نسخه هنوز '
+                f'{len(parts)} قطعه، {len(joints)} اتصال و '
+                f'{len(holes)} سوراخ تأییدنشده (proposed) دارد. '
+                'ابتدا از استودیو آیتم‌ها را تأیید کنید؛ برای تأیید با '
+                'این وضعیت، «دلیل اورراید» الزامی است. '
+                + '؛ '.join(e['message'] for e in errors[:3])) if errors else (
+            'تأیید ممکن نیست؛ نقشه در حالت‌های مرزی حل نمی‌شود '
+            '(بازهٔ پارامترها یا قواعد را اصلاح کنید؛ برای پذیرش '
+            'آگاهانهٔ بازه، «دلیل اورراید» الزامی است): ')
+        raise RevisionError(head + '؛ '.join(extremes[:4]))
     defn.approved = rev
     defn.status = 'approved'
     defn.save(update_fields=['approved', 'status', 'updated_at'])
-    _log_event(defn, 'approve_override' if (errors and override_reason)
+    _log_event(defn, 'approve_override' if ((errors or extremes)
+                                            and override_reason)
                else 'approve', rev=rev, user=user,
                note=override_reason or '')
     return rev
@@ -214,7 +223,10 @@ def rollback_revision(product, target: GeometryRevision,
     r69 (ایراد ممیزی ۴): هدف باید solve-سالم باشد — گرهٔ r68 پیش از این
     فقط تولید را می‌بست و rollback نسخهٔ معیوب را فعال می‌کرد.
     گرهٔ آیتم‌های مبهم همان تأیید است (§۱۳): بازگشت به نسخه‌ای با
-    قطعه/اتصال proposed بدون اورراید رد می‌شود."""
+    قطعه/اتصال proposed بدون اورراید رد می‌شود.
+    r87: گرهٔ حالت‌های مرزی عمداً این‌جا نیست — بازگرداندنِ نسخهٔ
+    قبلاً-تأییدشده (با پذیرشِ ثبت‌شدهٔ بازه) نباید پذیرش تازه بخواهد؛
+    مرز، شرط «تأیید تازه» است نه «بازگرداندن»."""
     defn = get_definition(product)
     _check_rev(defn, target)
     res = solve(target.data)
@@ -393,28 +405,52 @@ def preview_blueprint(product, doc, given=None):
 
 
 def check_blueprint_extremes(doc, values):
-    """حل نقشه در کمینه/بیشینهٔ هر پارامتر بدنه — هشدارهای مرزی (§۷).
+    """حل نقشه در کمینه/بیشینهٔ پارامترهای بدنه — هشدارهای مرزی (§۷).
 
     برای هر پارامتری که body دارد (W/H/D)، solve در min و max آن اجرا
     می‌شود (بقیه در مقدار پیش‌فرض). خطای مرزی = هشدارِ قابل‌نمایش؛
-    اندازهٔ فعلی دست‌نخورده می‌ماند (داوری با همان solve اصلی است)."""
+    اندازهٔ فعلی دست‌نخورده می‌ماند (داوری با همان solve اصلی است).
+
+    r87 (ایراد ۷ بازبینی): ترکیب گوشه‌های چند-پارامتری هم چک می‌شود —
+    همهٔ ۲^n حالتِ (کمینه/بیشینه)×(W,H,D) با هم حل می‌شوند؛ نقشه‌ای که
+    در هر محور جداگانه سالم است اما در گوشه (W کمینه + H کمینه) می‌شکند
+    (مثلاً سوراخ ثابت درب) دیگر بی‌گزارش نمی‌ماند."""
+    from itertools import product as _iproduct
     from .core.expr import ExprError, eval_expr
     warnings = []
+    bounds = []          # [(key, body, min_v, max_v)]
     for p in doc.get('params') or []:
         key, body = p.get('key'), p.get('body')
         if not body:
             continue
-        for bound in ('min', 'max'):
-            try:
-                v = float(eval_expr(p.get(bound), dict(values or {})))
-            except (ExprError, TypeError, ValueError):
-                continue
+        try:
+            lo = float(eval_expr(p.get('min'), dict(values or {})))
+            hi = float(eval_expr(p.get('max'), dict(values or {})))
+        except (ExprError, TypeError, ValueError):
+            continue
+        if hi < lo:
+            lo, hi = hi, lo
+        bounds.append((key, body, lo, hi))
+        for bound, v in (('min', lo), ('max', hi)):
             res = solve(doc, {key: v})
             if not res['ok']:
                 msgs = '؛ '.join(e['message'] for e in res['errors'][:2])
                 warnings.append(
                     f'در {("کمینه" if bound == "min" else "بیشینه")}ٔ {body} '
                     f'({key}={v:g}) نقشه حل نمی‌شود: {msgs}')
+    # گوشه‌های چند-پارامتری: هر ترکیب (کمینه/بیشینه) از پارامترهای بدنه —
+    # تک‌محوری بالا با بقیه در پیش‌فرض چک شد؛ گوشه‌ها همهٔ محورها را هم‌زمان
+    # روی مرز می‌برند و پارازیتِ چند-پارامتری را می‌گیرند
+    if len(bounds) >= 2:
+        for combo in _iproduct(*[(lo, hi) for _, _, lo, hi in bounds]):
+            given = {b[0]: v for b, v in zip(bounds, combo)}
+            res = solve(doc, given)
+            if not res['ok']:
+                msgs = '؛ '.join(e['message'] for e in res['errors'][:2])
+                corner = '، '.join(
+                    f'{b[1]}={v:g}' for b, v in zip(bounds, combo))
+                warnings.append(f'در گوشهٔ مرزی ({corner}) نقشه حل '
+                               f'نمی‌شود: {msgs}')
     return warnings
 
 

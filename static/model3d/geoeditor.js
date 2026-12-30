@@ -1322,14 +1322,18 @@ document.getElementById('geo-save-btn').addEventListener('click', async () => {
 
 document.getElementById('geo-approve-btn').addEventListener('click', async () => {
   // §۱۲: تأیید با آیتم مبهم فقط با دلیل اورراید — ثبت‌شده در ApprovalEvent.
-  // شمارش زنده از سند جاری (ویرایش‌های ذخیره‌نشده هم دیده می‌شوند)
+  // r83: سوراخ‌ها هم آیتم‌اند؛ r87: هشدار حالت‌های مرزی هم گرهٔ تأیید است —
+  // سرور علت را صادقانه برمی‌گرداند و این‌جا شمارش زنده فقط برای هشدار
+  // زودهنگام است (ویرایش‌های ذخیره‌نشده هم دیده می‌شوند)
   const nPend =
     ((state?.doc?.parts || []).filter((p) => p.status !== 'approved')).length +
-    ((state?.doc?.joints || []).filter((j) => j.status !== 'approved')).length;
+    ((state?.doc?.joints || []).filter((j) => j.status !== 'approved')).length +
+    ((state?.doc?.parts || []).reduce(
+      (n, p) => n + (p.holes || []).filter((h) => h.status !== 'approved').length, 0));
   const body = new URLSearchParams();
   if (nPend) {
     const reason = prompt(
-      'این بازنگری ' + nPend + ' قطعه/اتصال تأییدنشده (proposed) دارد.\n' +
+      'این بازنگری ' + nPend + ' آیتم تأییدنشده (proposed) دارد.\n' +
       'تأیید فقط با دلیل اورراید ممکن است و کاربر/دلیل/زمان ثبت می‌شود.\n' +
       'دلیل را بنویسید (خالی = لغو):');
     if (reason === null || !reason.trim()) {

@@ -178,7 +178,8 @@ class OrderDrillFlowTest(TestCase):
         doc = copy.deepcopy(approved_revision(self.p).data)
         doc['params'][1]['expr'] = 2600        # H پیش‌فرض: 2000 → 2600
         save_revision(self.p, doc, origin='edit')
-        approve_revision(self.p, draft_revision(self.p))
+        approve_revision(self.p, draft_revision(self.p),
+                         override_reason='بازهٔ کارگاهی پذیرفته شد')
         self.assertEqual(approved_revision(self.p).number, first_no + 1)
         # تولید مجدد همان آیتم: پوشه پاک شده و بازخوانی می‌شود
         shutil.rmtree(order_drill_dir(item), ignore_errors=True)
