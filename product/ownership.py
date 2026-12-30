@@ -355,27 +355,25 @@ def ownership_errors(product, doc) -> list:
                 'یا قطعه را از نقشه حذف کنید')})
     if errors:
         return errors
-    # بارکد انحصاراً محصول دیگر — قطعه‌ای که فایل سالم ندارد ولی
-    # بارکدش مال ردیف BOM دیگری است هم نباید تأیید شود
-    own_part_ids = set(ProductBOM.objects.filter(
-        product=product).values_list('part_id', flat=True))
+    # بارکد خارج از BOM این محصول — مقایسه روی «رشتهٔ f3» انجام می‌شود،
+    # نه pk قطعه: دو محصول می‌توانند کاتالوگ هم‌نام داشته باشند (ردیف‌های
+    # مستقل با f3 یکسان). بارکدی که در ردیف‌های BOM این محصول نیست و به
+    # BOM دیگری تعلق دارد = قطعهٔ محصول دیگر.
     from .models import Part
+    allowed_barcodes = own['barcodes']
     for p in doc.get('parts') or []:
         pid = p.get('id') or ''
         bc = (p.get('barcode') or '').strip()
-        if not bc:
+        if not bc or bc in allowed_barcodes:
             continue
-        part = Part.objects.filter(f3=bc).first()
-        if part is None or part.pk in own_part_ids:
-            continue
-        other = (ProductBOM.objects.filter(part=part)
-                 .exclude(product=product)
+        other = (ProductBOM.objects
+                 .filter(part__f3=bc).exclude(product=product)
                  .select_related('product').first())
-        if other is not None:
-            errors.append({'where': f'parts[{pid}]', 'message': (
-                f'بارکد «{bc}» قطعهٔ «{p.get("name") or pid}» به BOM '
-                f'محصول «{other.product.name}» هم تعلق دارد و در BOM '
-                'این محصول نیست — قطعهٔ محصول دیگر قابل تأیید نیست')})
+        name = other.product.name if other is not None else '—'
+        errors.append({'where': f'parts[{pid}]', 'message': (
+            f'بارکد «{bc}» قطعهٔ «{p.get("name") or pid}» در BOM این '
+            f'محصول نیست (به محصول «{name}» تعلق دارد) — قطعهٔ محصول '
+            'دیگر قابل تأیید نیست')})
     return errors
 
 
