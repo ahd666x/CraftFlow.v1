@@ -239,6 +239,18 @@ def match_bom(panels: list[ArcPanel], product, ownership=None):
         # (پیش از این: تطبیق ابعادی ±۱میلی‌متر فایل‌های بی‌بارکد را
         #  می‌چسباند — علت ریشه‌ای اختلاط محصولات؛ حذف شد. کاندید ابعادی
         #  فقط در گزارش مالکیت می‌آید: ambiguous.)
+        # ۲-ب) مانیفست: اعلان صریح طراح — فایل مالک به ردیف اعلام‌شده
+        # می‌چسبد (تصمیم انسانی ثبت‌شده، نه انتخاب موتور)
+        if hit is None:
+            fo = next((f for f in ownership['files']
+                       if f['file'] == pn.file_id), None)
+            if fo and fo.get('method') == 'manifest' and fo.get('part_id'):
+                for i, part in entries:
+                    if i in used or part.pk != fo['part_id']:
+                        continue
+                    hit = (i, part)
+                    via = 'manifest'
+                    break
         if hit is not None:
             i, part = hit
             used.add(i)

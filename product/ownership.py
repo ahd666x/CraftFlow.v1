@@ -333,9 +333,10 @@ def ownership_errors(product, doc) -> list:
 
     خروجی: [{'where', 'message'}] — همان ساختار خطاهای دیگر گره."""
     from .models import ProductBOM
+    from .drill_archive import list_scx
     if not isinstance(doc, dict):
         return []
-    own = resolve_product_archive_files(product)
+    own = resolve_product_archive_files(product, files=list_scx())
     if not own['files']:
         return []            # آرشیو خالی — شاهدی برای مالکیت نیست
     allowed = own['allowed']

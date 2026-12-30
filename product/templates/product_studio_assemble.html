@@ -270,10 +270,46 @@
         <h5 class="mb-0">تحلیل آرشیو سوراخکاری</h5>
         <div class="ms-auto d-flex gap-2 small">
           <span class="badge bg-light text-dark">{{ archive_report.files_found }} فایل scx</span>
+          {% if archive_report.ownership.summary %}
+          <span class="badge bg-success">مال: {{ archive_report.ownership.summary.included }}</span>
+          {% if archive_report.ownership.summary.ambiguous %}
+          <span class="badge bg-warning text-dark">مبهم: {{ archive_report.ownership.summary.ambiguous }}</span>
+          {% endif %}
+          {% if archive_report.ownership.summary.out_of_scope %}
+          <span class="badge bg-danger">خارج از محدوده: {{ archive_report.ownership.summary.out_of_scope }}</span>
+          {% endif %}
+          {% if archive_report.ownership.summary.corrupt %}
+          <span class="badge bg-secondary">خراب: {{ archive_report.ownership.summary.corrupt }}</span>
+          {% endif %}
+          {% endif %}
           <span class="badge bg-warning text-dark">{{ archive_report.warnings|length }} هشدار</span>
         </div>
       </div>
       <div class="card-body p-2">
+        {% if archive_report.ownership.summary %}
+        <div class="alert alert-warning py-2 px-3 small mb-2">
+          <strong>مالکیت فایل‌ها پیش از تحلیل هندسی تعیین شد</strong> —
+          {{ archive_report.ownership.summary.included }} فایل متعلق به این محصول وارد هندسه شد
+          {% if archive_report.ownership.summary.ambiguous or archive_report.ownership.summary.out_of_scope or archive_report.ownership.summary.corrupt %}
+          و بقیه بیرون ماندند (فایل مبهم/خارج از محدوده هرگز وارد هندسه نمی‌شود — تشابه ابعادی مالکیت نیست):
+          <ul class="ps-3 mb-0 mt-1">
+            {% for f in archive_report.ownership.ambiguous %}
+            <li>مبهم — <span dir="ltr">{{ f.file }}</span>: {{ f.reason }}{% if f.candidates %} (کاندیدها: {% for c in f.candidates %}{{ c.name|default:c.barcode }}{% if not forloop.last %}، {% endif %}{% endfor %}){% endif %}</li>
+            {% endfor %}
+            {% for f in archive_report.ownership.out_of_scope %}
+            <li class="text-danger">خارج از محدوده — <span dir="ltr">{{ f.file }}</span>: {{ f.reason }}</li>
+            {% endfor %}
+            {% for f in archive_report.ownership.corrupt %}
+            <li class="text-secondary">خراب — <span dir="ltr">{{ f.file }}</span>: {{ f.reason }}</li>
+            {% endfor %}
+          </ul>
+          {% if archive_report.ownership.parts_without_file %}
+          <div class="mt-1 text-secondary">ردیف‌های BOM بدون فایل مالک: {% for r in archive_report.ownership.parts_without_file %}<span dir="ltr">{{ r.barcode }}</span> ({{ r.name }}){% if not forloop.last %}، {% endif %}{% endfor %}</div>
+          {% endif %}
+          {% else %} — هیچ فایل مبهم/خارجی نبود.
+          {% endif %}
+        </div>
+        {% endif %}
         <div class="row g-2">
           <div class="col-lg-7">
             <table class="table table-sm table-striped mb-0">

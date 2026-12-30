@@ -106,7 +106,8 @@ def fr_x(pn):
 
 
 def _part_status(pn):
-    if pn.matched_by in ('barcode', 'bom'):
+    if pn.matched_by in ('barcode', 'bom', 'manifest'):
+        # مانیفست = اعلان صریح طراح؛ مثل بارکد دقیق قابل تأیید خودکار است
         return 'approved', 'auto'
     return 'proposed', 'auto'
 
