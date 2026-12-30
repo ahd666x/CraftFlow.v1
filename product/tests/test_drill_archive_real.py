@@ -94,7 +94,12 @@ class LaundryRolesTests(SimpleTestCase):
 
         class Product:
             bom = Bom()
-        match_bom(self.panels, Product())
+        # مالکیت صریح (تست آفلاین): همهٔ فایل‌ها مال فرض می‌شوند — هدفِ
+        # این تست تشخیص نقش از هندسه است، نه مالکیت (P0: مالکیت واقعی
+        # در test_ownership_isolation با DB واقعی اثبات می‌شود)
+        ownership = {'allowed': {pn.file_id for pn in self.panels},
+                     'files': [], 'barcodes': set(), 'summary': {}}
+        match_bom(self.panels, Product(), ownership=ownership)
         for pn in self.panels:
             if pn.file_id.startswith('km6.398.0x250'):
                 pn.part_name = 'کلاف کشو'

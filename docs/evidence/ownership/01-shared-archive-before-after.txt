@@ -1,0 +1,22 @@
+# شواهد P0 اختلاط — قبل (کامیت db775495) / بعد (این شاخه)
+# اجرا: python /tmp/evidence_*.py روی دیتابیس dev محصول repro-km1 (دایان ۳۲)
+# آرشیو مشترک: data/repro_shared_archive = 16 فایل dayan32(km1) + 23 فایل laundry(km6) + km5.2000.0x600.0.1
+
+═══ ۱) آرشیو مشترک کامل (۴۰ فایل) ═══
+--- قبل (db775495) ---
+== PRE-FIX (db775495) ==
+files: 40 panels: 41
+body: W=320.0 H=2000.0 D=600.0 T=16.0
+km6 panels: 23 | km5 panels: 1
+conns total: 42 | km6-involved: 0
+  km5: km5.2000.0x600.0.1 role= alt matched_by=  part= None
+panel prefixes: {'32': 16, 'km5': 1, 'km6': 23, 'bom': 1}
+== POST-FIX (main) ==
+files: 40 panels: 17
+body: W=320.0 H=2000.0 D=600.0 T=16.0
+ownership summary: {'total': 40, 'included': 16, 'barcode': 14, 'barcode_version': 2, 'manifest': 0, 'ambiguous': 1, 'out_of_scope': 23, 'corrupt': 0}
+km6 panels: 0 | km5 panels: 0
+conns total: 42
+  ambiguous: km5.2000.0x600.0.1 | candidates: ['32.60.200.2000.0x600.0.1', '32.60.200.2000.0x600.0.2']
+out_of_scope: 23 (همه km6)
+panel prefixes: {'32': 16, 'bom': 1}

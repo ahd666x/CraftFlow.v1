@@ -182,22 +182,32 @@ class DetectionTests(SimpleTestCase):
         self.assertEqual(roles['km6.398.0x60.0.21'], 'post')
         self.assertEqual(roles['km6.622.5x430.0.2'], 'door')
 
-    def test_match_by_barcode_then_size(self):
+    def test_match_by_barcode_never_by_size(self):
+        """P0 (اختلاط): فقط بارکد گره می‌زند؛ هم‌بعدیِ بدون بارکد هرگز.
+
+        فایل دوم هم‌بعدِ ردیفِ بی‌بارکد است — پیش از این با تطبیق ابعادی
+        می‌چسبید (و در آرشیو مشترک، فایل محصول دیگر را می‌آورد!)؛ حالا
+        بی‌قطعه می‌ماند و ابهام مالکیت گزارش می‌شود."""
         panels = self._panels()
         bom = FakeBom([
             ('km6.1900.0x400.0.0', 'وادار', 'وادار', 400.0, 1900.0, 16),
             ('', 'وادار', 'وادار', 400.0, 1900.0, 16),
             ('', 'کف', 'کف', 398.0, 400.0, 16),
         ])
-        _entries, left_files, left_parts = match_bom(panels, bom)
+        ownership = {'allowed': {pn.file_id for pn in panels},
+                     'files': [], 'barcodes': set(), 'summary': {}}
+        _entries, left_files, left_parts = match_bom(
+            panels, bom, ownership=ownership)
         by_id = {pn.file_id: pn for pn in panels}
         self.assertEqual(by_id['km6.1900.0x400.0.0'].part_name, 'وادار')
         self.assertEqual(by_id['km6.1900.0x400.0.0'].barcode,
                          'km6.1900.0x400.0.0')
-        self.assertEqual(by_id['km6.1900.0x400.0.1'].part_name, 'وادار')
-        self.assertEqual(by_id['km6.400.0x398.0.4'].part_name, 'کف')
-        self.assertEqual(len(left_files), 4)   # بقیه فایل‌ها بدون قطعه
-        self.assertEqual(len(left_parts), 0)
+        # هم‌بعدِ بی‌بارکد: هیچ گره‌ای
+        self.assertEqual(by_id['km6.1900.0x400.0.1'].part_name, '')
+        self.assertIsNone(by_id['km6.1900.0x400.0.1'].part)
+        self.assertEqual(by_id['km6.400.0x398.0.4'].part_name, '')
+        self.assertEqual(len(left_files), 6)   # همهٔ فایل‌ها به‌جز بارکدی
+        self.assertEqual(len(left_parts), 2)  # دو ردیف بی‌بارکد مانده‌اند
 
     def test_connection_from_hole_coincidence(self):
         """کانال لبهٔ پاسنگ + پایهٔ هم‌محور روی وادار = اتصال سالم؛
@@ -214,7 +224,9 @@ class DetectionTests(SimpleTestCase):
             pn.holes.append(_pocket(30.0, 398.0, '1'))
             pn.holes.append(_drill(30.0, 363.0, 15.0, 14.0))
         bom = FakeBom([(pn.file_id, '', '', 0, 0, 16) for pn in panels])
-        match_bom(panels, bom)
+        ownership = {'allowed': {pn.file_id for pn in panels},
+                     'files': [], 'barcodes': set(), 'summary': {}}
+        match_bom(panels, bom, ownership=ownership)
         detect_roles(panels)
         for pn in panels:
             pn.name = pn.label = pn.file_id
@@ -231,7 +243,9 @@ class DetectionTests(SimpleTestCase):
         panels2[5].holes.append(_pocket(0.0, 70.0, '4'))
         panels2[5].holes.append(_drill(35.0, 70.0, 15.0, 14.0))
         bom2 = FakeBom([(pn.file_id, '', '', 0, 0, 16) for pn in panels2])
-        match_bom(panels2, bom2)
+        ownership2 = {'allowed': {pn.file_id for pn in panels2},
+                      'files': [], 'barcodes': set(), 'summary': {}}
+        match_bom(panels2, bom2, ownership=ownership2)
         detect_roles(panels2)
         for pn in panels2:
             pn.name = pn.label = pn.file_id

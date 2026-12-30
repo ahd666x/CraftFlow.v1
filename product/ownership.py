@@ -357,9 +357,9 @@ def ownership_errors(product, doc) -> list:
         return errors
     # بارکد خارج از BOM این محصول — مقایسه روی «رشتهٔ f3» انجام می‌شود،
     # نه pk قطعه: دو محصول می‌توانند کاتالوگ هم‌نام داشته باشند (ردیف‌های
-    # مستقل با f3 یکسان). بارکدی که در ردیف‌های BOM این محصول نیست و به
-    # BOM دیگری تعلق دارد = قطعهٔ محصول دیگر.
-    from .models import Part
+    # مستقل با f3 یکسان). فقط وقتی خطاست که بارکد به‌راستی متعلق به BOM
+    # «محصول دیگری» باشد (شواهد قطعی)؛ بارکدی که در هیچ BOM نیست = سند
+    # دست‌ساز طراح (بارکد آزاد) — مالکیتِ هیچ محصولی را نقض نمی‌کند.
     allowed_barcodes = own['barcodes']
     for p in doc.get('parts') or []:
         pid = p.get('id') or ''
@@ -369,11 +369,12 @@ def ownership_errors(product, doc) -> list:
         other = (ProductBOM.objects
                  .filter(part__f3=bc).exclude(product=product)
                  .select_related('product').first())
-        name = other.product.name if other is not None else '—'
+        if other is None:
+            continue          # بارکد متعلق به هیچ محصول دیگری نیست
         errors.append({'where': f'parts[{pid}]', 'message': (
             f'بارکد «{bc}» قطعهٔ «{p.get("name") or pid}» در BOM این '
-            f'محصول نیست (به محصول «{name}» تعلق دارد) — قطعهٔ محصول '
-            'دیگر قابل تأیید نیست')})
+            f'محصول نیست و به محصول «{other.product.name}» تعلق دارد — '
+            'قطعهٔ محصول دیگر قابل تأیید نیست')})
     return errors
 
 

@@ -1,0 +1,30 @@
+# شواهد P0 اختلاط — بازنگری پاک km1 + گره‌های مالکیت روی بازنگری آلودهٔ قدیمی
+# دیتابیس dev: repro-km1 (بازتولید دایان ۳۲)؛ آرشیو مشترک data/repro_shared_archive
+# اجرا: python /tmp/km1_clean_revision.py و python /tmp/gate_old_rev.py
+
+═══ ساخت بازنگری پاک ═══
+BEFORE: last draft #5: 15 parts, 42 joints
+BEFORE: foreign parts in old draft: 0
+AFTER: new draft #6 created
+bootstrap report: parts=15 joints=42 approved_parts=13 errors=0
+AFTER: foreign parts in new draft: 0
+AFTER: ownership summary: {'total': 40, 'included': 16, 'barcode': 14, 'barcode_version': 2, 'manifest': 0, 'ambiguous': 1, 'out_of_scope': 23, 'corrupt': 0}
+AFTER: merge (manual edits carried): {'parts': [], 'joints': [], 'holes': [], 'instances': []}
+CLEAN REVISION #7 approved & published
+machine files: n=17 errors=0 revision=7 source=approved_direct
+foreign files in production set: 0
+GATE on old contaminated rev: BLOCKED — تأیید ممکن نیست؛ نقشه در حالت‌های مرزی حل نمی‌شود (بازهٔ پارامترها یا قواعد را اصلاح کنید؛ برای پذیرش آگاهانهٔ
+
+═══ گره‌ها روی بازنگری آلودهٔ #۱ (۳۸ قطعه / ۲۳ خارجی) ═══
+rev#1: parts=38 foreign=23
+GATE (with extremes override): تأیید ممکن نیست؛ این نسخه قطعه‌ای دارد که به فایلِ متعلق به محصول دیگر ارجاع می‌دهد: قطعه «km6.1900.0x400.0.0» به فایل «km6.1900.0
+PUBLISH GATE: انتشار ممکن نیست؛ نسخهٔ تأییدشدهٔ فعلی قطعه‌ای دارد که به فایلِ متعلق به محصول دیگر ارجاع می‌دهد: قطعه «km6.1900.0x400.0.0» به فای
+MACHINE GATE: قطعهٔ «melamin 2000.0x600.0 ۲» هنوز تأیید نشده (proposed) — پیش از تولید فایل، از استودیو تأییدش کنید
+
+──────────────────────────────────────────────────────────────────────
+توضیح: خط «GATE on old contaminated rev» در بخش اول به پیش‌نویسِ
+«پاکِ» شروعِ همان اجرا مربوط است (در اجراهای قبل از آن، بازنگری آلوده
+جابه‌جا شده بود)؛ اثبات گره روی بازنگری واقعاً آلوده (#۱) در بخش دوم
+است: تأیید حتی با «دلیل اورراید» رد می‌شود، انتشار رد، تولید بسته.
+وضعیت نهایی دیتابیس dev: approved = published = بازنگری پاک #۷؛
+تولید فایل ۱۷تایی بدون هیچ فایل km5/km6.

@@ -557,11 +557,14 @@ def _role_of_name(name: str) -> str | None:
 
 
 def _body_dims(panels):
-    """(H, D, T, IW, W) از نقش‌های تشخیص‌داده‌شده."""
+    """(H, D, T, IW, W) از نقش‌های تشخیص‌داده‌شده.
+
+    صحنهٔ خالی (هیچ پنل مالکی وارد نشده) = مقادیر پیش‌فرض؛ کرش نه."""
     sides = [pn for pn in panels if pn.role == 'panel_v']
     H = max((max(pn.length, pn.width) for pn in sides), default=1800.0)
     D = max((min(pn.length, pn.width) for pn in sides), default=400.0)
-    T = Counter(pn.thickness for pn in panels).most_common(1)[0][0]
+    t_common = Counter(pn.thickness for pn in panels).most_common(1)
+    T = t_common[0][0] if t_common else T_DEF
     dims = Counter()
     for pn in panels:
         if pn.role not in ('bottom', 'top', 'shelf', 'post', 'back_rail'):
@@ -1509,8 +1512,12 @@ def analyze(product):
     # فقط مجموعهٔ مجاز وارد مراحل هندسی می‌شود (Fail Closed)
     panels = [pn for pn in panels if pn.file_id in own['allowed']]
     entries, left_files, left_parts = match_bom(panels, product, ownership=own)
-    detect_roles(panels)
-    version_notes = _select_versions(panels, entries)
+    version_notes = []
+    if panels:
+        # صحنهٔ خالی (هیچ فایل مالکی — مثلاً محصول بدون بارکدِ آرشیوی):
+        # مراحل هندسی اجرا نمی‌شوند؛ گزارش مالکیت صادقانه می‌ماند
+        detect_roles(panels)
+        version_notes = _select_versions(panels, entries)
     # پشت‌کارهای ۳میل فقط در BOM هستند (فایل scx ندارند)
     thin_parts = []
     for part in left_parts:

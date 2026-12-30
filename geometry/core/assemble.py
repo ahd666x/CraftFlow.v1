@@ -409,7 +409,9 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None,
             row = bom_row_map.get(g['part'].pk)
             if row is not None:
                 part_doc['bom_row_id'] = row
-        if first.matched_by in ('size', 'family', 'barcode_family'):
+        if first.matched_by in ('family', 'barcode_family'):
+            # (P0: 'size' حذف شد — تطبیق ابعادی دیگر وجود ندارد؛ فقط
+            #  روابط بارکدی به قطعه می‌چسبند و ابهام خانوادگی گزارش می‌شود)
             part_doc['needs_confirmation'] = True
             if first.matched_by == 'barcode_family':
                 # پیشوند/پسوند بارکد — فقط پیشنهاد؛ کاندید = ردیف‌های
@@ -417,13 +419,11 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None,
                 cands = _family_candidates(first, an['entries']) or [
                     {'barcode': first.barcode, 'name': 'خانوادهٔ بارکد',
                      'size': f'{first.length:g}×{first.width:g}'}]
-            elif first.matched_by == 'family':
+            else:
                 # خودش ردیف آزاد ندارد؛ کاندید = ردیف‌های هم‌اندازهٔ BOM
                 cands = _size_candidates(first, an['entries'])
                 cands = [{'barcode': first.barcode, 'name': 'خانوادهٔ بارکد',
                           'size': f'{first.length:g}×{first.width:g}'}] + cands
-            else:
-                cands = _size_candidates(first, an['entries'])
             ambiguity.append({'part': pid, 'name': first.name,
                               'file': first.file_id,
                               'kind': first.matched_by,
