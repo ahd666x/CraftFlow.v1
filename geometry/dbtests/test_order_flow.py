@@ -29,6 +29,18 @@ FIX = Path(__file__).resolve().parents[2] / 'product' / 'tests' / 'fixtures' / '
 def _orders_root() -> Path:
     return Path(settings.DATA_DIR) / 'geometry' / 'orders'
 
+def _isolated_data_dir(testcase):
+    """DATA_DIR موقت برای تست‌های فایل سفارش — تولید فایل تست نباید
+    پوشهٔ سفارش‌های محیط توسعه را پاک کند (رفتار قبلی: rmtree روی
+    data/geometry/orders واقعی)."""
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix='cf-orddata-')
+    ov = override_settings(DATA_DIR=tmp)
+    ov.enable()
+    testcase.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+    testcase.addCleanup(ov.disable)
+    return tmp
+
 
 def _product(cut_names, sample, slug):
     from product.cut_import import materialize_cutlists, parse_cutlist
@@ -70,8 +82,8 @@ class OrderDrillFlowTest(TestCase):
     """سفارش ۳۲×۶۰×۲۲۰ روی کمد واقعی — سوراخ‌کاری ۲۲۰۰ تولید می‌شود."""
 
     def setUp(self):
-        # پوشهٔ فایل‌های سفارش خالی شود — pk آیتم در rollback تست دوباره
-        # استفاده می‌شود ولی فایل‌ها روی دیسک می‌مانند
+        # DATA_DIR موقت — فایل‌های تولیدی تست، محیط توسعه را نمی‌شکند
+        _isolated_data_dir(self)
         shutil.rmtree(_orders_root(), ignore_errors=True)
         self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'm6-dayan32')
         bootstrap_product_blueprint(self.p)
@@ -367,6 +379,8 @@ class DrillScanDeliveryTest(TestCase):
     SHELF_BC = '32.60.200.581.0x288.0.7'   # طبقهٔ ثابت (۶ کانال الیت)
 
     def setUp(self):
+        # DATA_DIR موقت — فایل‌های تولیدی تست، محیط توسعه را نمی‌شکند
+        _isolated_data_dir(self)
         shutil.rmtree(_orders_root(), ignore_errors=True)
         # طبقهٔ ×۳ در BOM ولی یک فایل دریل — همان سناریوی نمونه‌های مازاد
         from .test_bootstrap_instances import _tmp_copy

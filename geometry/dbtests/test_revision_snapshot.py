@@ -35,6 +35,17 @@ def _orders_root_path() -> Path:
     return Path(settings.DATA_DIR) / 'geometry' / 'orders'
 
 
+def _isolated_data_dir(testcase):
+    """DATA_DIR موقت — فایل‌های تولیدی تست، محیط توسعه را نمی‌شکند."""
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix='cf-snapdata-')
+    ov = override_settings(DATA_DIR=tmp)
+    ov.enable()
+    testcase.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+    testcase.addCleanup(ov.disable)
+    return tmp
+
+
 def _product(cut_names, sample, slug):
     from product.cut_import import materialize_cutlists, parse_cutlist
     from product.models import Product, ProductCategory
@@ -53,7 +64,7 @@ class RevisionSnapshotTest(TestCase):
     """جریان کامل سبد → سفارش → تولید با نسخهٔ پین‌شدهٔ مشتری."""
 
     def setUp(self):
-        shutil.rmtree(_orders_root_path(), ignore_errors=True)
+        _isolated_data_dir(self)
         self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'snap-dayan32')
         bootstrap_product_blueprint(self.p)
         from geometry.dbtests._helpers import approve_all_blueprint_items
@@ -340,3 +351,49 @@ class RevisionSnapshotTest(TestCase):
         r = self.client.get(reverse('product_model3d_json', args=[p2.slug]))
         self.assertEqual(r.status_code, 403)
         self.assertEqual(r.json()['error']['code'], 'not_published')
+
+    # ── زنجیرهٔ کامل §۸: پیکربندی → سبد → ثبت → اسکن ایستگاه ─────────
+
+    def test_full_chain_config_to_scan(self):
+        """زنجیرهٔ یکپارچهٔ تولید (مأموریت §۸، تست‌های C): مشتری طبقهٔ ثابت
+        را ۷۰۰ می‌چیند و ارتفاع ۲۲۰ می‌خرد؛ سفارش؛ فایل همان اندازه و همان
+        پیکربندی؛ اسکن ایستگاه سوراخ‌کاری همان فایل آیتم را می‌دهد."""
+        self._add({'thick': 16, 'plinth': 60, 'shelf1_y': 700}, height=220)
+        self._checkout()
+        order, item = self._order_with_item()
+        order.generate_tasks()
+
+        from product.models import ProductionTask
+        ProductionTask.objects.filter(order_item=item,
+                                      station_name='dr').update(status='pending')
+        task = ProductionTask.objects.get(
+            order_item=item, station_name='dr',
+            part__base_part__f3='32.60.200.581.0x288.0.7')
+        # BOM طبیعی دایان۳۲: هر فایل یک ردیف کمّیتِ ۱ — نوبت‌دهی
+        # چندنمونه‌ایِ هم‌بارکد در DrillScanDeliveryTest اثبات شده است.
+        self.assertEqual(task.quantity, 1)
+
+        # اسکن → فایل همان آیتم، از پیکربندی مشتری (کارگر ایستگاه dr)
+        from django.contrib.auth.models import Group, User
+        from product.models import WorkerProfile
+        worker = User.objects.create_user('snap_dr', 'dr@b.c', 'x')
+        worker.groups.add(Group.objects.get_or_create(name='1')[0])
+        WorkerProfile.objects.create(user=worker, stage='dr')
+        self.client.force_login(worker)
+        from geometry.order_flow import order_drill_report
+        r = self.client.post(reverse('scan_part_dr'),
+                              {'barcode': task.part.f3})
+        self.assertEqual(r.status_code, 200, r.content)
+        data = r.json()
+        self.assertTrue(data['success'], data)
+        self.assertIn('/dr/order-file/', data['download_url'])
+        fname = data['download_url'].rstrip('/').split('/')[-1]
+        self.assertIn(fname, data['message'])
+        manifest = order_drill_report(item)
+        self.assertEqual(manifest['params']['shelf1_y'], 700)
+        self.assertEqual(manifest['params']['H'], 2200.0)
+        self.assertEqual(manifest['revision_source'], 'order_pin')
+        # اسکن دوم: دیگر در صف نیست
+        r = self.client.post(reverse('scan_part_dr'),
+                             {'barcode': task.part.f3})
+        self.assertEqual(r.status_code, 404)

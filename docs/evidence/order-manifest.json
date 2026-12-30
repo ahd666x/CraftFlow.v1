@@ -1,0 +1,2361 @@
+{
+  "family": "blueprint",
+  "fid": "32.60.220",
+  "revision": 8,
+  "params": {
+    "W": 320.0,
+    "H": 2200.0,
+    "D": 600.0,
+    "thick": 16.0,
+    "plinth": 60.0,
+    "shelf1_y": 540.0
+  },
+  "bounds": {
+    "w": 320.0,
+    "h": 2200.0,
+    "d": 600.0
+  },
+  "rule": "هر اتصال = ۳ سوراخ: ۲ روی یک قطعه + ۱ روی قطعهٔ عمود (پیچ الیت) — مختصات محلی، از نقشهٔ نسخه‌دار",
+  "connections": [
+    {
+      "id": "j1",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۱ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۱",
+        "inst": "p_32_60_200_288_0x250_0_10",
+        "file": "32.60.220.250.0x288.0.0",
+        "holes": [
+          {
+            "x": 50.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 50.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 276.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j2",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۱ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۱",
+        "inst": "p_32_60_200_288_0x250_0_10",
+        "file": "32.60.220.250.0x288.0.0",
+        "holes": [
+          {
+            "x": 200.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 200.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 126.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j3",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۱ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۱",
+        "inst": "p_32_60_200_288_0x250_0_10",
+        "file": "32.60.220.250.0x288.0.0",
+        "holes": [
+          {
+            "x": 50.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 50.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 1924.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j4",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۱ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۱",
+        "inst": "p_32_60_200_288_0x250_0_10",
+        "file": "32.60.220.250.0x288.0.0",
+        "holes": [
+          {
+            "x": 200.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 200.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 2074.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j5",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۱ ↔ melamin 600.0x288.0 ۱",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۱",
+        "inst": "p_32_60_200_288_0x250_0_10",
+        "file": "32.60.220.250.0x288.0.0",
+        "holes": [
+          {
+            "x": 250.0,
+            "y": 50.0,
+            "kind": "pocket",
+            "face": "3",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 215.0,
+            "y": 50.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 600.0x288.0 ۱",
+        "inst": "p_32_60_200_600_0x288_0_0",
+        "file": "32.60.220.600.0x288.0.0",
+        "holes": [
+          {
+            "x": 592.0,
+            "y": 50.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j6",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۱ ↔ melamin 600.0x288.0 ۱",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۱",
+        "inst": "p_32_60_200_288_0x250_0_10",
+        "file": "32.60.220.250.0x288.0.0",
+        "holes": [
+          {
+            "x": 250.0,
+            "y": 238.0,
+            "kind": "pocket",
+            "face": "3",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 215.0,
+            "y": 238.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 600.0x288.0 ۱",
+        "inst": "p_32_60_200_600_0x288_0_0",
+        "file": "32.60.220.600.0x288.0.0",
+        "holes": [
+          {
+            "x": 592.0,
+            "y": 238.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j7",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۲ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۲",
+        "inst": "p_32_60_200_288_0x250_0_11",
+        "file": "32.60.220.250.0x288.0.1",
+        "holes": [
+          {
+            "x": 50.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 50.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 1934.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j8",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۲ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۲",
+        "inst": "p_32_60_200_288_0x250_0_11",
+        "file": "32.60.220.250.0x288.0.1",
+        "holes": [
+          {
+            "x": 200.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 200.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 1784.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j9",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۲ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۲",
+        "inst": "p_32_60_200_288_0x250_0_11",
+        "file": "32.60.220.250.0x288.0.1",
+        "holes": [
+          {
+            "x": 50.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 50.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 266.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j10",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۲ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۲",
+        "inst": "p_32_60_200_288_0x250_0_11",
+        "file": "32.60.220.250.0x288.0.1",
+        "holes": [
+          {
+            "x": 200.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 200.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 416.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j11",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۲ ↔ melamin 600.0x288.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۲",
+        "inst": "p_32_60_200_288_0x250_0_11",
+        "file": "32.60.220.250.0x288.0.1",
+        "holes": [
+          {
+            "x": 0.0,
+            "y": 50.0,
+            "kind": "pocket",
+            "face": "4",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 35.0,
+            "y": 50.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 600.0x288.0 ۲",
+        "inst": "p_32_60_200_600_0x288_0_4",
+        "file": "32.60.220.600.0x288.0.1",
+        "holes": [
+          {
+            "x": 592.0,
+            "y": 50.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j12",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۲ ↔ melamin 600.0x288.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۲",
+        "inst": "p_32_60_200_288_0x250_0_11",
+        "file": "32.60.220.250.0x288.0.1",
+        "holes": [
+          {
+            "x": 0.0,
+            "y": 238.0,
+            "kind": "pocket",
+            "face": "4",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 35.0,
+            "y": 238.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 600.0x288.0 ۲",
+        "inst": "p_32_60_200_600_0x288_0_4",
+        "file": "32.60.220.600.0x288.0.1",
+        "holes": [
+          {
+            "x": 592.0,
+            "y": 238.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j13",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۳ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۳",
+        "inst": "p_32_60_200_288_0x250_0_9",
+        "file": "32.60.220.250.0x288.0.2",
+        "holes": [
+          {
+            "x": 50.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 50.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 925.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j14",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۳ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۳",
+        "inst": "p_32_60_200_288_0x250_0_9",
+        "file": "32.60.220.250.0x288.0.2",
+        "holes": [
+          {
+            "x": 200.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 200.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 1075.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j15",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۳ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۳",
+        "inst": "p_32_60_200_288_0x250_0_9",
+        "file": "32.60.220.250.0x288.0.2",
+        "holes": [
+          {
+            "x": 50.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 50.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 1275.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j16",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x250.0 ۳ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x250.0 ۳",
+        "inst": "p_32_60_200_288_0x250_0_9",
+        "file": "32.60.220.250.0x288.0.2",
+        "holes": [
+          {
+            "x": 200.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 200.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 1125.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j17",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x60.0 ۱ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 1.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x60.0 ۱",
+        "inst": "p_32_60_200_288_0x60_0_12",
+        "file": "32.60.220.60.0x288.0.0",
+        "holes": [
+          {
+            "x": 30.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 30.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 30.0,
+            "y": 9.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j18",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x60.0 ۱ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 1.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x60.0 ۱",
+        "inst": "p_32_60_200_288_0x60_0_12",
+        "file": "32.60.220.60.0x288.0.0",
+        "holes": [
+          {
+            "x": 30.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 30.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 2170.0,
+            "y": 9.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j19",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x60.0 ۱ ↔ melamin 600.0x288.0 ۱",
+      "status": {
+        "dist_mm": 1.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x60.0 ۱",
+        "inst": "p_32_60_200_288_0x60_0_12",
+        "file": "32.60.220.60.0x288.0.0",
+        "holes": [
+          {
+            "x": 0.0,
+            "y": 70.0,
+            "kind": "pocket",
+            "face": "4",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 35.0,
+            "y": 70.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 600.0x288.0 ۱",
+        "inst": "p_32_60_200_600_0x288_0_0",
+        "file": "32.60.220.600.0x288.0.0",
+        "holes": [
+          {
+            "x": 9.0,
+            "y": 70.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j20",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x60.0 ۱ ↔ melamin 600.0x288.0 ۱",
+      "status": {
+        "dist_mm": 1.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x60.0 ۱",
+        "inst": "p_32_60_200_288_0x60_0_12",
+        "file": "32.60.220.60.0x288.0.0",
+        "holes": [
+          {
+            "x": 0.0,
+            "y": 218.0,
+            "kind": "pocket",
+            "face": "4",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 35.0,
+            "y": 218.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 600.0x288.0 ۱",
+        "inst": "p_32_60_200_600_0x288_0_0",
+        "file": "32.60.220.600.0x288.0.0",
+        "holes": [
+          {
+            "x": 9.0,
+            "y": 218.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j21",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x60.0 ۲ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x60.0 ۲",
+        "inst": "p_32_60_200_288_0x60_0_13",
+        "file": "32.60.220.60.0x288.0.1",
+        "holes": [
+          {
+            "x": 30.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 30.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 30.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j22",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x60.0 ۲ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x60.0 ۲",
+        "inst": "p_32_60_200_288_0x60_0_13",
+        "file": "32.60.220.60.0x288.0.1",
+        "holes": [
+          {
+            "x": 30.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 30.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 2170.0,
+            "y": 592.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j23",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x60.0 ۲ ↔ melamin 600.0x288.0 ۱",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x60.0 ۲",
+        "inst": "p_32_60_200_288_0x60_0_13",
+        "file": "32.60.220.60.0x288.0.1",
+        "holes": [
+          {
+            "x": 0.0,
+            "y": 70.0,
+            "kind": "pocket",
+            "face": "4",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 35.0,
+            "y": 70.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 600.0x288.0 ۱",
+        "inst": "p_32_60_200_600_0x288_0_0",
+        "file": "32.60.220.600.0x288.0.0",
+        "holes": [
+          {
+            "x": 592.0,
+            "y": 70.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j24",
+      "kind": "confirmat",
+      "desc": "melamin 288.0x60.0 ۲ ↔ melamin 600.0x288.0 ۱",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 288.0x60.0 ۲",
+        "inst": "p_32_60_200_288_0x60_0_13",
+        "file": "32.60.220.60.0x288.0.1",
+        "holes": [
+          {
+            "x": 0.0,
+            "y": 218.0,
+            "kind": "pocket",
+            "face": "4",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 35.0,
+            "y": 218.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 600.0x288.0 ۱",
+        "inst": "p_32_60_200_600_0x288_0_0",
+        "file": "32.60.220.600.0x288.0.0",
+        "holes": [
+          {
+            "x": 592.0,
+            "y": 218.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j25",
+      "kind": "confirmat",
+      "desc": "melamin 581.0x288.0 ۳ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 581.0x288.0 ۳ ۱",
+        "inst": "p_32_60_200_581_0x288_0_7_i1",
+        "file": "32.60.220.288.0x581.0.2",
+        "holes": [
+          {
+            "x": 0.0,
+            "y": 37.0,
+            "kind": "pocket",
+            "face": "4",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 35.0,
+            "y": 37.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 540.0,
+            "y": 544.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j26",
+      "kind": "confirmat",
+      "desc": "melamin 581.0x288.0 ۳ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 581.0x288.0 ۳ ۱",
+        "inst": "p_32_60_200_581_0x288_0_7_i1",
+        "file": "32.60.220.288.0x581.0.2",
+        "holes": [
+          {
+            "x": 0.0,
+            "y": 290.5,
+            "kind": "pocket",
+            "face": "4",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 35.0,
+            "y": 290.5,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 540.0,
+            "y": 290.5,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j27",
+      "kind": "confirmat",
+      "desc": "melamin 581.0x288.0 ۳ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 581.0x288.0 ۳ ۱",
+        "inst": "p_32_60_200_581_0x288_0_7_i1",
+        "file": "32.60.220.288.0x581.0.2",
+        "holes": [
+          {
+            "x": 0.0,
+            "y": 544.0,
+            "kind": "pocket",
+            "face": "4",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 35.0,
+            "y": 544.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 540.0,
+            "y": 37.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j28",
+      "kind": "confirmat",
+      "desc": "melamin 581.0x288.0 ۳ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 581.0x288.0 ۳ ۱",
+        "inst": "p_32_60_200_581_0x288_0_7_i1",
+        "file": "32.60.220.288.0x581.0.2",
+        "holes": [
+          {
+            "x": 288.0,
+            "y": 37.0,
+            "kind": "pocket",
+            "face": "3",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 253.0,
+            "y": 37.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 1660.0,
+            "y": 544.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j29",
+      "kind": "confirmat",
+      "desc": "melamin 581.0x288.0 ۳ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 581.0x288.0 ۳ ۱",
+        "inst": "p_32_60_200_581_0x288_0_7_i1",
+        "file": "32.60.220.288.0x581.0.2",
+        "holes": [
+          {
+            "x": 288.0,
+            "y": 290.5,
+            "kind": "pocket",
+            "face": "3",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 253.0,
+            "y": 290.5,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 1660.0,
+            "y": 290.5,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j30",
+      "kind": "confirmat",
+      "desc": "melamin 581.0x288.0 ۳ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 581.0x288.0 ۳ ۱",
+        "inst": "p_32_60_200_581_0x288_0_7_i1",
+        "file": "32.60.220.288.0x581.0.2",
+        "holes": [
+          {
+            "x": 288.0,
+            "y": 544.0,
+            "kind": "pocket",
+            "face": "3",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 253.0,
+            "y": 544.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 1660.0,
+            "y": 37.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j31",
+      "kind": "confirmat",
+      "desc": "melamin 600.0x288.0 ۱ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 600.0x288.0 ۱",
+        "inst": "p_32_60_200_600_0x288_0_0",
+        "file": "32.60.220.600.0x288.0.0",
+        "holes": [
+          {
+            "x": 550.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 550.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 68.0,
+            "y": 550.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j32",
+      "kind": "confirmat",
+      "desc": "melamin 600.0x288.0 ۱ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 600.0x288.0 ۱",
+        "inst": "p_32_60_200_600_0x288_0_0",
+        "file": "32.60.220.600.0x288.0.0",
+        "holes": [
+          {
+            "x": 50.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 50.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 68.0,
+            "y": 50.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j33",
+      "kind": "confirmat",
+      "desc": "melamin 600.0x288.0 ۱ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 600.0x288.0 ۱",
+        "inst": "p_32_60_200_600_0x288_0_0",
+        "file": "32.60.220.600.0x288.0.0",
+        "holes": [
+          {
+            "x": 300.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 300.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 68.0,
+            "y": 300.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j34",
+      "kind": "confirmat",
+      "desc": "melamin 600.0x288.0 ۱ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 600.0x288.0 ۱",
+        "inst": "p_32_60_200_600_0x288_0_0",
+        "file": "32.60.220.600.0x288.0.0",
+        "holes": [
+          {
+            "x": 550.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 550.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 2132.0,
+            "y": 550.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j35",
+      "kind": "confirmat",
+      "desc": "melamin 600.0x288.0 ۱ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 600.0x288.0 ۱",
+        "inst": "p_32_60_200_600_0x288_0_0",
+        "file": "32.60.220.600.0x288.0.0",
+        "holes": [
+          {
+            "x": 50.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 50.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 2132.0,
+            "y": 50.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j36",
+      "kind": "confirmat",
+      "desc": "melamin 600.0x288.0 ۱ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 600.0x288.0 ۱",
+        "inst": "p_32_60_200_600_0x288_0_0",
+        "file": "32.60.220.600.0x288.0.0",
+        "holes": [
+          {
+            "x": 300.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 300.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 2132.0,
+            "y": 300.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j37",
+      "kind": "confirmat",
+      "desc": "melamin 600.0x288.0 ۲ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 600.0x288.0 ۲",
+        "inst": "p_32_60_200_600_0x288_0_4",
+        "file": "32.60.220.600.0x288.0.1",
+        "holes": [
+          {
+            "x": 563.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 563.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 2192.0,
+            "y": 563.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j38",
+      "kind": "confirmat",
+      "desc": "melamin 600.0x288.0 ۲ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 600.0x288.0 ۲",
+        "inst": "p_32_60_200_600_0x288_0_4",
+        "file": "32.60.220.600.0x288.0.1",
+        "holes": [
+          {
+            "x": 300.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 300.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 2192.0,
+            "y": 300.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j39",
+      "kind": "confirmat",
+      "desc": "melamin 600.0x288.0 ۲ ↔ melamin 2000.0x600.0 ۲",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 600.0x288.0 ۲",
+        "inst": "p_32_60_200_600_0x288_0_4",
+        "file": "32.60.220.600.0x288.0.1",
+        "holes": [
+          {
+            "x": 37.0,
+            "y": 0.0,
+            "kind": "pocket",
+            "face": "2",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 37.0,
+            "y": 35.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "melamin 2000.0x600.0 ۲",
+        "inst": "p_32_60_200_2000_0x600_0_2_l_new",
+        "file": "32.60.220.2200.0x600.0.0",
+        "holes": [
+          {
+            "x": 2192.0,
+            "y": 37.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j40",
+      "kind": "confirmat",
+      "desc": "melamin 600.0x288.0 ۲ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 600.0x288.0 ۲",
+        "inst": "p_32_60_200_600_0x288_0_4",
+        "file": "32.60.220.600.0x288.0.1",
+        "holes": [
+          {
+            "x": 563.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 563.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 8.0,
+            "y": 563.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j41",
+      "kind": "confirmat",
+      "desc": "melamin 600.0x288.0 ۲ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 600.0x288.0 ۲",
+        "inst": "p_32_60_200_600_0x288_0_4",
+        "file": "32.60.220.600.0x288.0.1",
+        "holes": [
+          {
+            "x": 300.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 300.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 8.0,
+            "y": 300.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    },
+    {
+      "id": "j42",
+      "kind": "confirmat",
+      "desc": "melamin 600.0x288.0 ۲ ↔ 32.60.200.2000.0x600.0.2.R.NEW",
+      "status": {
+        "dist_mm": 0.0,
+        "ok": true
+      },
+      "part_a": {
+        "name": "melamin 600.0x288.0 ۲",
+        "inst": "p_32_60_200_600_0x288_0_4",
+        "file": "32.60.220.600.0x288.0.1",
+        "holes": [
+          {
+            "x": 37.0,
+            "y": 288.0,
+            "kind": "pocket",
+            "face": "1",
+            "dia": 8.0,
+            "depth": 35.0,
+            "z": 8.0
+          },
+          {
+            "x": 37.0,
+            "y": 253.0,
+            "kind": "drill",
+            "face": "5",
+            "dia": 15.0,
+            "depth": 14.0,
+            "through": false
+          }
+        ]
+      },
+      "part_b": {
+        "name": "32.60.200.2000.0x600.0.2.R.NEW",
+        "inst": "p_32_60_200_2000_0x600_0_2_r_new",
+        "file": "32.60.220.2200.0x600.0.1",
+        "holes": [
+          {
+            "x": 8.0,
+            "y": 37.0,
+            "kind": "drill",
+            "face": "6",
+            "dia": 10.0,
+            "depth": 12.0,
+            "through": false
+          }
+        ]
+      }
+    }
+  ],
+  "panels": {
+    "p_32_60_200_1940_0x320_0_3_i1": {
+      "id": "p_32_60_200_1940_0x320_0_3_i1",
+      "name": "melamin 1940.0x320.0",
+      "part": "p_32_60_200_1940_0x320_0_3",
+      "length": 2140.0,
+      "width": 320.0,
+      "thickness": 16.0,
+      "holes": 9,
+      "file": "32.60.220.2140.0x320.0.0",
+      "barcode": "32.60.220.2140.0x320.0.0",
+      "role": "door",
+      "bom_part_id": 4
+    },
+    "p_32_60_200_2000_0x600_0_2_l_new": {
+      "id": "p_32_60_200_2000_0x600_0_2_l_new",
+      "name": "melamin 2000.0x600.0 ۲",
+      "part": "p_32_60_200_2000_0x600_0_2_l_new",
+      "length": 2200.0,
+      "width": 600.0,
+      "thickness": 16.0,
+      "holes": 59,
+      "file": "32.60.220.2200.0x600.0.0",
+      "barcode": "32.60.220.2200.0x600.0.0",
+      "role": "panel_v",
+      "bom_part_id": 3
+    },
+    "p_32_60_200_2000_0x600_0_2_r_new": {
+      "id": "p_32_60_200_2000_0x600_0_2_r_new",
+      "name": "32.60.200.2000.0x600.0.2.R.NEW",
+      "part": "p_32_60_200_2000_0x600_0_2_r_new",
+      "length": 2200.0,
+      "width": 600.0,
+      "thickness": 16.0,
+      "holes": 59,
+      "file": "32.60.220.2200.0x600.0.1",
+      "barcode": "32.60.220.2200.0x600.0.1",
+      "role": "panel_v",
+      "bom_part_id": null
+    },
+    "p_32_60_200_288_0x250_0_10": {
+      "id": "p_32_60_200_288_0x250_0_10",
+      "name": "melamin 288.0x250.0 ۱",
+      "part": "p_32_60_200_288_0x250_0_10",
+      "length": 250.0,
+      "width": 288.0,
+      "thickness": 16.0,
+      "holes": 12,
+      "file": "32.60.220.250.0x288.0.0",
+      "barcode": "32.60.220.250.0x288.0.0",
+      "role": "back_rail",
+      "bom_part_id": 11
+    },
+    "p_32_60_200_288_0x250_0_11": {
+      "id": "p_32_60_200_288_0x250_0_11",
+      "name": "melamin 288.0x250.0 ۲",
+      "part": "p_32_60_200_288_0x250_0_11",
+      "length": 250.0,
+      "width": 288.0,
+      "thickness": 16.0,
+      "holes": 12,
+      "file": "32.60.220.250.0x288.0.1",
+      "barcode": "32.60.220.250.0x288.0.1",
+      "role": "back_rail",
+      "bom_part_id": 12
+    },
+    "p_32_60_200_288_0x250_0_9": {
+      "id": "p_32_60_200_288_0x250_0_9",
+      "name": "melamin 288.0x250.0 ۳",
+      "part": "p_32_60_200_288_0x250_0_9",
+      "length": 250.0,
+      "width": 288.0,
+      "thickness": 16.0,
+      "holes": 8,
+      "file": "32.60.220.250.0x288.0.2",
+      "barcode": "32.60.220.250.0x288.0.2",
+      "role": "back_rail",
+      "bom_part_id": 10
+    },
+    "p_32_60_200_288_0x60_0_12": {
+      "id": "p_32_60_200_288_0x60_0_12",
+      "name": "melamin 288.0x60.0 ۱",
+      "part": "p_32_60_200_288_0x60_0_12",
+      "length": 60.0,
+      "width": 288.0,
+      "thickness": 16.0,
+      "holes": 8,
+      "file": "32.60.220.60.0x288.0.0",
+      "barcode": "32.60.220.60.0x288.0.0",
+      "role": "post",
+      "bom_part_id": 13
+    },
+    "p_32_60_200_288_0x60_0_13": {
+      "id": "p_32_60_200_288_0x60_0_13",
+      "name": "melamin 288.0x60.0 ۲",
+      "part": "p_32_60_200_288_0x60_0_13",
+      "length": 60.0,
+      "width": 288.0,
+      "thickness": 16.0,
+      "holes": 8,
+      "file": "32.60.220.60.0x288.0.1",
+      "barcode": "32.60.220.60.0x288.0.1",
+      "role": "post",
+      "bom_part_id": 14
+    },
+    "p_32_60_200_581_0x288_0_5": {
+      "id": "p_32_60_200_581_0x288_0_5",
+      "name": "melamin 581.0x288.0 ۱",
+      "part": "p_32_60_200_581_0x288_0_5",
+      "length": 288.0,
+      "width": 581.0,
+      "thickness": 16.0,
+      "holes": 0,
+      "file": "32.60.220.288.0x581.0.0",
+      "barcode": "32.60.220.288.0x581.0.0",
+      "role": "shelf",
+      "bom_part_id": 6
+    },
+    "p_32_60_200_581_0x288_0_6": {
+      "id": "p_32_60_200_581_0x288_0_6",
+      "name": "melamin 581.0x288.0 ۲",
+      "part": "p_32_60_200_581_0x288_0_6",
+      "length": 288.0,
+      "width": 581.0,
+      "thickness": 16.0,
+      "holes": 0,
+      "file": "32.60.220.288.0x581.0.1",
+      "barcode": "32.60.220.288.0x581.0.1",
+      "role": "shelf",
+      "bom_part_id": 7
+    },
+    "p_32_60_200_581_0x288_0_7_i1": {
+      "id": "p_32_60_200_581_0x288_0_7_i1",
+      "name": "melamin 581.0x288.0 ۳ ۱",
+      "part": "p_32_60_200_581_0x288_0_7",
+      "length": 288.0,
+      "width": 581.0,
+      "thickness": 16.0,
+      "holes": 14,
+      "file": "32.60.220.288.0x581.0.2",
+      "barcode": "32.60.220.288.0x581.0.2",
+      "role": "shelf",
+      "bom_part_id": 8
+    },
+    "p_32_60_200_581_0x288_0_7_i2": {
+      "id": "p_32_60_200_581_0x288_0_7_i2",
+      "name": "melamin 581.0x288.0 ۳ ۲",
+      "part": "p_32_60_200_581_0x288_0_7",
+      "length": 288.0,
+      "width": 581.0,
+      "thickness": 16.0,
+      "holes": 14,
+      "file": "32.60.220.288.0x581.0.3",
+      "barcode": "32.60.220.288.0x581.0.3",
+      "role": "shelf",
+      "bom_part_id": 8
+    },
+    "p_32_60_200_581_0x288_0_7_i3": {
+      "id": "p_32_60_200_581_0x288_0_7_i3",
+      "name": "melamin 581.0x288.0 ۳ ۳",
+      "part": "p_32_60_200_581_0x288_0_7",
+      "length": 288.0,
+      "width": 581.0,
+      "thickness": 16.0,
+      "holes": 14,
+      "file": "32.60.220.288.0x581.0.4",
+      "barcode": "32.60.220.288.0x581.0.4",
+      "role": "shelf",
+      "bom_part_id": 8
+    },
+    "p_32_60_200_581_0x288_0_7_i2_c1": {
+      "id": "p_32_60_200_581_0x288_0_7_i2_c1",
+      "name": "melamin 581.0x288.0 ۳ ۴",
+      "part": "p_32_60_200_581_0x288_0_7",
+      "length": 288.0,
+      "width": 581.0,
+      "thickness": 16.0,
+      "holes": 14,
+      "file": "32.60.220.288.0x581.0.5",
+      "barcode": "32.60.220.288.0x581.0.5",
+      "role": "shelf",
+      "bom_part_id": 8
+    },
+    "p_32_60_200_581_0x288_0_8": {
+      "id": "p_32_60_200_581_0x288_0_8",
+      "name": "melamin 581.0x288.0 ۴",
+      "part": "p_32_60_200_581_0x288_0_8",
+      "length": 288.0,
+      "width": 581.0,
+      "thickness": 16.0,
+      "holes": 0,
+      "file": "32.60.220.288.0x581.0.6",
+      "barcode": "32.60.220.288.0x581.0.6",
+      "role": "shelf",
+      "bom_part_id": 9
+    },
+    "p_32_60_200_600_0x288_0_0": {
+      "id": "p_32_60_200_600_0x288_0_0",
+      "name": "melamin 600.0x288.0 ۱",
+      "part": "p_32_60_200_600_0x288_0_0",
+      "length": 600.0,
+      "width": 288.0,
+      "thickness": 16.0,
+      "holes": 19,
+      "file": "32.60.220.600.0x288.0.0",
+      "barcode": "32.60.220.600.0x288.0.0",
+      "role": "bottom",
+      "bom_part_id": 1
+    },
+    "p_32_60_200_600_0x288_0_4": {
+      "id": "p_32_60_200_600_0x288_0_4",
+      "name": "melamin 600.0x288.0 ۲",
+      "part": "p_32_60_200_600_0x288_0_4",
+      "length": 600.0,
+      "width": 288.0,
+      "thickness": 16.0,
+      "holes": 15,
+      "file": "32.60.220.600.0x288.0.1",
+      "barcode": "32.60.220.600.0x288.0.1",
+      "role": "top",
+      "bom_part_id": 5
+    },
+    "p_3mm_1924_0x304_0": {
+      "id": "p_3mm_1924_0x304_0",
+      "name": "3mm 1924.0x304.0",
+      "part": "p_3mm_1924_0x304_0",
+      "length": 304.0,
+      "width": 2124.0,
+      "thickness": 3.0,
+      "holes": 0,
+      "file": "32.60.220.304.0x2124.0.0",
+      "barcode": "32.60.220.304.0x2124.0.0",
+      "role": "back",
+      "bom_part_id": 15
+    }
+  },
+  "overridden": false,
+  "warnings": [],
+  "product": "هندسه dayan32",
+  "revision_source": "order_pin"
+}
