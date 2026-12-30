@@ -656,6 +656,19 @@ class PublishFlowTest(TestCase):
         # نمونهٔ تازه: پیشنهادی — نه تأییدشدهٔ خاموش
         self.assertIn("status: 'proposed'", js)
 
+    def test_model3d_real_hole_rendering_present(self):
+        """§۷ مأموریت — حفرهٔ واقعی روی مش: مسیر ExtrudeGeometry با
+        shape.holes برای سوراخ‌های عبوری صورت ۵/۶ (روزنهٔ باز، نه پوشش)؛
+        پنل‌های بدون سوراخ عبوری جعبه می‌مانند. قابلیت‌دیدگی QA با
+        data-attribute شمارش می‌شود."""
+        js = Path('static/model3d/model3d.js').read_text(encoding='utf-8')
+        for needle in ['panelWithHoles', 'ExtrudeGeometry', 'shape.holes',
+                       'm3dRealHoles', "h.face === '5' || h.face === '6'",
+                       "h.through"]:
+            self.assertIn(needle, js, needle)
+        # قالب محلی u/v/n6 → جهان (ماتریس پایه، سازگار با جهت‌گیری‌های آینه)
+        self.assertIn('makeBasis', js)
+
     def test_preview_endpoint_full_param_edit_roundtrip(self):
         """§۷/§۱۱ رفتاری: سند با پارامتر ویرایش‌شده (min/max/visible/step)
         در پیش‌نمایش پذیرفته می‌شود و اسلایدرها از همان قواعد می‌آیند."""

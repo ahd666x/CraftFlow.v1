@@ -102,6 +102,8 @@ function modelFromRecipe(data) {
     dx: p.size[0], dy: p.size[1], dz: p.size[2],
     rot: p.rot || [0, 0, 0],
     role: p.kind, name: p.name, mat: p.mat,
+    // §۷ مأموریت — هندسهٔ سوراخ‌ها (محلی) + قاب تبدیل
+    holes: p.holes, axes: p.axes, lwd: p.lwd,
   }));
   return { W: data.bounds.w, H: data.bounds.h, D: data.bounds.d, boxes };
 }
@@ -406,20 +408,69 @@ async function start3D(root, data, model) {
   ground.receiveShadow = true;
   scene.add(ground);
 
+  /* پنل با سوراخ عبوری روی صورت‌های بزرگ (۵/۶): ExtrudeGeometry با
+     حفرهٔ واقعی — روزنهٔ باز است، نور رد می‌شود، نه پوشش استوانه‌ای.
+     سوراخ کور و کانال لبه‌ای (ورود از لبه، امتداد در راستای قالب) با
+     Extrude قابل بیان نیستند — در نمای مشتری پنل جعبه می‌ماند؛ ویرایشگر
+     مهندسی همان‌ها را با نشانگر دقیق عمق/قطر نشان می‌دهد. */
+  const panelWithHoles = (b) => {
+    if (!Array.isArray(b.holes) || !b.axes || !b.lwd) return null;
+    const [L, Wd, T] = b.lwd;
+    if (!L || !Wd || !T) return null;
+    const cut = b.holes.filter((h) => h && h.kind === 'drill' && h.through
+      && (h.face === '5' || h.face === '6') && h.dia > 0
+      && h.x >= 0 && h.x <= L && h.y >= 0 && h.y <= Wd);
+    if (!cut.length) return null;
+    const shape = new THREE.Shape();
+    shape.moveTo(u(-L / 2), u(-Wd / 2));
+    shape.lineTo(u(L / 2), u(-Wd / 2));
+    shape.lineTo(u(L / 2), u(Wd / 2));
+    shape.lineTo(u(-L / 2), u(Wd / 2));
+    shape.closePath();
+    for (const h of cut) {
+      const p = new THREE.Path();
+      p.absarc(u(h.x - L / 2), u(h.y - Wd / 2), u(Math.max(h.dia / 2, 1.5)),
+               0, Math.PI * 2, true);
+      shape.holes.push(p);
+    }
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: u(T), bevelEnabled: false, curveSegments: 18,
+    });
+    geo.translate(0, 0, u(-T / 2));
+    // UV بر مبنای مختصات شکل (cm صحنه) است — ~۲۵سانتی‌متر در هر تایل بافت
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) / 25, uv.getY(i) / 25);
+    }
+    // تبدیل قالب محلی (x→u, y→v, z→n6) به جهان — ماتریس پایه، حتی اگر
+    // چپ‌دست باشد (آینه‌شدنی) با اعمال مستقیم روی هندسه درست کار می‌کند
+    const A = b.axes;
+    const M = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(...A.u), new THREE.Vector3(...A.v),
+      new THREE.Vector3(...A.n6));
+    geo.applyMatrix4(M);
+    return geo;
+  };
+
   const fillParts = (m) => {
     for (const mesh of [...partsG.children]) {
       mesh.geometry.dispose();
       partsG.remove(mesh);
     }
+    let nRealHolePanels = 0;
     for (const b of m.boxes) {
-      const geo = new THREE.BoxGeometry(u(b.dx), u(b.dy), u(b.dz));
+      const holeGeo = panelWithHoles(b);
+      if (holeGeo) nRealHolePanels++;
+      const geo = holeGeo || new THREE.BoxGeometry(u(b.dx), u(b.dy), u(b.dz));
       const mesh = new THREE.Mesh(geo, b.role === 'slide' ? metalMat : materialFor(b.role, b.mat));
       mesh.position.set(u(b.x), u(b.y), u(b.z));
-      if (b.rot && (b.rot[0] || b.rot[1] || b.rot[2])) mesh.rotation.set(...b.rot);
+      if (!holeGeo && b.rot && (b.rot[0] || b.rot[1] || b.rot[2])) mesh.rotation.set(...b.rot);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       partsG.add(mesh);
     }
+    // قابلیت‌دیدگی QA (بدون منطق نمایشی): چند پنل حفرهٔ عبوریِ واقعی دارند
+    root.dataset.m3dRealHoles = String(nRealHolePanels);
   };
 
   const fillDims = (w, h, d) => {

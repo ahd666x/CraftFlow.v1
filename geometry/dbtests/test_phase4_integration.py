@@ -526,8 +526,20 @@ class CustomerViewParityTest(TestCase):
             self.assertEqual(part['size'], [round(v, 2) for v in ref['size']])
             self.assertEqual(part['rot'], [0, 0, 0])
         self.assertEqual(data['bounds']['h'], 2000.0)
-        # سوراخ به مشتری نمی‌رسد (اسکیمای نمایش حفظ شد)
-        self.assertNotIn('holes', json.dumps(data))
+        # §۷ مأموریت — هندسهٔ سوراخ‌ها به مشتری می‌رسد: مختصات محلی مبناست
+        # (تبدیل به جهان با axes/lwd روی کلاینت)؛ اما هیچ دادهٔ داخلی
+        # کارگاه (وضعیت/منشأ/BOM/شناسهٔ اتصال) همراهش نمی‌آید.
+        flat = json.dumps(data)
+        self.assertIn('"holes"', flat)
+        for part in data['parts']:
+            self.assertIn('holes', part)
+            for h in part['holes']:
+                self.assertTrue(
+                    {'k', 'kind', 'face', 'x', 'y', 'dia',
+                     'depth', 'through'} <= set(h), h)
+                self.assertNotIn('status', h)
+                self.assertNotIn('origin', h)
+                self.assertNotIn('ref', h)
         # اسلایدرها: پارامترها با کمینه/بیشینهٔ عددی
         defs = {d['key']: d for d in data['param_defs']}
         self.assertIn('H', defs)

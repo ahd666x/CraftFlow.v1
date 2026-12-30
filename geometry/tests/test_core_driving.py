@@ -241,3 +241,51 @@ class DeterminismTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class ThroughInferenceTest(unittest.TestCase):
+    """§۷ مأموریت — استنباط عبوری/کور از عمق و ضخامت، سمت سرور.
+
+    مقدار صریح سند مقدم است؛ استنباط فقط جای None را پر می‌کند. همهٔ
+    مسیرها (ویرایشگر/فروشگاه/مانیفست ماشین) از همین یک نقطه می‌آیند."""
+
+    def _doc(self, holes):
+        return {
+            'schema_version': 1, 'units': 'mm',
+            'params': [
+                {'key': 'W', 'expr': 800, 'min': 400, 'max': 3200, 'body': 'W'},
+                {'key': 'H', 'expr': 1600, 'min': 800, 'max': 3200, 'body': 'H'},
+                {'key': 'D', 'expr': 600, 'min': 300, 'max': 1200, 'body': 'D'},
+            ],
+            'parts': [{
+                'id': 'p_s', 'name': 'طبقه', 'role': 'shelf', 'status': 'approved',
+                'size': {'L': 300, 'Wd': 350, 'T': 16},
+                'anchor': {'kind': 'plane', 'pos': {'x': 400, 'y': 400, 'z': 300}},
+                'orient': {'u': [1, 0, 0], 'v': [0, 0, -1], 'n6': [0, 1, 0]},
+                'source': {'kind': 'bom'}, 'holes': holes,
+            }],
+            'joints': [], 'constraints': [], 'meta': {},
+        }
+
+    def test_inference_rules(self):
+        doc = self._doc([
+            # عمق = ضخامت → عبوری
+            {'k': 'h_a', 'kind': 'drill', 'face': '6', 'x': 50, 'y': 50,
+             'dia': 20, 'depth': 16, 'rule': 'fixed'},
+            # عمق کمتر از ضخامت → کور
+            {'k': 'h_b', 'kind': 'drill', 'face': '6', 'x': 100, 'y': 50,
+             'dia': 5, 'depth': 11.5, 'rule': 'fixed'},
+            # مقدار صریح false مقدم بر استنباط
+            {'k': 'h_c', 'kind': 'drill', 'face': '6', 'x': 150, 'y': 50,
+             'dia': 20, 'depth': 16, 'rule': 'fixed', 'through': False},
+            # مقدار صریح true با عمق کم هم مقدم است
+            {'k': 'h_d', 'kind': 'drill', 'face': '6', 'x': 200, 'y': 50,
+             'dia': 8, 'depth': 10, 'rule': 'fixed', 'through': True},
+        ])
+        res = solve(doc)
+        self.assertTrue(res['ok'], res['errors'])
+        holes = {h['k']: h for h in res['instances'][0]['holes']}
+        self.assertIs(holes['h_a']['through'], True)     # 16 ≥ 16−0.5
+        self.assertIs(holes['h_b']['through'], False)    # 11.5 < 15.5
+        self.assertIs(holes['h_c']['through'], False)    # صریح
+        self.assertIs(holes['h_d']['through'], True)     # صریح

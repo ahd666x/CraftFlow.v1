@@ -37,6 +37,19 @@ def build_blueprint_payload(product, solved: dict, revision,
     legend = {}
     area_mm2 = 0.0
     for it in solved['instances']:
+        # هندسهٔ سوراخ‌ها (§۷ مأموریت): مختصات محلی مبناست (x/y روی
+        # u×v قطعه، صورت ۱..۶)؛ مشتری با axes/lwd همین قاب را به جهان
+        # تبدیل می‌کند. فقط دادهٔ هندسی — وضعیت تأیید/منشأ/BOM داخلیِ
+        # کارگاه به فروشگاه نمی‌رسد.
+        holes = [{
+            'k': h.get('k'), 'kind': h.get('kind'),
+            'face': str(h.get('face')),
+            'x': h.get('x'), 'y': h.get('y'),
+            'dia': h.get('dia'), 'depth': h.get('depth'),
+            'through': h.get('through'),
+            'width': h.get('width'),
+            'end_x': h.get('end_x'), 'end_y': h.get('end_y'),
+        } for h in it['holes']]
         parts.append({
             'name': it['name'], 'kind': it['role'], 'qty': 1,
             'pos': it['pos'], 'size': it['size'], 'rot': [0, 0, 0],
@@ -48,6 +61,7 @@ def build_blueprint_payload(product, solved: dict, revision,
             # جهت‌گیری و ابعاد واقعی قطعه (میلی‌متر)
             'axes': {'u': it['u_hat'], 'v': it['v_hat'], 'n6': it['n6']},
             'lwd': [it['L'], it['Wd'], it['T']],
+            'holes': holes,
         })
         legend[it['role']] = legend.get(it['role'], 0) + 1
         dims = sorted((it['size'][0], it['size'][1], it['size'][2]))

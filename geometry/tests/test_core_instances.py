@@ -207,7 +207,8 @@ class DrillFeatureTest(unittest.TestCase):
         inst = next(i for i in res['instances'] if i['part'] == 'p_side_l')
         h = next(h for h in inst['holes'] if h['k'] == 'h_fix_bot')
         self.assertEqual(h['rule'], 'fixed')
-        self.assertIsNone(h['through'])
+        # استنباط سروری عبوری/کور (§۷): عمق ۱۲ < ضخامت ۱۶−۰٫۵ → کور
+        self.assertIs(h['through'], False)
         self.assertEqual(h['src'], '')
 
     def test_solve_carries_through_and_src(self):

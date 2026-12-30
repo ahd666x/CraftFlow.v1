@@ -327,22 +327,28 @@ def _solve_holes(part, hole_defs, inst_id, i, n, L, Wd, T, frame, values,
                 continue
         if x is None or y is None:
             continue
+        # استنباط عبوری/کور از عمق و ضخامت (قرارداد یکسان همهٔ مسیرها:
+        # ویرایشگر، فروشگاه، مانیفست ماشین) — مقدار صریح سند مقدم است.
+        depth_v = _ev_opt(h.depth, ns, f'{where}.depth', errors)
+        through = h.through
+        if through is None and depth_v is not None and h.kind == 'drill':
+            through = depth_v >= T - 0.5
         sh = SolvedHole(
             kind=h.kind, face=str(h.face), x=x, y=y,
             dia=_ev_opt(h.dia, ns, f'{where}.dia', errors),
-            depth=_ev_opt(h.depth, ns, f'{where}.depth', errors),
+            depth=depth_v,
             z=_ev_opt(h.z, ns, f'{where}.z', errors),
             width=_ev_opt(h.width, ns, f'{where}.width', errors),
             end_x=_ev_opt(h.end_x, ns, f'{where}.end_x', errors),
             end_y=_ev_opt(h.end_y, ns, f'{where}.end_y', errors),
             tag=h.tag or (h.ref.get('joint') if h.rule == 'joint' else ''),
-            through=h.through,
+            through=through,
             src=h.src,
         )
         w = hole_world(frame, sh)
         w['k'] = h.k
         w['rule'] = h.rule
-        w['through'] = h.through
+        w['through'] = through
         w['src'] = h.src
         out.append(w)
     return out
