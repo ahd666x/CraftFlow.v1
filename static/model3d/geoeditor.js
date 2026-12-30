@@ -1042,6 +1042,150 @@ function selectPart(id) {
   updateStatusBar();      // §۹: «چه چیزی انتخاب شده است؟»
 }
 
+/* ── مدیریت نمونه‌ها (§۶ مأموریت): افزودن / تکثیر / حذف ایمن ───────── */
+
+function _allKnownIds() {
+  const ids = new Set((state.doc.parts || []).map((p) => p.id));
+  (state.doc.parts || []).forEach((p) =>
+    (p.instances || []).forEach((it) => ids.add(it.id)));
+  return ids;
+}
+
+function _uniqueInstId(base) {
+  const ids = _allKnownIds();
+  let n = 1;
+  while (ids.has(`${base}_c${n}`)) n++;
+  return `${base}_c${n}`;
+}
+
+/* افزودن نمونهٔ تازه به قطعه — تبدیل صریح v1→v2 وقتی اولین نمونه است:
+   لنگر/جهت‌گیری سطح قطعه به نمونهٔ اول منتقل و فیلدهای ممنوع (anchor/qty)
+   از قطعه پاک می‌شوند. جهت‌گیری ضمنیِ نقش، از «همین حلِ فعلی» خوانده
+   می‌شود (u/v/n6 پنل حل‌شده) — نه حدسِ جدید. نمونهٔ تازه loose و
+   «پیشنهادی» است؛ طراح می‌چیند. */
+function _orientOfPart(p) {
+  if (p.orient) return JSON.parse(JSON.stringify(p.orient));
+  const pn = (payload.panels || []).find((q) => {
+    const { pid } = resolveBid(q.bid);
+    return pid === p.id;
+  });
+  if (pn && pn.u_hat && pn.v_hat && pn.n6) {
+    return { u: [...pn.u_hat], v: [...pn.v_hat], n6: [...pn.n6] };
+  }
+  return undefined;
+}
+
+function addInstance(p) {
+  if (!p.instances) {
+    p.instances = [{
+      id: `${p.id}_i1`,
+      anchor: JSON.parse(JSON.stringify(p.anchor || { kind: 'loose' })),
+      orient: _orientOfPart(p),
+      status: p.status || 'proposed', origin: p.origin || 'manual',
+    }];
+    delete p.anchor;
+    delete p.qty;
+    delete p.orient;          // v2: جهت‌گیری روی نمونه‌هاست، نه سطح قطعه
+  }
+  const insts = p.instances;
+  const ids = _allKnownIds();
+  let n = 1;
+  while (ids.has(`${p.id}_i${n}`)) n++;
+  insts.push({
+    id: `${p.id}_i${n}`,
+    anchor: { kind: 'loose' },
+    status: 'proposed', origin: 'manual',
+    i: insts.length, n: insts.length + 1,
+  });
+  selectInstance(p.id, insts[insts.length - 1].id);
+  markDirty();
+}
+
+/* تکثیر نمونه — هویت مستقل (شناسهٔ تازه)، مشخصات مشترک از قطعه، لنگر و
+   جهت‌گیری کپی؛ سوراخ‌های اختصاصیِ محلی کپی می‌شوند اما قواعد وابسته به
+   اتصال (hole_rules/سوراخ joint) هرگز — اتصال نمونهٔ جدید به نمونهٔ قبلی
+   وصل نمی‌ماند (§۶-۲). جای شروع: ۱۰۰میلی بالاتر تا زیرِ هم نروند. */
+function duplicateInstance(p, it) {
+  const insts = p.instances = p.instances || [];
+  const copy = {
+    id: _uniqueInstId(it.id),
+    anchor: JSON.parse(JSON.stringify(it.anchor || { kind: 'loose' })),
+    orient: it.orient ? JSON.parse(JSON.stringify(it.orient)) : undefined,
+    status: 'proposed', origin: 'manual',
+    i: insts.length, n: insts.length + 1,
+    extra_holes: (it.extra_holes || [])
+      .filter((h) => h.rule !== 'joint')
+      .map((h) => ({ ...JSON.parse(JSON.stringify(h)), status: 'proposed' })),
+  };
+  const pos = (copy.anchor || {}).pos || {};
+  if ((copy.anchor.kind === 'plane' || copy.anchor.kind === 'absolute')
+      && pos.y !== undefined) {
+    const yv = Number(pos.y);
+    pos.y = Number.isNaN(yv) ? 100 : yv + 100;
+  }
+  insts.push(copy);
+  selectInstance(p.id, copy.id);
+  markDirty();
+}
+
+/* حذف نمونه — امنیت ارجاع‌ها (§۶-۲): اتصال‌ها، ارجاع‌های part_ref سوراخ
+   دیگران و قیدها بررسی می‌شوند؛ هر ارجاع = توقف حذف با فهرست صریح.
+   شناسه‌های بقیه هرگز بازنویسی نمی‌شوند. */
+function deleteInstance(p, it) {
+  const iid = it.id;
+  const refs = [];
+  (state.doc.joints || []).forEach((j) => {
+    for (const side of ('ab')) {
+      const s = j[side] || {};
+      if (s.inst === iid || s.part === iid) {
+        refs.push(`اتصال <code dir="ltr">${j.id}</code> (سر ${side})`);
+      }
+    }
+  });
+  (state.doc.parts || []).forEach((q) => {
+    (q.holes || []).forEach((h) => {
+      const r = h.ref || {};
+      if (r.part === iid || r.inst === iid) {
+        refs.push(`سوراخ <code dir="ltr">${q.id}.${h.k}</code> (ارجاع part_ref)`);
+      }
+    });
+    (q.instances || []).forEach((x) => {
+      if (x.id === iid) return;
+      Object.entries(x.hole_rules || {}).forEach(([k, r]) => {
+        const ref = (r || {}).ref || {};
+        if (ref.part === iid || ref.inst === iid) {
+          refs.push(`قاعدهٔ سوراخ <code dir="ltr">${q.id}#${x.id}.${k}</code>`);
+        }
+      });
+      (x.extra_holes || []).forEach((h) => {
+        const ref = (h || {}).ref || {};
+        if (ref.part === iid || ref.inst === iid) {
+          refs.push(`سوراخ اختصاصی <code dir="ltr">${q.id}#${x.id}.${h.k}</code>`);
+        }
+      });
+    });
+  });
+  (state.doc.constraints || []).forEach((c) => {
+    const of = c.of || [];
+    if (of.includes(iid)) refs.push(`قید ${c.kind} (فهرست of)`);
+    if (c.part === iid) refs.push(`قید ${c.kind} (هدف)`);
+  });
+  if (refs.length) {
+    showErrors([{
+      message: `حذف نمونهٔ «${iid}» ممکن نیست — این نمونه در این موارد استفاده شده: `
+        + refs.join('، ') + '. ابتدا آن‌ها را ویرایش یا حذف کنید.',
+    }]);
+    return;
+  }
+  if (!window.confirm(`نمونهٔ «${iid}» حذف شود؟ (قطعه و بقیهٔ نمونه‌ها می‌مانند)`)) {
+    return;
+  }
+  p.instances = (p.instances || []).filter((x) => x.id !== iid);
+  selInst = null;
+  selectPart(p.id);
+  markDirty();
+}
+
 /* انتخاب نمونهٔ مشخص (v2 — قطعه‌های دارای instances[]): موقعیت/جهت‌گیری/
    وضعیت نمونه مستقل از مشخصات مشترک قطعه ویرایش می‌شود. */
 function selectInstance(pid, iid) {
@@ -1377,6 +1521,8 @@ function renderInstanceEditor(p, it) {
       ${pend ? '<span class="badge bg-warning text-dark">نمونهٔ پیشنهادی</span>'
              : '<span class="badge bg-success">تأییدشده</span>'}
       ${pend ? `<button type="button" id="geo-inst-ok" class="btn btn-sm btn-outline-success ms-auto">تأیید این نمونه</button>` : ''}
+      <button type="button" id="geo-inst-dup" class="btn btn-sm btn-outline-secondary">تکثیر نمونه</button>
+      <button type="button" id="geo-inst-del" class="btn btn-sm btn-outline-danger">حذف این نمونه</button>
     </div>
     <div class="small text-muted mb-2">
       نمونهٔ مستقل از قطعهٔ «${p.name || p.id}» — مشخصات مشترک (ابعاد/سوراخ/بارکد) روی قطعهٔ پایه
@@ -1441,6 +1587,10 @@ function renderInstanceEditor(p, it) {
   const okBtn = document.getElementById('geo-inst-ok');
   if (okBtn) okBtn.addEventListener('click', () =>
     approveItems('part', [`${p.id}@${it.id}`]));
+  document.getElementById('geo-inst-dup').addEventListener('click', () =>
+    duplicateInstance(p, it));
+  document.getElementById('geo-inst-del').addEventListener('click', () =>
+    deleteInstance(p, it));
   document.getElementById('geo-inst-to-part').addEventListener('click', () =>
     selectPart(p.id));
   _checkOrthoOrient(it.orient, partEdEl);
@@ -1487,6 +1637,7 @@ function renderPartEditor() {
       ${pend ? '<span class="badge bg-warning text-dark">پیشنهادی (مبهم)</span>'
              : '<span class="badge bg-success">تأییدشده</span>'}
       ${pend ? `<button type="button" id="geo-part-ok" class="btn btn-sm btn-outline-success ms-auto">تأیید این قطعه</button>` : ''}
+      <button type="button" id="geo-part-add-inst" class="btn btn-sm btn-outline-primary">+ نمونهٔ مستقل</button>
     </div>
     <div class="small text-muted mb-2">
       منبع: ${bomInfo}
@@ -1587,6 +1738,8 @@ function renderPartEditor() {
   });
   const okBtn = document.getElementById('geo-part-ok');
   if (okBtn) okBtn.addEventListener('click', () => approveItems('part', [p.id]));
+  document.getElementById('geo-part-add-inst')
+    .addEventListener('click', () => addInstance(p));
   checkOrtho(p);
   applyErrorHighlights();      // §۷: خطای سند روی فیلد همین قطعه
 }

@@ -635,6 +635,27 @@ class PublishFlowTest(TestCase):
         # §۱۲ — اورراید با دلیل در تأیید ویرایشگر
         self.assertIn('override_reason', js)
 
+    def test_geoeditor_instance_management_present(self):
+        """§۶ مأموریت — مدیریت نمونه‌ها از UI: افزودن (با تبدیل صریح v1→v2)،
+        تکثیر (بدون ارث‌بری اتصال)، حذف ایمن (بازبینی ارجاع‌ها قبل از حذف)."""
+        js = Path('static/model3d/geoeditor.js').read_text(encoding='utf-8')
+        for needle in ['function addInstance', 'function duplicateInstance',
+                       'function deleteInstance', 'geo-part-add-inst',
+                       'geo-inst-dup', 'geo-inst-del']:
+            self.assertIn(needle, js, needle)
+        # تکثیر: قواعد joint نمونهٔ مبدأ کپی نمی‌شوند (§۶-۲)
+        self.assertIn("filter((h) => h.rule !== 'joint')", js)
+        self.assertIn('hole_rules', js)     # کپی hole_rules ممنوع در تکثیر
+        # حذف: بازبینی ارجاع‌ها — اتصال، part_ref، قید — قبل از حذف
+        for needle in ['حذف نمونهٔ', 'استفاده شده', 'joints || []',
+                       'constraints || []']:
+            self.assertIn(needle, js, needle)
+        # افزودن به قطعهٔ v1: انتقال لنگر به نمونهٔ اول + حذف فیلدهای ممنوع
+        self.assertIn('delete p.anchor', js)
+        self.assertIn('delete p.qty', js)
+        # نمونهٔ تازه: پیشنهادی — نه تأییدشدهٔ خاموش
+        self.assertIn("status: 'proposed'", js)
+
     def test_preview_endpoint_full_param_edit_roundtrip(self):
         """§۷/§۱۱ رفتاری: سند با پارامتر ویرایش‌شده (min/max/visible/step)
         در پیش‌نمایش پذیرفته می‌شود و اسلایدرها از همان قواعد می‌آیند."""
