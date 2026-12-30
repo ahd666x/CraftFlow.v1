@@ -145,3 +145,62 @@ class ConstraintTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class EqualSpacingTest(unittest.TestCase):
+    """§۸ مأموریت: قیدهای فاصلهٔ مساوی و فاصله از بالا — اعتبارسنج پس از حل."""
+
+    def _doc(self, ys):
+        side = {'id': 'p_side', 'name': 'وادار', 'role': 'panel_v',
+                'size': {'L': 'H', 'Wd': 'D', 'T': 16},
+                'anchor': {'kind': 'side', 'side': 'left'},
+                'source': {'kind': 'bom'}}
+        shelves = [
+            {'id': f'p_s{k}', 'name': f'طبقه {k}', 'role': 'shelf',
+             'size': {'L': 300, 'Wd': 350, 'T': 16},
+             'anchor': {'kind': 'plane',
+                        'pos': {'x': 'W/2', 'y': y, 'z': 'D/2'}},
+             'orient': {'u': [1, 0, 0], 'v': [0, 0, -1], 'n6': [0, 1, 0]},
+             'source': {'kind': 'bom'}}
+            for k, y in zip(range(1, 4), ys)]
+        return {
+            'schema_version': 2, 'units': 'mm',
+            'params': [
+                {'key': 'W', 'label': 'پهنا', 'expr': 400, 'min': 100, 'max': 8000, 'body': 'W'},
+                {'key': 'H', 'label': 'ارتفاع', 'expr': 1600, 'min': 400, 'max': 3200, 'body': 'H'},
+                {'key': 'D', 'label': 'عمق', 'expr': 400, 'min': 100, 'max': 8000, 'body': 'D'},
+            ],
+            'parts': [side] + shelves,
+            'joints': [], 'constraints': [], 'meta': {},
+        }
+
+    def test_equal_spacing_ok(self):
+        from geometry.core.solve import solve
+        doc = self._doc([200, 600, 1000])          # شکاف‌های ۴۰۰
+        doc['constraints'].append(
+            {'kind': 'equal_spacing', 'of': ['p_s1', 'p_s2', 'p_s3'], 'axis': 'y'})
+        res = solve(doc)
+        self.assertTrue(res['ok'], res['errors'])
+
+    def test_equal_spacing_violated(self):
+        from geometry.core.solve import solve
+        doc = self._doc([200, 600, 1100])          # شکاف‌های ۴۰۰ و ۵۰۰
+        doc['constraints'].append(
+            {'kind': 'equal_spacing', 'of': ['p_s1', 'p_s2', 'p_s3'], 'axis': 'y'})
+        res = solve(doc)
+        self.assertFalse(res['ok'])
+        self.assertTrue(any('مساوی نیستند' in e['message']
+                            for e in res['errors']))
+
+    def test_top_dist_ok_and_violated(self):
+        from geometry.core.solve import solve
+        doc = self._doc([200, 600, 1544])          # سقف طبقهٔ سوم = 1552؛ فاصله = 48
+        doc['constraints'].append(
+            {'kind': 'top_dist', 'part': 'p_s3', 'dist': 48})
+        res = solve(doc)
+        self.assertTrue(res['ok'], res['errors'])
+        doc['constraints'][0]['dist'] = 100
+        res = solve(doc)
+        self.assertFalse(res['ok'])
+        self.assertTrue(any('فاصله از لبه' in e['message']
+                            for e in res['errors']))

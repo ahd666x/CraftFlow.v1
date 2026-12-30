@@ -45,8 +45,8 @@ AXES = {'x', 'y', 'z'}
 ANCHOR_KINDS = {'side', 'plane', 'joint', 'front', 'absolute', 'loose'}
 JOINT_KINDS = {'confirmat', 'edge', 'pin'}
 CONFIDENCES = {'high', 'med', 'low'}
-CONSTRAINT_KINDS = {'flush', 'edge_dist', 'floor_dist', 'equal', 'between',
-                    'symmetry'}
+CONSTRAINT_KINDS = {'flush', 'edge_dist', 'floor_dist', 'top_dist', 'equal',
+                    'equal_spacing', 'between', 'symmetry'}
 BODY_PLANES = {'front', 'back', 'left', 'right', 'floor', 'ceiling'}
 PART_PROPS = {'center', 'lo', 'hi'}
 STATUSES = {'proposed', 'approved'}
@@ -837,9 +837,14 @@ def _parse_constraints(raw, parts, param_names, errors):
                     data[f] = ref
                 else:
                     _err(errors, f'{where}.{f}', 'قطعهٔ ناشناخته')
-        elif kind in ('edge_dist', 'floor_dist'):
+        elif kind in ('edge_dist', 'floor_dist', 'top_dist'):
             pid = part_ref(c.get('part'), f'{where}.part', errors)
-            edge = 'floor' if kind == 'floor_dist' else c.get('edge')
+            if kind == 'floor_dist':
+                edge = 'floor'
+            elif kind == 'top_dist':
+                edge = 'ceiling'
+            else:
+                edge = c.get('edge')
             if edge not in BODY_PLANES:
                 _err(errors, f'{where}.edge', 'لبه باید یکی از صفحه‌های بدنه باشد')
             data['part'] = pid
@@ -857,6 +862,21 @@ def _parse_constraints(raw, parts, param_names, errors):
                     if not isinstance(item, str):
                         _err(errors, f'{where}.of', 'عضو تساوی باید رشته باشد')
                 data['of'] = items
+        elif kind == 'equal_spacing':
+            # فاصله‌گذاری مساوی (§۸): مرکز نمونه‌های نام‌برده روی یک محور
+            # باید فاصله‌های مساوی داشته باشد — اعتبارسنج پس از حل.
+            items = c.get('of')
+            if (not isinstance(items, list) or len(items) < 3):
+                _err(errors, f'{where}.of',
+                     'فاصله‌گذاری مساوی دست‌کم سه مورد می‌خواهد')
+            else:
+                for item in items:
+                    part_ref(item, f'{where}.of', errors)
+                axis = c.get('axis')
+                if axis not in AXES:
+                    _err(errors, f'{where}.axis', 'محور باید x یا y یا z باشد')
+                else:
+                    data = {'of': items, 'axis': axis}
         elif kind == 'between':
             pid = part_ref(c.get('part'), f'{where}.part', errors)
             above = c.get('above')

@@ -133,7 +133,7 @@ def _check_constraints(instances, joints, bp, values, bounds, joint_vals,
                 errors.append({'where': where,
                                'message': f'صفحه‌ها هم‌سطح نیستند: '
                                           f'{pa[1]:g} ≠ {pb[1]:g} میلی‌متر'})
-        elif kind in ('edge_dist', 'floor_dist'):
+        elif kind in ('edge_dist', 'floor_dist', 'top_dist'):
             inst = _find(instances, d.get('part'))
             dist = _eval(d.get('dist'), values, f'{where}.dist', errors) \
                 if d.get('dist') is not None else None
@@ -147,11 +147,26 @@ def _check_constraints(instances, joints, bp, values, bounds, joint_vals,
             lo, hi = _box(inst)
             actual = {'front': val - hi[2], 'back': lo[2],
                       'left': lo[0], 'right': val - hi[0],
-                      'floor': lo[1], 'top': val - hi[1]}[d.get('edge')]
+                      'floor': lo[1], 'top': val - hi[1],
+                      'ceiling': val - hi[1]}[d.get('edge')]
             if abs(actual - dist) > TOL_MM:
                 errors.append({'where': where,
                                'message': f'فاصله از لبهٔ {d.get("edge")} '
                                           f'{actual:g} است نه {dist:g} میلی‌متر'})
+        elif kind == 'equal_spacing':
+            """فاصله‌گذاری مساوی (§۸): شکاف‌های مرکز-به-مرکز روی محور."""
+            ax = AXIS_IDX.get(d.get('axis'))
+            items = d.get('of') or []
+            found = [_find(instances, it) for it in items]
+            if ax is None or any(f is None for f in found) \
+                    or len(found) < 3:
+                continue
+            ordered = sorted((f['pos'][ax] for f in found))
+            gaps = [round(b - a, 2) for a, b in zip(ordered, ordered[1:])]
+            if max(gaps) - min(gaps) > TOL_MM:
+                errors.append({'where': where,
+                               'message': 'فاصله‌ها مساوی نیستند: '
+                                          + '، '.join(f'{g:g}' for g in gaps)})
         elif kind == 'equal':
             vals = []
             for item in d.get('of') or []:
