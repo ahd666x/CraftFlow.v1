@@ -378,6 +378,75 @@ class EditorSaveTest(TestCase):
         self.assertEqual(draft_revision(_fresh(self.p)).number, 2)
         self.assertEqual(approved_revision(_fresh(self.p)).number, 1)
 
+    # ── r86 (ایراد ۶ بازبینی): ذخیرهٔ هم‌زمان ──────────────────────
+    def test_save_with_stale_base_revision_conflicts_409(self):
+        """تست اجباری: ذخیره بر مبنای قدیمی → 409؛ کاربر دیگر بی‌صدا
+        بازنویسی نمی‌شود و پیش‌نویسِ آن ذخیرهٔ دیگر دست‌نخورده می‌ماند."""
+        # تب اول: مبنای تأییدشدهٔ #1 را می‌خواند
+        base = approved_revision(self.p).number
+        # تب دوم (هم‌زمان): پیش از تب اول ذخیره می‌کند → بازنگری #2
+        doc2 = copy.deepcopy(cabinet())
+        doc2['params'][5]['expr'] = 600
+        r2 = self.client.post(self.url, data=json.dumps(
+            {'doc': doc2, 'base_revision': base}),
+            content_type='application/json')
+        self.assertEqual(r2.status_code, 200)
+        self.assertTrue(_get_doc(r2)['ok'])
+        # تب اول حالا ذخیره می‌کند — مبنایش (#1) دیگر مبنای فعلی نیست
+        doc1 = copy.deepcopy(cabinet())
+        doc1['params'][5]['expr'] = 900
+        r1 = self.client.post(self.url, data=json.dumps(
+            {'doc': doc1, 'base_revision': base}),
+            content_type='application/json')
+        self.assertEqual(r1.status_code, 409)
+        body = _get_doc(r1)
+        self.assertFalse(body['ok'])
+        self.assertTrue(body['conflict'])
+        self.assertIn('هم‌زمان', body['errors'][0]['message'])
+        self.assertEqual(body['revision'], 2)     # مبنای فعلی برای بازخوانی
+        # پیش‌نویسِ تب دوم دست‌نخورده ماند (بدون بازنویسی بی‌صدا)
+        draft = draft_revision(_fresh(self.p))
+        self.assertEqual(draft.number, 2)
+        self.assertEqual(draft.data['params'][5]['expr'], 600)
+        self.assertEqual(self._n_rev(), 2)
+
+    def test_save_with_current_base_revision_ok(self):
+        """base_revision درست (همان مبنای فعلی) → ذخیرهٔ عادی."""
+        doc = copy.deepcopy(cabinet())
+        doc['params'][5]['expr'] = 700
+        base = approved_revision(self.p).number
+        r = self.client.post(self.url, data=json.dumps(
+            {'doc': doc, 'base_revision': base}),
+            content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(_get_doc(r)['ok'])
+        self.assertEqual(draft_revision(_fresh(self.p)).number, 2)
+
+    def test_save_base_revision_bad_type_rejected(self):
+        doc = copy.deepcopy(cabinet())
+        r = self.client.post(self.url, data=json.dumps(
+            {'doc': doc, 'base_revision': 'یک'}),
+            content_type='application/json')
+        self.assertEqual(r.status_code, 400)
+
+    def test_service_level_concurrent_save_error(self):
+        """سطح سرویس: base_revision کهنه → ConcurrentSaveError (نه فقط 409
+        HTTP)؛ تراکنش با قفل تعریف، شماره‌ها را اتمیک تخصیص می‌دهد."""
+        from geometry.services import (ConcurrentSaveError, RevisionError,
+                                        get_definition)
+        base = approved_revision(self.p).number
+        doc = copy.deepcopy(cabinet())
+        doc['params'][5]['expr'] = 800
+        with self.assertRaises(ConcurrentSaveError):
+            save_revision(_fresh(self.p), doc, origin='edit',
+                         base_revision=base - 1 if base > 1 else 999)
+        # پیش از آن ذخیرهٔ معمولی بدون base هم باید کار کند (سازگاری)
+        doc2 = copy.deepcopy(cabinet())
+        doc2['params'][5]['expr'] = 650
+        rev, errs = save_revision(_fresh(self.p), doc2, origin='edit')
+        self.assertEqual(errs, [])
+        self.assertEqual(rev.number, 2)
+
 
 class ApproveItemTest(TestCase):
     """تأیید آیتم‌به‌آیتم با شناسهٔ پایدار — بازنگری origin=item_ok."""

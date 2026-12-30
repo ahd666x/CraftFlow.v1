@@ -1289,7 +1289,12 @@ document.getElementById('geo-preview-btn').addEventListener('click', preview);
 
 document.getElementById('geo-save-btn').addEventListener('click', async () => {
   if (!state) return;
-  const r = await api(window.__GEO_SAVE_URL__, { doc: state.doc });
+  // r86 (ایراد ۶ بازبینی): مبنای ویرایش ارسال می‌شود؛ اگر هم‌زمان کس دیگری
+  // (یا تب دیگری) پیش‌نویس را جلو برده باشد، سرور 409 می‌دهد و کار
+  // بی‌صدا بازنویسی نمی‌شود.
+  const r = await api(window.__GEO_SAVE_URL__, {
+    doc: state.doc, base_revision: state.revision,
+  });
   if (r.data?.ok) {
     const errs = r.data.schema_errors || [];
     showErrors([
@@ -1299,6 +1304,17 @@ document.getElementById('geo-save-btn').addEventListener('click', async () => {
       ...errs,
     ], errs.length ? undefined : 'ok');
     setTimeout(() => window.location.reload(), 1400);
+  } else if (r.status === 409 || r.data?.conflict) {
+    showErrors([
+      { where: '', message: 'تغییر هم‌زمان! ' +
+        (r.data?.errors?.[0]?.message || 'مبنای ویرایش عوض شده است.') +
+        ' برای ادامه، سند تازه را بارگذاری و تغییرتان را دوباره اعمال ' +
+        'کنید — ذخیرهٔ خودکار/بی‌صدا انجام نمی‌شود.' },
+    ]);
+    if (confirm('سند پایه توسط ویرایش دیگری تغییر کرده است. سند تازه ' +
+                'بارگذاری شود؟ (تغییرات ذخیره‌نشدهٔ همین تب از دست می‌رود)')) {
+      window.location.reload();
+    }
   } else {
     showErrors(r.data?.errors || [{ where: '', message: 'ذخیره انجام نشد' }]);
   }

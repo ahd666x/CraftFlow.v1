@@ -500,6 +500,10 @@ class PublishFlowTest(TestCase):
         self.assertIn('side: [],', js)
         self.assertIn('loose: [],', js)
         self.assertIn('joint: [\'x\', \'z\']', js)
+        # r86 (ایراد ۶ بازبینی): ذخیرهٔ هم‌زمان — مبنای ویرایش ارسال و
+        # 409 در UI مدیریت می‌شود
+        self.assertIn('base_revision: state.revision', js)
+        self.assertIn("r.status === 409", js)
 
     def test_rename_hole_via_revision_api(self):
         """رفتار §۹ در سطح موتور: تغییر شناسهٔ سوراخ با به‌روزرسانی ارجاع

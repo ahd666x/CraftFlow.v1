@@ -25,6 +25,13 @@ class RevisionError(ValueError):
     """خطای قابل‌نمایش به کاربر."""
 
 
+class ConcurrentSaveError(RevisionError):
+    """ذخیرهٔ هم‌زمان (r86 — ایراد ۶ بازبینی): مبنای ویرایش عوض شده.
+
+    فراخوان باید سند تازه را بخواند و تغییر را دوباره اعمال کند —
+    بازنویسی بی‌صدای کارِ کاربر دیگر ممنوع است. HTTP = 409 Conflict."""
+
+
 def get_definition(product, create=True) -> ProductDefinition | None:
     defn = getattr(product, 'geometry_def', None)
     if defn is not None or not create:
@@ -90,11 +97,20 @@ def _next_number(defn: ProductDefinition) -> int:
 
 
 def save_revision(product, doc, origin='edit', user=None,
-                  approve=False) -> tuple[GeometryRevision, list]:
+                  approve=False, base_revision=None,
+                  ) -> tuple[GeometryRevision, list]:
     """اعتبارسنجی → ذخیرهٔ بازنگری تازه (پیش‌نویس).
 
     doc: دیکشنری نقشه. خروجی: (بازنگری، خطاهای اسکیما).
     با approve=True در صورت سلامت، همان بازنگری تأییدشدهٔ فعال هم می‌شود.
+
+    r86 (ایراد ۶ بازبینی — ذخیرهٔ هم‌زمان):
+    - کل عملیات در یک تراکنش با قفل سطر تعریف (select_for_update) —
+      تخصیص شمارهٔ نسخه و به‌روزرسانی پیش‌نویس اتمیک است؛ دو ذخیرهٔ
+      هم‌زمان روی یک محصول دیگر شمارهٔ تکراری/زنجیرهٔ شکسته نمی‌سازند.
+    - base_revision = شمارهٔ بازنگریِ مبنای ویرایش (آنچه ویرایشگر
+      خوانده). اگر در این میان ذخیرهٔ دیگری پیش‌نویس را جلو برده باشد،
+      ذخیره با ConcurrentSaveError رد می‌شود — بازنویسی بی‌صدا ممنوع.
     """
     if not isinstance(doc, dict):
         raise RevisionError('سند نقشه باید آبجکت JSON باشد')
@@ -102,21 +118,42 @@ def save_revision(product, doc, origin='edit', user=None,
     if not doc.get('parts'):
         # نقشهٔ بدون قطعه بی‌معناست — ذخیره نمی‌شود
         raise RevisionError('نقشه باید دست‌کم یک قطعه داشته باشد')
-    defn = get_definition(product)
-    number = _next_number(defn)
-    parent = defn.draft                     # زنجیرهٔ ممیزی از پیش‌نویس قبلی
-    rev = GeometryRevision.objects.create(
-        definition=defn, number=number,
-        schema_version=doc.get('schema_version', 1),
-        data=doc, origin=origin, parent=parent, created_by=user,
-    )
-    defn.draft = rev
-    defn.save(update_fields=['draft', 'updated_at'])
-    if approve:
-        try:
-            approve_revision(product, rev, user)
-        except RevisionError:
-            pass                      # پیش‌نویس ماند؛ تأیید جداگانه انجام شود
+    from django.db import transaction
+    with transaction.atomic():
+        # قفل تعریف: تخصیص شماره و نوشتن پیش‌نویس، سریال می‌شود
+        defn = (ProductDefinition.objects
+               .select_for_update()
+               .filter(pk=get_definition(product).pk).first())
+        if base_revision is not None:
+            cur = defn.draft.number if defn.draft_id else (
+                defn.approved.number if defn.approved_id else None)
+            if cur != base_revision:
+                raise ConcurrentSaveError(
+                    f'تغییر هم‌زمان: سند شما بر بازنگری #{base_revision} '
+                    f'نشسته ولی مبنای فعلی '
+                    f'{"#" + str(cur) if cur else "نسخه‌ای ندارد"} است؛ '
+                    'ابتدا سند تازه را بخوانید و تغییرتان را دوباره اعمال '
+                    'کنید.')
+        number = _next_number(defn)
+        parent = defn.draft                # زنجیرهٔ ممیزی از پیش‌نویس قبلی
+        rev = GeometryRevision.objects.create(
+            definition=defn, number=number,
+            schema_version=doc.get('schema_version', 1),
+            data=doc, origin=origin, parent=parent, created_by=user,
+        )
+        defn.draft = rev
+        defn.save(update_fields=['draft', 'updated_at'])
+        # نمونهٔ کش‌شدهٔ فراخوان (product.geometry_def) هم به‌روز شود —
+        # سطرِ قفل‌شده نمونهٔ دیگری است و کش کهنه، draft_revision را
+        # می‌شکند (هم‌گامی درون‌فرایندی، مستقل از تراکنش)
+        cached = getattr(product, 'geometry_def', None)
+        if cached is not None and cached.pk == defn.pk and cached is not defn:
+            cached.draft_id = rev.pk
+        if approve:
+            try:
+                approve_revision(product, rev, user)
+            except RevisionError:
+                pass                  # پیش‌نویس ماند؛ تأیید جداگانه انجام شود
     return rev, errors
 
 

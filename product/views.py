@@ -7824,6 +7824,13 @@ def product_geometry_edit_preview(request, product_id):
     return JsonResponse(payload)
 
 
+def _geometry_current_base_number(product):
+    """شمارهٔ بازنگریِ مبنای ویرایش فعلی (پیش‌نویس یا تأییدشده)."""
+    from geometry.services import approved_revision, draft_revision
+    rev = draft_revision(product) or approved_revision(product)
+    return rev.number if rev else None
+
+
 @login_required
 @admin_required
 @require_POST
@@ -7833,15 +7840,32 @@ def product_geometry_edit_save(request, product_id):
     نسخهٔ تأییدشده هرگز تغییر نمی‌کند و زنجیرهٔ ممیزی حفظ می‌شود (parent).
     پیش‌نویس جای آزمایش طراح است: حتی با خطای اسکیما ذخیره می‌شود اما
     خطاها صادقانه برمی‌گردند و تأیید همان گارد solve را دارد. سند فقط از
-    طریق بازنگری ذخیره می‌شود — نه drill_connections."""
-    from geometry.services import RevisionError, save_revision
+    طریق بازنگری ذخیره می‌شود — نه drill_connections.
+
+    r86 (ایراد ۶ بازبینی): base_revision (شمارهٔ بازنگریِ مبنای ویرایش)
+    اگر با مبنای فعلی نخواند → 409 Conflict؛ تغییر هم‌زمانِ کاربر دیگر
+    بی‌صدا بازنویسی نمی‌شود."""
+    from geometry.services import (ConcurrentSaveError, RevisionError,
+                                   save_revision)
     product = get_object_or_404(Product, pk=product_id)
     body, err = _geometry_json_body(request)
     if err:
         return err
+    base = body.get('base_revision')
+    if base is not None and not isinstance(base, int):
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'base_revision باید عدد باشد'}]},
+            status=400)
     try:
         rev, schema_errors = save_revision(
-            product, body.get('doc'), origin='edit', user=request.user)
+            product, body.get('doc'), origin='edit', user=request.user,
+            base_revision=base)
+    except ConcurrentSaveError as e:
+        return JsonResponse({'ok': False, 'conflict': True, 'revision':
+                             _geometry_current_base_number(product),
+                             'errors': [
+                                 {'where': '', 'message': str(e)}]},
+            status=409)
     except RevisionError as e:
         return JsonResponse({'ok': False, 'errors': [
             {'where': '', 'message': str(e)}]}, status=400)
