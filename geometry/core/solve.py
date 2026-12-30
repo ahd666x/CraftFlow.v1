@@ -510,13 +510,14 @@ def solve(doc, given=None) -> dict:
                 inst_id = inst_spec.id
                 status = inst_spec.status or part.status
                 origin = inst_spec.origin
-                # تعاریف مؤثر سوراخ‌ها: مشترک (با بازنویسی قاعده) + اختصاصی
+                # تعاریف مؤثر سوراخ‌ها: مشترک (با بازنویسی قاعده/مختصات) + اختصاصی
                 defs = []
                 for h in part.holes:
                     r = inst_spec.hole_rules.get(h.k)
                     if r:
                         hh = Hole(
-                            k=h.k, kind=h.kind, face=h.face, x=h.x, y=h.y,
+                            k=h.k, kind=h.kind, face=h.face,
+                            x=r.get('x', h.x), y=r.get('y', h.y),
                             dia=h.dia, depth=h.depth, z=h.z, width=h.width,
                             end_x=h.end_x, end_y=h.end_y,
                             rule=r.get('rule', h.rule),

@@ -8207,6 +8207,17 @@ def product_drillgen_manifest(request, product_id):
     except (ValueError, UnicodeDecodeError):
         return JsonResponse({'ok': False, 'errors': ['بدنهٔ JSON معتبر نیست']},
                             status=400)
+    # گارد موتور هندسی (ممیزی فاز ۱): محصولِ دارای نقشه فقط از طریق
+    # ویرایشگر بازنگری‌ها اصلاح می‌شود؛ نوشتن در drill_connections قدیمی
+    # بی‌اثر است (خروجی ماشین آن را نادیده می‌گیرد) و کاربر را گمراه
+    # می‌کرد — 409 صادقانه اعلام می‌کند.
+    from geometry.services import approved_revision
+    if getattr(product, 'geometry_def', None) is not None \
+            and approved_revision(product) is not None:
+        return JsonResponse({'ok': False, 'errors': [
+            'این محصول نقشهٔ هندسی تأییدشده دارد؛ اتصال‌ها فقط از '
+            'ویرایشگر نقشهٔ هندسی (بازنگری‌ها) اصلاح می‌شوند — مانیفست '
+            'قدیمی فقط-خواندنی است']}, status=409)
     from .drill_store import validate_and_save_connections
     manifest, errors = validate_and_save_connections(
         product, body.get('connections') if isinstance(body, dict) else None)

@@ -96,7 +96,7 @@ class ArcPanel:
     frame: Frame | None = None
     label: str = ''
     name: str = ''
-    part = None                  # قطعهٔ BOM (در تطبیق)
+    part: object = None           # قطعهٔ BOM (در تطبیق)
     bom_index: int = -1          # شمارهٔ ردیف BOM (برای شمارش تعداد)
     sub: str = ''                # زیرنقش کلاف کشو: side/back
     anchor: str = ''             # لنگر اسمبل: row/pin/hinge/slide/stack/structural
@@ -1452,6 +1452,7 @@ def analyze(product):
             panels.append(ArcPanel(
                 file_id='', length=L, width=W2, thickness=_part_thick(part),
                 part_name=(getattr(part, 'f2', '') or part.name or '').strip(),
+                part=part,
                 role='back', role_fa=ROLE_FA['back'],
                 evidence=['قطعهٔ نازک BOM بدون scx — پشت‌کار داخل شیار وادار'],
                 confidence='high', matched_by='bom'))

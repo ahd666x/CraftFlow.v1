@@ -61,6 +61,11 @@ def _holes_local(inst: dict, joint_side: dict, solved: dict):
         for f in ('dia', 'depth', 'z', 'end_x', 'end_y', 'width'):
             if h.get(f) is not None:
                 d[f] = h[f]
+        # DrillFeature §۵: وضعیت عبوری/کور و منبع استخراج در مانیفست
+        if h.get('through') is not None:
+            d['through'] = h['through']
+        if h.get('src'):
+            d['src'] = h['src']
         holes.append(d)
     return holes
 

@@ -282,6 +282,175 @@ def solve_approved(product, given=None) -> dict | None:
     return solve(rev.data, given)
 
 
+# ── ادغام اصلاحات دستی هنگام بوت‌استرپ مجدد (اصلاح حیاتی ۵ — §۱۰) ──────
+
+def _item_key(item):
+    return item.get('id')
+
+
+def _hole_identity(h):
+    """هویت محتوایی سوراخ برای انتقال تأیید — مختصات و ابعاد خام."""
+    def num(v):
+        return round(float(v), 2) if isinstance(v, (int, float)) else v
+    return tuple(num(h.get(f)) for f in ('x', 'y', 'dia', 'depth'))
+
+
+def _joint_identity(j):
+    """هویت اتصال: دو سر با نمونه و سوراخ."""
+    def side(s):
+        return (s.get('part'), s.get('inst'), s.get('hole'))
+    return (side(j.get('a') or {}), side(j.get('b') or {}))
+
+
+def _merge_manual_edits(new_doc, old_doc):
+    """انتقال امن اصلاحات دستی/تأییدها از مبنای قبلی به سند تازه.
+
+    مبنای «دست» طراح هرگز با تحلیل تازه بی‌صدا بازنویسی نمی‌شود:
+    - آیتم‌های origin=manual (قطعه/اتصال/سوراخ/نمونه) عیناً منتقل
+      می‌شوند — طراح ساخته‌شان کرده و تحلیل آرشیو مالک آن‌ها نیست.
+    - تأییدها (status=approved روی آیتم‌های خودکار) فقط با تطابق
+      هویت منتقل می‌شوند؛ محتوای عوض‌شده = تعارض، نه انتقال.
+    خروجی: (carried, conflicts) — بدون تغییر new_doc اگر خالی."""
+    carried = {'parts': [], 'joints': [], 'holes': [], 'instances': []}
+    conflicts = []
+    old_parts = {p.get('id'): p for p in old_doc.get('parts') or []}
+    new_parts = {p.get('id'): p for p in new_doc.get('parts') or []}
+
+    # ۱) قطعه‌های دستی: جایگزین هم‌شناسه یا افزودن
+    for pid, op in old_parts.items():
+        if op.get('origin') != 'manual':
+            continue
+        if pid in new_parts:
+            new_doc['parts'][next(i for i, q in enumerate(new_doc['parts'])
+                                  if q['id'] == pid)] = copy.deepcopy(op)
+        else:
+            new_doc['parts'].append(copy.deepcopy(op))
+        carried['parts'].append(pid)
+
+    # ۲) سوراخ‌های دستی روی قطعه‌های موجود
+    for pid, op in old_parts.items():
+        if pid not in new_parts:
+            continue
+        np = new_parts[pid]
+        by_k = {h.get('k'): i for i, h in enumerate(np.get('holes') or [])}
+        for h in op.get('holes') or []:
+            if h.get('origin') != 'manual':
+                continue
+            k = h.get('k')
+            if k in by_k:
+                np['holes'][by_k[k]] = copy.deepcopy(h)
+            else:
+                np['holes'].append(copy.deepcopy(h))
+            carried['holes'].append(f'{pid}/{k}')
+        # بازنویسی/سوراخ‌های دستی سطح نمونه (v2)
+        old_insts = {it.get('id'): it for it in op.get('instances') or []}
+        for it in np.get('instances') or []:
+            oi = old_insts.get(it.get('id'))
+            if not oi:
+                continue
+            for k, r in (oi.get('hole_rules') or {}).items():
+                if r.get('origin') == 'manual':
+                    it.setdefault('hole_rules', {})[k] = copy.deepcopy(r)
+                    carried['holes'].append(f'{pid}/{k}@{it["id"]}')
+            for h in oi.get('extra_holes') or []:
+                if h.get('origin') == 'manual':
+                    it.setdefault('extra_holes', []).append(
+                        copy.deepcopy(h))
+                    carried['holes'].append(
+                        f'{pid}/{h.get("k")}@{it["id"]}')
+
+    # ۳) اتصال‌های دستی: جایگزین/افزودن با ارجاع‌های معتبر
+    old_joints = {j.get('id'): j for j in old_doc.get('joints') or []}
+    new_joints = {j.get('id'): j for j in new_doc.get('joints') or []}
+    for jid, oj in old_joints.items():
+        if oj.get('origin') != 'manual':
+            continue
+        if jid in new_joints:
+            new_doc['joints'][next(i for i, q in
+                                    enumerate(new_doc['joints'])
+                                    if q['id'] == jid)] = copy.deepcopy(oj)
+        else:
+            new_doc['joints'].append(copy.deepcopy(oj))
+        carried['joints'].append(jid)
+
+    # ۴) نمونه‌های دستی (v2): لنگر/جهت‌گیری طراح‌شده
+    for pid, op in old_parts.items():
+        if pid not in new_parts or op.get('origin') == 'manual':
+            continue    # قطعهٔ دستی کامل منتقل شد؛ نمونه‌هایش هم با آن
+        old_insts = {it.get('id'): it for it in op.get('instances') or []}
+        np = new_parts[pid]
+        for it in np.get('instances') or []:
+            oi = old_insts.get(it.get('id'))
+            if oi is None or oi.get('origin') != 'manual':
+                continue
+            it['anchor'] = copy.deepcopy(oi.get('anchor') or it['anchor'])
+            if oi.get('orient') is not None:
+                it['orient'] = copy.deepcopy(oi['orient'])
+            it['origin'] = 'manual'
+            carried['instances'].append(f'{pid}@{it["id"]}')
+
+    # ۵) انتقال تأییدها فقط با تطابق هویت — تغییر محتوا = تعارض
+    for pid, op in old_parts.items():
+        np = new_parts.get(pid)
+        if np is None:
+            continue
+        if op.get('status') == 'approved' and np.get('status') != 'approved':
+            same = (op.get('source') or {}) == (np.get('source') or {}) \
+                and op.get('barcode') == np.get('barcode')
+            if same:
+                np['status'] = 'approved'
+            else:
+                conflicts.append(
+                    {'item': f'parts[{pid}]', 'kind': 'part',
+                     'reason': 'محتوای قطعه در تحلیل تازه فرق دارد؛ '
+                               'تأیید قبلی منتقل نشد'})
+        # سوراخ‌ها: تأیید با تطابق مختصات
+        new_holes = {h.get('k'): h for h in np.get('holes') or []}
+        for oh in op.get('holes') or []:
+            if oh.get('status') != 'approved' or oh.get('origin') != 'auto':
+                continue
+            nh = new_holes.get(oh.get('k'))
+            if nh is None:
+                continue
+            if _hole_identity(oh) == _hole_identity(nh):
+                nh['status'] = 'approved'
+            else:
+                conflicts.append(
+                    {'item': f'parts[{pid}].holes[{oh.get("k")}]',
+                     'kind': 'hole',
+                     'reason': 'مختصات/ابعاد سوراخ در تحلیل تازه فرق '
+                               'دارد؛ تأیید قبلی منتقل نشد'})
+        # نمونه‌ها: تأیید با تطابق لنگر
+        old_insts = {it.get('id'): it for it in op.get('instances') or []}
+        for it in np.get('instances') or []:
+            oi = old_insts.get(it.get('id'))
+            if oi is None or oi.get('status') != 'approved':
+                continue
+            if (oi.get('anchor') or {}) == (it.get('anchor') or {}):
+                it['status'] = 'approved'
+            else:
+                conflicts.append(
+                    {'item': f'parts[{pid}].instances[{it.get("id")}]',
+                     'kind': 'instance',
+                     'reason': 'جای‌گذاری نمونه در تحلیل تازه فرق دارد؛ '
+                               'تأیید قبلی منتقل نشد'})
+
+    new_joints = {j.get('id'): j for j in new_doc.get('joints') or []}
+    for jid, oj in old_joints.items():
+        nj = new_joints.get(jid)
+        if nj is None or oj.get('status') != 'approved' \
+                or oj.get('origin') != 'auto':
+            continue
+        if _joint_identity(oj) == _joint_identity(nj):
+            nj['status'] = 'approved'
+        else:
+            conflicts.append(
+                {'item': f'joints[{jid}]', 'kind': 'joint',
+                 'reason': 'دو سر اتصال در تحلیل تازه فرق دارد؛ '
+                           'تأیید قبلی منتقل نشد'})
+    return carried, conflicts
+
+
 # ── بوت‌استرپ از آرشیو سوراخکاری (فاز ۲ — سند §۵) ─────────────────────
 
 def _archive_sha_map(analysis) -> dict:
@@ -354,6 +523,11 @@ def bootstrap_product_blueprint(product, user=None,
     - r88: اورراید قدیمی drill_connections پیش از تبدیل اعمال می‌شود
       (نسخهٔ ویرایش‌شدهٔ طراح در پیش‌نویس گم نمی‌شود)؛ سوراخِ تطبیق‌نشده
       گزارش می‌شود، نه این‌که حدس زده شود.
+    - اصلاح حیاتی ۵ (مأموریت §۱۰): اجرای مجدد بوت‌استرپ، اصلاحات
+      دستی و تأییدهای مبنای فعلی (پیش‌نویس یا تأییدشده) را با ادغام
+      امن حفظ می‌کند — آیتم‌های origin=manual عیناً منتقل می‌شوند،
+      تأییدها فقط با تطابق هویت؛ تعارض‌ها گزارش می‌شوند و گزینهٔ
+      بازگرداندن بازنگری قبلی همیشه هست.
     خروجی: (گزارش بوت‌استرپ، خطاهای اسکیما).
     """
     from product.drill_archive import analyze
@@ -362,6 +536,7 @@ def bootstrap_product_blueprint(product, user=None,
         raise RevisionError('فایل scx در آرشیو سوراخکاری نیست')
     sha_map = _archive_sha_map(analysis)
     row_map = _bom_row_map(product)
+    panel_map = {}          # id(پنل) → (شناسهٔ Part، شناسهٔ Instance|None)
     # r88 (ایراد دادهٔ بازبینی): اورراید قدیمی طراح (drill_connections)
     # پیش از تبدیل اعمال می‌شود — پیش از این نسخهٔ ویرایش‌شده در پیش‌نویس
     # گم می‌شد. سوراخِ اورراید که روی سوراخ واقعی قطعه ننشیند گزارش
@@ -379,7 +554,8 @@ def bootstrap_product_blueprint(product, user=None,
     else:
         report_override = None
     doc, report = blueprint_from_analysis(analysis, sha256_map=sha_map,
-                                          bom_row_map=row_map)
+                                          bom_row_map=row_map,
+                                          panel_map=panel_map)
     if report_override is not None:
         report['legacy_override'] = report_override
     amb_rows = _bom_row_ambiguity(product)
@@ -389,16 +565,48 @@ def bootstrap_product_blueprint(product, user=None,
     # استخراج). اگر اسکیما خراب شد، پیش‌نویس خام جایگزین می‌شود — بوت‌استرپ
     # هرگز بهخاطر استخراج شکست‌خورده فرو نمی‌ریزد.
     from .core.parametrize import parametrize_blueprint
-    summary = parametrize_blueprint(analysis['panels'], doc)
+    summary = parametrize_blueprint(analysis['panels'], doc,
+                                    panel_map=panel_map)
     report['parametrize'] = summary
     _, perr = validate_blueprint(doc)
     if perr:
         doc, _ = blueprint_from_analysis(analysis, sha256_map=sha_map,
-                                         bom_row_map=row_map)
+                                         bom_row_map=row_map,
+                                         panel_map=panel_map)
         report['parametrize_reverted'] = True
         report['parametrize'] = dict(
             summary, skipped=summary['skipped'] + [
                 'استخراج برگشت خورد: خطای اسکیما پس از پارامتری‌سازی'])
+    # اصلاح حیاتی ۵ (§۱۰): پیش از ذخیره، اصلاحات دستی و تأییدهای مبنای
+    # فعلی (پیش‌نویس یا تأییدشده) با ادغام امن منتقل می‌شوند. اگر ادغام
+    # سند را نامعتبر کرد، سندِ ادغام‌نشده ذخیره می‌شود و تعارض‌ها +
+    # شمارهٔ بازنگری مبنای دسترس‌پذیر گزارش می‌شوند — کار دستی در
+    # تاریخچهٔ نسخه‌ها همیشه موجود است.
+    base = editor_revision(product)
+    if base is not None:
+        base_rev, base_kind = base
+        merged = copy.deepcopy(doc)
+        carried, conflicts = _merge_manual_edits(merged, base_rev.data)
+        _, merr = validate_blueprint(merged)
+        if not merr:
+            doc = merged
+            report['merge'] = {
+                'base_revision': base_rev.number, 'base': base_kind,
+                'carried': carried, 'conflicts': conflicts,
+            }
+        elif carried.get('parts') or carried.get('joints') \
+                or carried.get('holes') or carried.get('instances'):
+            report['merge'] = {
+                'base_revision': base_rev.number, 'base': base_kind,
+                'applied': False,
+                'carried': {'parts': [], 'joints': [], 'holes': [],
+                             'instances': []},
+                'conflicts': conflicts + [{
+                    'item': '', 'kind': 'merge',
+                    'reason': 'ادغام اصلاحات دستی سند نامعتبر می‌ساخت؛ '
+                              f'تغییرات دستی در بازنگری #{base_rev.number} '
+                              'موجودند — از ویرایشگر دوباره اعمال کنید'}],
+            }
     rev, errors = save_revision(product, doc, origin='bootstrap', user=user)
     report['revision'] = rev.number
     if approve:
@@ -519,13 +727,14 @@ def check_blueprint_extremes(doc, values):
 
 
 def approve_blueprint_items(product, kind, ids, user=None):
-    """تأیید آیتم‌به‌آیتم قطعه/اتصال/سوراخ مبهم (الزام ممیزی: تأیید صریح طراح).
+    """تأیید آیتم‌به‌آیتم قطعه/اتصال/سوراخ/نمونهٔ مبهم (تأیید صریح طراح).
 
     مرز همان unapproved_items است: هر آیتمی که approved نیست (proposed یا
     بی‌وضعیت) با تأیید صریح طراح approved می‌شود؛ آیتم‌های تأییدشده لمس
     نمی‌شوند؛
     سوراخ با شناسهٔ «part_id/k» تأیید می‌شود (r83 — ایراد ۲ بازبینی:
     سوراخ تازهٔ ویرایشگر هم باید گرهٔ تأیید صریح داشته باشد)؛
+    نمونه با «part_id@inst_id» (v2 — نمونهٔ اضافی بوت‌استرپ)؛
     هر تغییر = بازنگری تازه با origin=item_ok و parent=مبنای ویرایش —
     اسنپ‌شات تغییرناپذیر و زنجیرهٔ ممیزی سالم. مبنای تغییر: پیش‌نویس اگر
     هست وگرنه نسخهٔ تأییدشده (حاصل، پیش‌نویس تازه می‌شود؛ نسخهٔ فعال
@@ -545,8 +754,7 @@ def approve_blueprint_items(product, kind, ids, user=None):
     doc = copy.deepcopy(base_rev.data)
     changed = 0
     if kind == 'hole':
-        # «part_id/k» → سوراخ k قطعهٔ part_id (همان قالبِ آیتم‌های
-        # unapproved_items)
+        # «part_id/k» یا «part_id/k@inst» → سوراخ k (بازنویسی نمونه یا مشترک)
         wanted = {}
         for x in ids:
             if '/' not in x:
@@ -554,12 +762,27 @@ def approve_blueprint_items(product, kind, ids, user=None):
             pid, k = x.split('/', 1)
             wanted.setdefault(pid, set()).add(k)
         for p in doc.get('parts') or []:
+            w = wanted.get(p['id'])
+            if not w:
+                continue
             for h in p.get('holes') or []:
-                if (p.get('id') in wanted
-                        and h.get('k') in wanted[p['id']]
-                        and h.get('status') != 'approved'):
+                if h.get('k') in w and h.get('status') != 'approved':
                     h['status'] = 'approved'
                     changed += 1
+            for it in p.get('instances') or []:
+                iid = it.get('id')
+                rules = it.setdefault('hole_rules', {})
+                for h in it.get('extra_holes') or []:
+                    if h.get('k') in w and h.get('status') != 'approved':
+                        h['status'] = 'approved'
+                        changed += 1
+                for k in w:
+                    kk = k.split('@', 1)
+                    if len(kk) == 2 and kk[1] == iid:
+                        r = rules.get(kk[0])
+                        if r is not None and r.get('status') != 'approved':
+                            r['status'] = 'approved'
+                            changed += 1
     else:
         key = 'parts' if kind == 'part' else 'joints'
         for item in doc.get(key) or []:
@@ -568,6 +791,14 @@ def approve_blueprint_items(product, kind, ids, user=None):
             if item.get('id') in ids and item.get('status') != 'approved':
                 item['status'] = 'approved'
                 changed += 1
+        if kind == 'part':
+            # «part_id@inst_id» → وضعیت نمونهٔ صریح (v2)
+            for p in doc.get('parts') or []:
+                for it in p.get('instances') or []:
+                    aid = f'{p.get("id")}@{it.get("id")}'
+                    if aid in ids and it.get('status') != 'approved':
+                        it['status'] = 'approved'
+                        changed += 1
     if not changed:
         # هیچ‌کدام از شناسه‌ها proposed نبود — رکورد تازه یعنی اتلاف ممیزی
         return base_rev, 0
@@ -602,31 +833,61 @@ def blueprint_body_given(product, cm_values):
 
 
 def unapproved_items(rev):
-    """قطعه‌ها/اتصال‌ها/سوراخ‌های هنوز-تأییدنشدهٔ یک نقشه (الزام §۴ مأموریت).
+    """قطعه‌ها/اتصال‌ها/سوراخ‌ها/نمونه‌های هنوز-تأییدنشدهٔ یک نقشه (§۴).
 
     خروجی: (خطاهای قابل‌نمایش، فهرست‌ها). قطعهٔ proposed یعنی تطبیقِ مبهم با
     BOM؛ اتصال proposed یعنی تشخیص خودکارِ تأییدنشده؛ سوراخ proposed (مثل
     سوراخ تازهٔ ویرایشگر) تا تأیید صریح طراح به خروجی ماشین راه نمی‌یابد
     (r83 — ایراد ۲ بازبینی: پیش از این سوراخ‌ها از گره خارج بودند).
-    شناسهٔ سوراخ = «part_id/k»."""
+    v2: نمونهٔ (instances[]) با وضعیت proposed هم گره است — نمونهٔ اضافیِ
+    بوت‌استرپ (مازاد quantity) تا جای‌گذاری/تأیید طراح تولید نمی‌گیرد.
+    شناسهٔ سوراخ = «part_id/k»؛ نمونه = «part_id@inst_id»."""
     parts, joints, holes = [], [], []
     for p in rev.data.get('parts') or []:
         pid = p.get('id')
+        pname = p.get('name') or pid
         if p.get('status') != 'approved':
-            parts.append((pid, p.get('name') or pid))
+            parts.append((pid, pname))
         for h in p.get('holes') or []:
             if h.get('status') != 'approved':
                 holes.append((f'{pid}/{h.get("k")}',
-                              f'{p.get("name") or pid} · سوراخ {h.get("k")}'))
+                              f'{pname} · سوراخ {h.get("k")}'))
+        # نمونه‌های صریح (v2): وضعیت None = ارث از قطعه
+        insts = p.get('instances') or []
+        inst_status = {it.get('id'): (it.get('status')
+                                      if it.get('status') is not None
+                                      else p.get('status'))
+                       for it in insts}
+        for it in insts:
+            iid = it.get('id') or ''
+            st = inst_status.get(iid)
+            if st != 'approved':
+                parts.append((f'{pid}@{iid}', f'{pname} · نمونه {iid}'))
+            for k, r in (it.get('hole_rules') or {}).items():
+                if r.get('status') is not None and r.get('status') != 'approved':
+                    holes.append((f'{pid}/{k}@{iid}',
+                                  f'{pname} · نمونه {iid} · سوراخ {k}'))
+            for h in it.get('extra_holes') or []:
+                if h.get('status') != 'approved':
+                    holes.append((f'{pid}/{h.get("k")}@{iid}',
+                                  f'{pname} · نمونه {iid} · '
+                                  f'سوراخ {h.get("k")}'))
     joints = [(j.get('id'), j.get('desc') or j.get('id'))
               for j in rev.data.get('joints') or []
               if j.get('status') != 'approved']
     errors = []
     for pid, name in parts:
-        errors.append({'where': f'parts[{pid}]',
-                       'message': f'قطعهٔ «{name}» هنوز تأیید نشده '
-                                  '(proposed) — پیش از تولید فایل، از '
-                                  'استودیو تأییدش کنید'})
+        if '@' in pid:
+            base, iid = pid.split('@', 1)
+            errors.append({'where': f'parts[{base}].instances[{iid}]',
+                           'message': f'نمونهٔ {iid} از «{name.rsplit(" · ", 1)[0]}» '
+                                      'هنوز تأیید نشده (proposed) — پیش از '
+                                      'تولید فایل، از استودیو تأییدش کنید'})
+        else:
+            errors.append({'where': f'parts[{pid}]',
+                           'message': f'قطعهٔ «{name}» هنوز تأیید نشده '
+                                      '(proposed) — پیش از تولید فایل، از '
+                                      'استودیو تأییدش کنید'})
     for jid, desc in joints:
         errors.append({'where': f'joints[{jid}]',
                        'message': f'اتصال {jid} «{desc}» هنوز تأیید نشده '
@@ -634,8 +895,14 @@ def unapproved_items(rev):
                                   'استودیو تأییدش کنید'})
     for hid, name in holes:
         pid, k = hid.split('/', 1)
-        errors.append({'where': f'parts[{pid}].holes[{k}]',
-                       'message': f'سوراخ {k} در «{name.rsplit(" · ", 1)[0]}» '
+        if '@' in k:
+            k, iid = k.split('@', 1)
+            where = f'parts[{pid}].instances[{iid}]'
+        else:
+            where = f'parts[{pid}].holes[{k}]'
+        errors.append({'where': where,
+                       'message': f'سوراخ {k.split("@")[0]} در '
+                                  f'«{name.rsplit(" · ", 1)[0]}» '
                                   'هنوز تأیید نشده (proposed) — پیش از تولید '
                                   'فایل، از استودیو تأییدش کنید'})
     return errors, (parts, joints, holes)

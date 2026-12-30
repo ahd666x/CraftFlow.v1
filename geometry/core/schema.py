@@ -406,6 +406,17 @@ def _parse_hole_rule(r, part_id, iid, k, param_names, holes_ns, errors):
     tag = r.get('tag')
     if isinstance(tag, str):
         out['tag'] = tag
+    # بازنویسی مختصات (اختیاری): نمونه می‌تواند جای سوراخ مشترک را کمی
+    # جابه‌جا کند (مثل جفت آینه‌ای L/R با فایل هم‌بایت) — عدد یا عبارت
+    for f in ('x', 'y'):
+        v = r.get(f)
+        if v is None:
+            continue
+        v = _num_or_expr(v, f'{where}.{f}', errors)
+        if v is not None:
+            _check_names(v, param_names | RESERVED_NAMES,
+                         f'{where}.{f}', errors)
+            out[f] = v
     status = r.get('status')
     if status is not None:
         if status not in STATUSES:

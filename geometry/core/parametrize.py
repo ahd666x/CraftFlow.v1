@@ -23,6 +23,12 @@
    اندازه گرفته می‌شود؛ اگر لنگر فعلی پایه با آن نخواند، عبارت لبه‌ای
    (Wd-<فاصله>) می‌گیرد — تا تغییر عمق، اتصال را نشکند (سناریوی ۸).
 
+v2 (اصلاح حیاتی ۱): پنل‌ها دیگر یک‌به‌یک با parts نمی‌خوانند —
+فایل‌های هم‌بایتِ یک قطعه = یک Part با چند Instance. نگاشت پنل →
+(قطعه، نمونه) از blueprint_from_analysis می‌آید (panel_map)؛
+لنگرها روی نمونه‌ها و بازنویسی قاعدهٔ سوراخ‌ها (rule=joint پایه‌ها)
+وقتی قطعه چندنمونه است روی hole_rules همان نمونه می‌نشیند.
+
 همهٔ عبارت‌ها با مقیّم امن geometry.core.expr ارزیابی می‌شوند.
 """
 
@@ -150,16 +156,73 @@ def _pos_candidates(role, ax, plinth, fr):
     return []
 
 
+# ── v2: ابزارهای کار با قطعه‌های دارای نمونه ─────────────────────────
+def _inst_of(part_doc, inst_id):
+    """نمونهٔ مشخص یک قطعه (یا None برای قطعهٔ v1)."""
+    for it in part_doc.get('instances') or []:
+        if it.get('id') == inst_id:
+            return it
+    return None
+
+
+def _anchor_dict(part_doc, inst_id):
+    """لنگر مؤثر: نمونه (v2) یا خود قطعه (v1)."""
+    if part_doc.get('instances'):
+        it = _inst_of(part_doc, inst_id) if inst_id else None
+        if it is not None:
+            return it.setdefault('anchor', {})
+    return part_doc.setdefault('anchor', {})
+
+
+def _set_hole_rule(part_doc, inst_id, k, rule, ref, tag):
+    """نوشتن قاعدهٔ سوراخ: تک‌نمونه روی spec؛ چندنمونه روی hole_rules نمونه.
+
+    سوراخِ مشترکِ قطعهٔ چندنمونه مال همهٔ نمونه‌هاست — قاعدهٔ وابسته به
+    اتصالِ یک نمونه فقط روی همان نمونه override می‌شود (§۴)."""
+    if part_doc.get('instances') and inst_id:
+        it = _inst_of(part_doc, inst_id)
+        if it is None:
+            return False
+        rules = it.setdefault('hole_rules', {})
+        rules[k] = {'rule': rule, 'ref': ref, 'tag': tag}
+    else:
+        hole = next((h for h in part_doc.get('holes') or []
+                     if h.get('k') == k), None)
+        if hole is None:
+            return False
+        hole['rule'] = rule
+        hole['ref'] = ref
+        hole['tag'] = tag
+    return True
+
+
+def _get_hole(part_doc, inst_id, k):
+    """سوراخ مؤثر: spec + بازنویسی قاعدهٔ نمونه (برای خواندن مختصات/ابعاد)."""
+    hole = next((h for h in part_doc.get('holes') or []
+                 if h.get('k') == k), None)
+    if hole is None and inst_id:
+        it = _inst_of(part_doc, inst_id)
+        hole = next((h for h in (it or {}).get('extra_holes') or []
+                     if h.get('k') == k), None)
+    if hole is None:
+        return None
+    out = dict(hole)
+    if inst_id and part_doc.get('instances'):
+        it = _inst_of(part_doc, inst_id)
+        r = ((it or {}).get('hole_rules') or {}).get(k)
+        if r:
+            out.update({kk: vv for kk, vv in r.items() if vv is not None})
+    return out
+
+
 # ── گام ۴: پایهٔ اتصال → rule=joint ─────────────────────────────────
-def _pilot_to_joint(pb, j):
-    hole = next((h for h in pb['holes'] if h.get('k') == j['b'].get('hole')),
-                None)
+def _pilot_to_joint(pb, inst_id, j):
+    hole = next((h for h in pb.get('holes') or []
+                 if h.get('k') == j['b'].get('hole')), None)
     if hole is None:
         return False
-    hole['rule'] = 'joint'
-    hole['ref'] = {'joint': j['id'], 'axis': 'y'}
-    hole['tag'] = j['id']
-    return True
+    return _set_hole_rule(pb, inst_id, j['b'].get('hole'), 'joint',
+                          {'joint': j['id'], 'axis': 'y'}, j['id'])
 
 
 # ── گام ۶: شیار پشت‌کار ──────────────────────────────────────────────
@@ -262,7 +325,9 @@ def _span_expr(role, pd, pn, local_val, is_lo, vals, plinth, run_u, ns,
         # دامنه روی پهنا (جهان x) — فقط وقتی چیدمان قاعده‌دار است
         if pd['size'].get('Wd') != 'W - 2*thick':
             return None
-        if (pd['anchor'].get('pos') or {}).get('x') != 'W/2':
+        anc = _anchor_dict(pd, None)
+        if ((anc.get('pos') or {}).get('x') != 'W/2'
+                and pd.get('anchor', {}).get('kind') != 'side'):
             return None
         s = fr.v_hat[0]
         w = fr.pos[0] + (local_val - fr.Wd / 2) * s
@@ -283,15 +348,36 @@ def _span_expr(role, pd, pn, local_val, is_lo, vals, plinth, run_u, ns,
     return None
 
 
+# ── نگاشت پنل → (قطعه، نمونه) ────────────────────────────────────────
+def _panel_docs(panels, doc, panel_map):
+    """نگاشت هر پنل r55 به (part_doc، instance_id|None) در سند.
+
+    panel_map از blueprint_from_analysis می‌آید؛ نبود = سند قدیمی (v1) —
+    fallback: تطبیق ترتیبی مثل قبل."""
+    by_pid = {p['id']: p for p in doc['parts']}
+    out = []
+    if panel_map:
+        for pn in panels:
+            pid, iid = panel_map.get(id(pn), (None, None))
+            pd = by_pid.get(pid)
+            if pd is None:
+                continue
+            out.append((pd, iid))
+    else:
+        for pd, pn in zip(doc['parts'], panels):
+            out.append((pd, None))
+    return out
+
+
 # ── نقطهٔ ورود ────────────────────────────────────────────────────────
-def parametrize_blueprint(panels, doc):
+def parametrize_blueprint(panels, doc, panel_map=None):
     """ارتقای سند پیش‌نویس به قواعد پارامتریک؛ خروجی: خلاصهٔ استخراج."""
     summary = {'sizes': 0, 'anchors': 0, 'shelf_params': [],
                'joint_coord_rules': 0, 'pilots_joint': 0, 'grooves': 0,
                'pilots_height': 0, 'pilots_depth': 0, 'skipped': []}
     panels = [pn for pn in panels if pn.role != 'alt' and pn.frame is not None]
-    parts = doc['parts']
-    if len(parts) != len(panels):
+    mapped = _panel_docs(panels, doc, panel_map)
+    if len(mapped) != len(panels):
         summary['skipped'].append('ناهماهنگی قطعه/پنل — استخراج انجام نشد')
         doc['meta']['parametrize'] = summary
         return summary
@@ -308,8 +394,7 @@ def parametrize_blueprint(panels, doc):
         doc['meta']['parametrize'] = summary
         return summary
 
-    part_by_id = {p['id']: p for p in parts}
-    panel_by_pid = {p['id']: pn for p, pn in zip(parts, panels)}
+    part_by_id = {p['id']: p for p in doc['parts']}
 
     # ۱) پاسنگ از قطعه‌های post
     plinth = None
@@ -324,8 +409,13 @@ def parametrize_blueprint(panels, doc):
         else:
             summary['skipped'].append('ارتفاع پاسنگ‌ها یکی نیست — plinth ساخته نشد')
 
-    # ۲) ابعاد نقش‌محور
-    for pd, pn in zip(parts, panels):
+    # ۲) ابعاد نقش‌محور — یک‌بار برای هر قطعه (spec مشترک، پنل‌های هم‌بایت)
+    seen_specs = set()
+    for pd, _iid in mapped:
+        if pd['id'] in seen_specs:
+            continue
+        seen_specs.add(pd['id'])
+        pn = next(p for p, (d, _i) in zip(panels, mapped) if d is pd)
         fr = pn.frame
         for key, cands in _size_candidates(pd['role'], D, W, fr, plinth).items():
             actual = {'L': fr.L, 'Wd': fr.Wd, 'T': fr.t}[key]
@@ -336,11 +426,14 @@ def parametrize_blueprint(panels, doc):
                     break
 
     # ۳) لنگرهای نقش‌محور (فقط مطلق‌ها؛ side/loose قاعدهٔ خود را دارند)
-    for pd, pn in zip(parts, panels):
-        anc = pd['anchor']
+    #    v2: لنگر روی «نمونهٔ همان پنل» نوشته می‌شود
+    for pd, iid in mapped:
+        anc = _anchor_dict(pd, iid)
         if anc.get('kind') != 'absolute':
             continue
         pos = anc.setdefault('pos', {})
+        pn = next(p for p, (d, i) in zip(panels, mapped)
+                  if d is pd and i == iid)
         fr = pn.frame
         ns = {**vals, 'L': fr.L, 'Wd': fr.Wd, 'T': fr.t}
         for ax, idx in (('x', 0), ('y', 1), ('z', 2)):
@@ -354,6 +447,8 @@ def parametrize_blueprint(panels, doc):
                     break
 
     # ۴) طبقه‌های ثابت: پارامتر + لنگر joint + coord + پایه‌های rule=joint
+    #    v2: لنگر طبقه روی «نمونهٔ همان اتصال» می‌نشیند و پایهٔ وادارِ
+    #    چندنمونه، قاعده‌اش override همان نمونه می‌شود
     shelf_keys = {}
     n_shelf = 0
     shelf_anchored = set()
@@ -381,31 +476,43 @@ def parametrize_blueprint(panels, doc):
                 summary['shelf_params'].append(f'{key}={_g(coord)}')
             j['coord']['expr'] = key
             summary['joint_coord_rules'] += 1
-            if pa['id'] not in shelf_anchored:
-                shelf_anchored.add(pa['id'])
-                pos = {k: v for k, v in (pa['anchor'].get('pos') or {}).items()
+            anchor_key = (pa['id'], j['a'].get('inst'))
+            if anchor_key not in shelf_anchored:
+                shelf_anchored.add(anchor_key)
+                anc = _anchor_dict(pa, j['a'].get('inst'))
+                pos = {k: v for k, v in (anc.get('pos') or {}).items()
                        if k != 'y'}
-                pa['anchor'] = {'kind': 'joint',
-                                'joint': {'id': j['id'], 'axis': 'y'},
-                                'pos': pos}
-            if _pilot_to_joint(pb, j):
+                new = {'kind': 'joint',
+                       'joint': {'id': j['id'], 'axis': 'y'},
+                       'pos': pos}
+                if pa.get('instances'):
+                    it = _inst_of(pa, j['a'].get('inst'))
+                    if it is not None:
+                        it['anchor'] = new
+                else:
+                    pa['anchor'] = new
+            if _pilot_to_joint(pb, j['b'].get('inst'), j):
                 summary['pilots_joint'] += 1
         elif pa['role'] == 'top' and _near(coord, H - T / 2):
             j['coord']['expr'] = 'H - thick/2'
             summary['joint_coord_rules'] += 1
-            if _pilot_to_joint(pb, j):
+            if _pilot_to_joint(pb, j['b'].get('inst'), j):
                 summary['pilots_joint'] += 1
         elif (pa['role'] == 'bottom' and plinth
               and _near(coord, plinth + T / 2)):
             j['coord']['expr'] = 'plinth + thick/2'
             summary['joint_coord_rules'] += 1
-            if _pilot_to_joint(pb, j):
+            if _pilot_to_joint(pb, j['b'].get('inst'), j):
                 summary['pilots_joint'] += 1
 
-    # ۵) شیارهای پشت‌کار
-    for pd, pn in zip(parts, panels):
-        if pd['role'] not in ('panel_v', 'bottom', 'top'):
+    # ۵) شیارهای پشت‌کار — سوراخ‌های مشترک spec (فایل‌های هم‌بایت یکی‌اند)
+    seen_groove = set()
+    for pd, _iid in mapped:
+        if pd['id'] in seen_groove or pd['role'] not in ('panel_v', 'bottom',
+                                                         'top'):
             continue
+        seen_groove.add(pd['id'])
+        pn = next(p for p, (d, _i) in zip(panels, mapped) if d is pd)
         for h in pd['holes']:
             if h.get('kind') == 'groove':
                 _parametrize_groove(pd, pn, h, vals, plinth, summary)
@@ -420,8 +527,10 @@ def parametrize_blueprint(panels, doc):
             probe = _solve(doc, {body_key: vals[body_key] + 100.0})
         except Exception:
             probe = None
+        inst_by_id = {}
         inst_by_part = {}
         for it in (probe or {}).get('instances') or []:
+            inst_by_id[it['id']] = it
             inst_by_part.setdefault(it['part'], it)
         axis_fa = 'ارتفاع' if axis_idx == 1 else 'عمق'
         axkey = {1: 'y', 2: 'z'}[axis_idx]
@@ -430,17 +539,23 @@ def parametrize_blueprint(panels, doc):
             pb = part_by_id.get(j['b'].get('part'))
             if not pa or not pb:
                 continue
-            pn_a = panel_by_pid.get(pa['id'])
-            pn_b = panel_by_pid.get(pb['id'])
+            ia_id = j['a'].get('inst')
+            ib_id = j['b'].get('inst')
+            it = (inst_by_id.get(ia_id)
+                  if ia_id else inst_by_part.get(pa['id']))
+            if it is None:
+                continue
+            pn_a = next((p for p, (d, i) in zip(panels, mapped)
+                         if d is pa and (i or None) == (ia_id or None)), None)
+            pn_b = next((p for p, (d, i) in zip(panels, mapped)
+                         if d is pb and (i or None) == (ib_id or None)), None)
             if pn_a is None or pn_b is None:
                 continue
             ia = int(str(j['a'].get('hole') or 'h0')[1:]) - 1
-            ib = int(str(j['b'].get('hole') or 'h0')[1:]) - 1
-            if not (0 <= ia < len(pn_a.holes) and 0 <= ib < len(pn_b.holes)):
+            if not (0 <= ia < len(pn_a.holes)):
                 continue
             w0 = hole_world(pn_a.frame, pn_a.holes[ia])['world'][axis_idx]
-            it = inst_by_part.get(pa['id'])
-            hh = next((h2 for h2 in (it.get('holes') if it else [])
+            hh = next((h2 for h2 in (it.get('holes') or [])
                        if h2.get('k') == j['a'].get('hole')), None)
             if hh is None:
                 continue
@@ -450,8 +565,7 @@ def parametrize_blueprint(panels, doc):
                 summary['skipped'].append(
                     f"اتصال {j['id']}: وابستگی {axis_fa} غیرخطی — پایه دست‌نخورد")
                 continue
-            hole = next((h3 for h3 in pb['holes']
-                         if h3.get('k') == j['b'].get('hole')), None)
+            hole = _get_hole(pb, ib_id, j['b'].get('hole'))
             if hole is None:
                 continue
             # سوراخِ مشتق‌شده از اتصال، محور خودش را از اتصال می‌گیرد ✓
@@ -471,7 +585,7 @@ def parametrize_blueprint(panels, doc):
             if pb['size'].get(dim) != body_key:
                 continue     # بُعدِ این محور قاعدهٔ بدنه ندارد → پایهٔ ثابت درست است
             # لنگر باید با بدنه حرکت کند (نیم‌دریفت) وگرنه عبارت معنادار نیست
-            anc = pb['anchor'] or {}
+            anc = _anchor_dict(pb, ib_id)
             pos_ax = (anc.get('pos') or {}).get(axkey)
             if anc.get('kind') == 'side':
                 pos_tracks = True
@@ -494,11 +608,35 @@ def parametrize_blueprint(panels, doc):
             except (TypeError, ValueError):
                 continue
             expr = f'{dim} - {_g(round(dim_val - local_cur, 1))}'
-            hole[field] = expr
-            if hole.get('rule') != 'joint':
-                hole['rule'] = 'param'
-                hole['ref'] = {}
-            hole['tag'] = j['id']
+            # نوشتن عبارت روی سوراخ مؤثر (spec یا override نمونه) — جفت‌های
+            # هم‌بایت (L/R) هر کدام عبارت خودشان را در override نمونه می‌گیرند
+            if pb.get('instances') and ib_id:
+                it_b = _inst_of(pb, ib_id)
+                if it_b is None:
+                    continue
+                h2 = next((h for h in pb.get('holes') or []
+                           if h.get('k') == j['b'].get('hole')), None)
+                if h2 is None:
+                    continue
+                rules = it_b.setdefault('hole_rules', {})
+                r = rules.setdefault(
+                    j['b'].get('hole'),
+                    {'rule': h2.get('rule', 'fixed'),
+                     'ref': dict(h2.get('ref') or {})})
+                r['rule'] = 'param'
+                r['ref'] = {}
+                r['tag'] = j['id']
+                r[field] = expr
+            else:
+                hole_doc = next((h for h in pb.get('holes') or []
+                                 if h.get('k') == j['b'].get('hole')), None)
+                if hole_doc is None:
+                    continue
+                hole_doc[field] = expr
+                if hole_doc.get('rule') != 'joint':
+                    hole_doc['rule'] = 'param'
+                    hole_doc['ref'] = {}
+                hole_doc['tag'] = j['id']
             if axis_idx == 1:
                 summary['pilots_height'] += 1
             else:

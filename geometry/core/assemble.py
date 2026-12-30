@@ -49,6 +49,17 @@ def _pid_for(key, used: set) -> str:
     return out
 
 
+def _iid_for(pid: str, k: int, used: set) -> str:
+    """شناسهٔ نمونهٔ kامِ قطعه — از خود pid مشتق، بدون پیشوند دوباره."""
+    out = f'{pid[:56]}_i{k}'
+    n = k
+    while out in used:
+        n += 1
+        out = f'{pid[:54]}_i{n}'
+    used.add(out)
+    return out
+
+
 def _holes_doc(pn, status):
     """سوراخ‌های scx → سوراخ‌های fixed سند (عین مختصات محلی کارگاه).
 
@@ -252,72 +263,178 @@ def apply_legacy_override(an, override):
     return out, {'n_applied': len(out), 'unmapped': unmapped}
 
 
-def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None):
+def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None,
+                            panel_map=None):
     """تحلیل r55 → سند پیش‌نویس. خروجی: (doc، گزارش بوت‌استرپ).
 
     sha256_map: file_id → sha256 فایل مبدأ (فایل آرشیو فقط خوانده می‌شود؛
     اثر انگشت در سند ثبت می‌شود — سناریوی ۱۵).
     bom_row_map: part_id → شناسهٔ ردیف ProductBOM.
+    panel_map: اگر دیکشنری بدهد، نگاشت id(پنل) → (شناسهٔ Part در سند،
+    شناسهٔ Instance یا None) در آن پر می‌شود — برای پارامتری‌سازی.
+
+    اصلاح حیاتی ۱ (مأموریت §۴) — Part != ProductPartInstance:
+    - فایل‌های هم‌بایتِ یک قطعهٔ BOM → یک Part با چند Instance صریح
+      (instances[]؛ لنگر/جهت‌گیری هر نمونه از فریم خودش).
+    - ردیف BOM با quantity بیشتر از فایل‌های تطبیق‌خورده → نمونه‌های
+      اضافی روی همان Part: status=proposed + لنگر loose + گزارش
+      (extra_instances) — نمونه دیگر گم نمی‌شود؛ جای‌گذاری با طراح است.
+    - گروه تک‌نمونه‌ای بدون مازاد → همان شکل v1 (anchor روی قطعه) تا
+      ویرایشگر فعلی و اسناد موجود بدون تغییر بمانند.
     """
     panels = [pn for pn in an['panels'] if pn.role != 'alt']
     W, H, D, T = an['W'], an['H'], an['D'], an['T']
     sha256_map = sha256_map or {}
     bom_row_map = bom_row_map or {}
-    used_ids = set()
-    pid_of = {}
-    parts_doc, ambiguity, unmatched_files = [], [], []
+    panel_map = panel_map if panel_map is not None else {}
+
+    # ── گروه‌بندی پنل‌ها → Part ─────────────────────────────────────
+    # گروه = (قطعهٔ BOM، اثر انگشت فایل). فایل‌های هم‌بایتِ یک قطعه
+    # هندسهٔ یکسان دارند → یک Part با چند Instance. پنلِ بدون قطعهٔ BOM
+    # گروه خودش را می‌گیرد (بدون ادعای اشتراک).
+    groups = []
+    by_key = {}
     for pn in panels:
-        pid = _pid_for(pn.file_id or pn.barcode or pn.part_name or pn.role,
-                       used_ids)
-        pid_of[id(pn)] = pid
-        status, origin = _part_status(pn)
+        if pn.part is not None and getattr(pn.part, 'pk', None) is not None:
+            sha = sha256_map.get(pn.file_id, '') if pn.file_id else ''
+            key = ('part', pn.part.pk, sha) if sha else \
+                  ('part-file', pn.part.pk, pn.file_id)
+        else:
+            key = ('loose', pn.file_id or pn.name)
+        if key not in by_key:
+            by_key[key] = {'panels': [], 'part': pn.part, 'key': key}
+            groups.append(by_key[key])
+        by_key[key]['panels'].append(pn)
+
+    # ── مازادِ quantity: هر ردیف BOM به تعداد quantity نمونه می‌خواهد ──
+    from collections import Counter
+    qty_of = Counter()
+    for _i, part in an['entries']:
+        if getattr(part, 'pk', None) is not None:
+            qty_of[part.pk] += 1
+    matched_of = Counter()
+    for g in groups:
+        if g['part'] is not None and getattr(g['part'], 'pk', None) is not None:
+            matched_of[g['part'].pk] += len(g['panels'])
+
+    used_ids = set()
+    parts_doc, ambiguity, unmatched_files, extra_report = [], [], [], []
+    pid_of = {}
+    # برای هر گروه: inst_id هر پنل (پس از تصمیم v1/v2)
+    inst_id_of = {}          # id(pn) → instance id یا None (تک‌نمونه v1)
+    part_of_pn = {}          # id(pn) → pid
+    surplus_specs = []        # [(group, surplus_count)]
+    for g in groups:
+        pns = g['panels']
+        first = pns[0]
+        pid = _pid_for(first.file_id or first.barcode
+                       or first.part_name or first.role, used_ids)
+        pid_of[id(first)] = pid
+        surplus = 0
+        pk = getattr(g['part'], 'pk', None)
+        if pk is not None:
+            surplus = max(0, qty_of.get(pk, 0) - matched_of.get(pk, 0))
+        multi = len(pns) + surplus > 1
+        surplus_specs.append((g, surplus))
+
+        status, origin = _part_status(first)
         part_doc = {
             'id': pid,
-            'name': pn.name,
-            'role': pn.role,
-            'qty': 1,
+            'name': first.name,
+            'role': first.role,
             # ابعاد از خود فریم r55 (نه ابعاد خام قطعه): پشت‌کار را r55 در
             # شیار برش/سقف می‌کند؛ فریم ملاک بازتولید است
-            'size': {'L': float(pn.frame.L), 'Wd': float(pn.frame.Wd),
-                     'T': float(pn.frame.t)},
-            'holes': _holes_doc(pn, status),
-            'orient': _orient_doc(pn.frame),
-            'anchor': _anchor_doc(pn, W),
+            'size': {'L': float(first.frame.L), 'Wd': float(first.frame.Wd),
+                     'T': float(first.frame.t)},
+            'holes': _holes_doc(first, status),
             'status': status,
             'origin': origin,
-            'barcode': pn.barcode,
+            'barcode': first.barcode,
         }
-        if pn.file_id:
-            part_doc['source'] = {'kind': 'scx', 'file': pn.file_id,
-                                  'sha256': sha256_map.get(pn.file_id, '')}
-            if pn.matched_by == '':
-                unmatched_files.append(pn.file_id)
+        if first.file_id:
+            part_doc['source'] = {'kind': 'scx', 'file': first.file_id,
+                                  'sha256': sha256_map.get(first.file_id, '')}
+            if first.matched_by == '':
+                unmatched_files.append(first.file_id)
         else:
             part_doc['source'] = {'kind': 'bom'}
-        if pn.part is not None and getattr(pn.part, 'pk', None):
-            part_doc['bom_part_id'] = pn.part.pk
-            row = bom_row_map.get(pn.part.pk)
+        if g['part'] is not None and getattr(g['part'], 'pk', None):
+            part_doc['bom_part_id'] = g['part'].pk
+            row = bom_row_map.get(g['part'].pk)
             if row is not None:
                 part_doc['bom_row_id'] = row
-        if pn.matched_by in ('size', 'family', 'barcode_family'):
+        if first.matched_by in ('size', 'family', 'barcode_family'):
             part_doc['needs_confirmation'] = True
-            if pn.matched_by == 'barcode_family':
+            if first.matched_by == 'barcode_family':
                 # پیشوند/پسوند بارکد — فقط پیشنهاد؛ کاندید = ردیف‌های
                 # همان خانوادهٔ بارکد (مأموریت §۶: انتخاب با طراح است)
-                cands = _family_candidates(pn, an['entries']) or [
-                    {'barcode': pn.barcode, 'name': 'خانوادهٔ بارکد',
-                     'size': f'{pn.length:g}×{pn.width:g}'}]
-            elif pn.matched_by == 'family':
+                cands = _family_candidates(first, an['entries']) or [
+                    {'barcode': first.barcode, 'name': 'خانوادهٔ بارکد',
+                     'size': f'{first.length:g}×{first.width:g}'}]
+            elif first.matched_by == 'family':
                 # خودش ردیف آزاد ندارد؛ کاندید = ردیف‌های هم‌اندازهٔ BOM
-                cands = _size_candidates(pn, an['entries'])
-                cands = [{'barcode': pn.barcode, 'name': 'خانوادهٔ بارکد',
-                          'size': f'{pn.length:g}×{pn.width:g}'}] + cands
+                cands = _size_candidates(first, an['entries'])
+                cands = [{'barcode': first.barcode, 'name': 'خانوادهٔ بارکد',
+                          'size': f'{first.length:g}×{first.width:g}'}] + cands
             else:
-                cands = _size_candidates(pn, an['entries'])
-            ambiguity.append({'part': pid, 'name': pn.name,
-                              'file': pn.file_id, 'kind': pn.matched_by,
+                cands = _size_candidates(first, an['entries'])
+            ambiguity.append({'part': pid, 'name': first.name,
+                              'file': first.file_id,
+                              'kind': first.matched_by,
                               'candidates': cands})
+
+        if multi:
+            # ── v2: نمونه‌های صریح — لنگر/جهت‌گیری مالِ هر نمونه است
+            part_doc['instances'] = []
+            for k, pn in enumerate(pns, 1):
+                iid = _iid_for(pid, k, used_ids)
+                inst_id_of[id(pn)] = iid
+                part_doc['instances'].append({
+                    'id': iid,
+                    'anchor': _anchor_doc(pn, W),
+                    'orient': _orient_doc(pn.frame),
+                })
+            if surplus:
+                extra_report.append({
+                    'part': pid, 'name': first.name,
+                    'barcode': first.barcode,
+                    'count': surplus,
+                    'note': f'ردیف BOM {qty_of[pk]} نمونه می‌خواهد ولی فقط '
+                            f'{len(pns)} فایل تطبیق خورد؛ {surplus} نمونهٔ '
+                            'اضافی به‌صورت پیشنهادی و بدون جای‌گذاری '
+                            '(loose) ساخته شد — در ویرایشگر جای‌گذاری و '
+                            'تأیید کنید',
+                })
+        else:
+            part_doc['qty'] = 1
+            part_doc['orient'] = _orient_doc(first.frame)
+            part_doc['anchor'] = _anchor_doc(first, W)
+        for pn in pns:
+            part_of_pn[id(pn)] = pid
+            pid_of[id(pn)] = pid
         parts_doc.append(part_doc)
+
+    # نمونه‌های مازاد (پس از ساخت همهٔ specها — surplus روی گروه همان قطعه)
+    by_pid = {p['id']: p for p in parts_doc}
+    for g, surplus in surplus_specs:
+        if not surplus:
+            continue
+        pns = g['panels']
+        first = pns[0]
+        pid = part_of_pn[id(first)]
+        part_doc = by_pid[pid]
+        n0 = len(part_doc.get('instances') or [])
+        for k in range(surplus):
+            iid = _iid_for(pid, n0 + k + 1, used_ids)
+            part_doc['instances'].append({
+                'id': iid,
+                'anchor': {'kind': 'loose'},
+                'status': 'proposed',
+                'origin': 'auto',
+            })
+
+    for pn in panels:
+        panel_map[id(pn)] = (part_of_pn[id(pn)], inst_id_of.get(id(pn)))
 
     joints_doc = []
     for conn in an['conns']:
@@ -335,6 +452,15 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None):
                       and conn['status']['ok'])
                   else 'proposed')
         axis, coord = _joint_axis_and_coord(conn)
+
+        def side(pid, pn, idx):
+            """سر اتصال با ارجاع نمونه (v2) یا قطعه (v1)."""
+            s = {'part': pid, 'hole': f'h{idx + 1}'}
+            iid = inst_id_of.get(id(pn))
+            if iid is not None:
+                s['inst'] = iid
+            return s
+
         # r84 (ایراد ۳ بازبینی): هر دو سوراخِ سمتِ کانال در اتصال می‌مانند —
         # پیچ الیت = کانال + سر روی یک قطعه؛ پیش از این _ja (سر) دور ریخته
         # می‌شد و جابه‌جایی/حذف آن اتصال را در خروجی نمی‌شکست.
@@ -344,10 +470,8 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None):
         joints_doc.append({
             'id': f'j{len(joints_doc) + 1}',
             'kind': conn.get('kind', 'confirmat'),
-            'a': {'part': pid_of[id(pa)], 'hole': f'h{a_idx + 1}',
-                  'holes': a_holes},
-            'b': {'part': pid_of[id(pb)], 'hole': f'h{b_idx + 1}',
-                  'holes': b_holes},
+            'a': {**side(pid_of[id(pa)], pa, a_idx), 'holes': a_holes},
+            'b': {**side(pid_of[id(pb)], pb, b_idx), 'holes': b_holes},
             'coord': {'expr': coord},
             'axis': axis,
             'desc': conn['desc'],
@@ -358,14 +482,18 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None):
                            and conn['status']['dist_mm'] <= 25 else 'low'),
         })
 
+    n_instances = sum(len(p.get('instances') or []) for p in parts_doc)
     report = {
         'source': 'bootstrap',
         'bounds': {'w': W, 'h': H, 'd': D, 't': T},
         'n_parts': len(parts_doc),
+        'n_instances': len(panels) + sum(s for _g, s in surplus_specs),
+        'n_explicit_instances': n_instances,
         'n_approved_parts': sum(1 for p in parts_doc if p['status'] == 'approved'),
         'n_joints': len(joints_doc),
         'n_approved_joints': sum(1 for j in joints_doc if j['status'] == 'approved'),
         'ambiguity': ambiguity,
+        'extra_instances': extra_report,
         'unmatched_files': unmatched_files,
         'unmatched_parts': [f'{getattr(p, "f2", "") or p.name}'
                             for p in an['left_parts']],

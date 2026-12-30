@@ -30,6 +30,13 @@ def approve_all_blueprint_items(product, user=None):
         p['status'] = 'approved'
         for h in p.get('holes') or []:
             h['status'] = 'approved'
+        # v2: نمونه‌های صریح و سوراخ‌های سطح نمونه هم تأیید می‌شوند
+        for it in p.get('instances') or []:
+            it['status'] = 'approved'
+            for r in (it.get('hole_rules') or {}).values():
+                r['status'] = 'approved'
+            for h in it.get('extra_holes') or []:
+                h['status'] = 'approved'
     for j in doc.get('joints') or []:
         j['status'] = 'approved'
     rev, _errors = save_revision(product, doc, origin='manual', user=user)
