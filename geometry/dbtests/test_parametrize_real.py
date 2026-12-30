@@ -360,6 +360,64 @@ class Dayan32ParametrizeTest(TestCase):
         self.assertEqual(ys9, [200.0, 650.0, 1100.0])
 
 
+@override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
+class ProvenanceAndProbeTest(TestCase):
+    """§۵-۱ مأموریت — منشأ/اطمینان هر قاعده + کاوش کنترل‌شدهٔ قواعد.
+
+    هر رابطهٔ استخراج‌شده با منشأ (joint-derived/pattern) و میزان اطمینان
+    ثبت می‌شود؛ قواعد اثبات‌ناپذیر (عدد خام) به‌عنوان پیشنهاد بررسی دستی
+    فهرست می‌شوند؛ قواعد در اندازه‌های مجاور (W±δ/H±δ/D±δ) کاوش می‌شوند —
+    اندازه‌گیری، نه حدس."""
+
+    def setUp(self):
+        self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32',
+                         'param-prov')
+        self.report, self.errors = bootstrap_product_blueprint(self.p)
+        self.summary = self.report['parametrize']
+
+    def test_rules_have_source_and_confidence(self):
+        rules = self.summary.get('rules') or []
+        self.assertGreater(len(rules), 20)
+        for r in rules:
+            self.assertIn(r['source'], ('joint-derived', 'pattern'))
+            self.assertIn(r['confidence'], ('high', 'med'))
+            self.assertTrue(r.get('expr'))
+        # سازوکار اتصال §۷-۱ (قلب حفظ اتصال) = اطمینان بالا
+        sources = {r['source'] for r in rules}
+        self.assertIn('joint-derived', sources)
+        self.assertIn('pattern', sources)
+        high = [r for r in rules if r['confidence'] == 'high']
+        self.assertTrue(all(r['source'] == 'joint-derived' for r in high))
+
+    def test_unprovable_values_listed_for_manual_review(self):
+        """لنگرهای عددی باقی‌مانده (طبقه‌های شناور/کشو) صادقانه فهرست
+        می‌شوند: با تغییر ابعاد جابه‌جا نمی‌شوند — تصمیم با طراح است."""
+        review = self.summary.get('needs_review') or []
+        self.assertGreater(len(review), 5)
+        for it in review:
+            self.assertTrue(it.get('reason'))
+        fields = {it['field'] for it in review}
+        self.assertIn('anchor', fields)
+
+    def test_probes_measure_nearby_sizes(self):
+        """کاوش کنترل‌شده: حل در اندازه‌های مجاور + داوری اتصال‌ها.
+
+        دایان۳۲ در جهت بزرگ‌شدن سالم است (مکانیزم اتصال‌ها دنبال بدنه
+        می‌روند)؛ در جهت کوچک‌شدن، سوراخ‌های ثابت پشت از بدنه بیرون
+        می‌زنند — این واقعیت داده است و کاوش آن را صریح می‌کند، نه پنهان."""
+        probes = self.summary.get('probes') or {}
+        self.assertIn('H+100', probes)
+        self.assertIn('W+50', probes)
+        for tag in ('H+100', 'W+50', 'D+50'):
+            self.assertTrue(probes[tag]['ok'],
+                            f'{tag}: {probes[tag]["errors"]}')
+            self.assertEqual(probes[tag]['bad_joints'], [])
+        # جهت کوچک‌شوند: داده واقعاً اجازه نمی‌دهد — گزارش صادقانه
+        self.assertFalse(probes['H-100']['ok'])
+        self.assertTrue(any('بیرون بدنه' in e['message']
+                            for e in probes['H-100']['errors']))
+
+
 @override_settings(DR_SOURCE_DIR=str(FIX / 'laundry'))
 class LaundryParametrizeTest(TestCase):
     """لاندری باکس — محصول با درب جزئی: استخراج باید صادقانه «نه» بگوید."""

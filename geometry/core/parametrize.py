@@ -642,5 +642,126 @@ def parametrize_blueprint(panels, doc, panel_map=None):
             else:
                 summary['pilots_depth'] += 1
 
+    # ── §۵ مأموریت: منشأ + میزان اطمینان هر قاعده، و کاوش کنترل‌شده ──
+    rules, review = _rule_provenance(doc)
+    summary['rules'] = rules            # [{part, inst, field, expr, source,
+                                       #   confidence}] — منشأ هر قاعده
+    summary['needs_review'] = review    # عدد خام مانده — پیشنهاد بررسی دستی
+    summary['probes'] = _probe_extracted_rules(doc, vals)
     doc['meta']['parametrize'] = summary
     return summary
+
+
+def _rule_provenance(doc):
+    """فهرست قواعد استخراج‌شده + موارد نیازمند بررسی دستی (§۵-۱).
+
+    هر قاعده با منشأ و میزان اطمینان ثبت می‌شود:
+    - joint-derived (اطمینان بالا): سازوکار اتصال §۷-۱ — قاعده از خودِ
+      رابطهٔ کارگاهی می‌آید (پایه rule=joint، coord پارامتری)؛
+    - pattern (اطمینان متوسط): قالب نقش‌محور که در اندازهٔ پیش‌فرض
+      راستی‌آزمایی شده (عدداً با هندسهٔ آرشیو می‌خواند).
+
+    عدد خام = قاعده‌ای که اثبات نشد: جابه‌جا نمی‌شود/دنبال بدنه نمی‌رود؛
+    لزوماً غلط نیست (قطعهٔ واقعاً ثابت) ولی طراح باید بداند و ببیند."""
+    rules, review = [], []
+
+    def _anchor_items(part):
+        """(inst_id, anchor_dict)های مؤثر یک قطعه — نمونه‌های صریح یا خود قطعه."""
+        if part.get('instances'):
+            return [(it['id'], it.get('anchor') or {}) for it in part['instances']]
+        return [(None, part.get('anchor') or {})]
+
+    for part in doc.get('parts') or []:
+        pid, role = part['id'], part.get('role')
+        for key in ('L', 'Wd', 'T'):
+            v = (part.get('size') or {}).get(key)
+            if isinstance(v, str):
+                rules.append({'part': pid, 'field': f'size.{key}', 'expr': v,
+                              'source': 'pattern', 'confidence': 'med'})
+        for iid, anc in _anchor_items(part):
+            tag = f'{pid}#{iid}' if iid else pid
+            kind = anc.get('kind')
+            if kind in ('joint', 'side', 'front'):
+                rules.append({'part': pid, 'inst': iid, 'field': 'anchor',
+                              'expr': kind,
+                              'source': 'joint-derived' if kind == 'joint'
+                              else 'pattern',
+                              'confidence': 'high' if kind == 'joint'
+                              else 'med'})
+                pos = anc.get('pos') or {}
+                for ax, v in pos.items():
+                    if isinstance(v, str):
+                        rules.append({'part': pid, 'inst': iid,
+                                      'field': f'anchor.pos.{ax}', 'expr': v,
+                                      'source': 'pattern', 'confidence': 'med'})
+            elif kind == 'absolute':
+                nums = {ax: v for ax, v in (anc.get('pos') or {}).items()
+                        if isinstance(v, (int, float))}
+                if nums:
+                    review.append({'part': pid, 'inst': iid,
+                                   'field': 'anchor',
+                                   'value': {k: _g(v) for k, v in nums.items()},
+                                   'reason': 'لنگر عددی ثابت — با تغییر ابعاد '
+                                             'بدنه جابه‌جا نمی‌شود؛ اگر باید '
+                                             'حرکت کند از ویرایشگر قاعده بدهید'})
+    for j in doc.get('joints') or []:
+        expr = (j.get('coord') or {}).get('expr')
+        if isinstance(expr, str):
+            rules.append({'part': j['id'], 'field': 'coord', 'expr': expr,
+                          'source': 'joint-derived', 'confidence': 'high'})
+        else:
+            review.append({'part': j['id'], 'field': 'coord',
+                           'value': _g(expr) if isinstance(expr, (int, float))
+                           else expr,
+                           'reason': 'مختصات اتصال عدد ثابت است — با تغییر '
+                                     'ابعاد، دو طرف را هم‌راستا نگه '
+                                     'نمی‌دارد مگر هردو سوراخ ثابت بمانند'})
+    return rules, review
+
+
+def _probe_extracted_rules(doc, vals):
+    """کاوش کنترل‌شدهٔ قواعد استخراج‌شده (§۵-۱): حل در W±δ / H±δ / D±δ.
+
+    اندازه‌گیری، نه حدس: در هر کاوش، داوری کامل اجرا می‌شود — شکستِ حل یا
+    شکستنِ اتصال در اندازهٔ مجاور یعنی قاعده‌ای ناایمن؛ گزارش می‌شود تا
+    طراح قاعده را اصلاح کند. کاوش شکسته، بوت‌استرپ را نمی‌شکند (اندازهٔ
+    پیش‌فرض همچنان دقیق بازتولید می‌شود) — فقط دیده میشود."""
+    body_keys = {}
+    for p in doc.get('params') or []:
+        if p.get('body') in ('W', 'H', 'D'):
+            try:
+                base = float(vals[p['key']])
+                mn = float(p.get('min')) if isinstance(p.get('min'),
+                                                        (int, float)) else None
+                mx = float(p.get('max')) if isinstance(p.get('max'),
+                                                        (int, float)) else None
+            except (TypeError, ValueError):
+                continue
+            body_keys[p['key']] = (base, mn, mx, p['body'])
+    if not body_keys:
+        return {}
+    out = {}
+    deltas = {'W': 50.0, 'H': 100.0, 'D': 50.0}
+    for key, (base, mn, mx, body) in body_keys.items():
+        for sign in (1, -1):
+            d = sign * deltas[body[:1]]
+            v = base + d
+            if (mn is not None and v < mn) or (mx is not None and v > mx):
+                continue
+            tag = f'{key}{"+" if sign > 0 else "-"}{abs(d):g}'
+            try:
+                res = _solve(doc, {key: v})
+            except Exception as exc:            # pragma: no cover — دفاعی
+                out[tag] = {'ok': False, 'errors': [str(exc)[:120]]}
+                continue
+            bad = [j['id'] for j in res.get('joints') or []
+                   if not j.get('ok')]
+            out[tag] = {
+                'ok': bool(res.get('ok')),
+                'n_instances': len(res.get('instances') or []),
+                'bad_joints': bad,
+                'errors': [{'where': e.get('where'),
+                            'message': e.get('message')}
+                           for e in (res.get('errors') or [])[:3]],
+            }
+    return out
