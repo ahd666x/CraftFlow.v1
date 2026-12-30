@@ -470,7 +470,37 @@ def _parse_joints(raw, parts, param_names, errors):
             elif not isinstance(hk, str) or hk not in holes_of.get(pid, set()):
                 _err(errors, f'{where}.{side_key}.hole',
                      f'سوراخ «{hk}» در قطعهٔ «{pid}» نیست')
-            setattr(joint, side_key, {'part': pid, 'hole': hk})
+            # r84 (ایراد ۳ بازبینی): فهرست کامل سوراخ‌های همان سر اتصال —
+            # پیچ الیت = کانال + سر روی یک قطعه؛ drop شدن سوراخ دوم
+            # (مثل _ja آرشیو) یعنی خروجی ماشین/مانیفست از هم می‌پاشد.
+            side_holes = s.get('holes')
+            if side_holes is None:
+                side_holes = [hk]
+            if (not isinstance(side_holes, list)
+                    or not all(isinstance(x, str) for x in side_holes)
+                    or not side_holes):
+                _err(errors, f'{where}.{side_key}.holes',
+                     'سوراخ‌های سر اتصال باید آرایهٔ شناسه باشند')
+                side_holes = [hk]
+            else:
+                clean, seen_k = [], set()
+                for x in side_holes:
+                    if x in seen_k:
+                        continue
+                    seen_k.add(x)
+                    if x not in holes_of.get(pid, set()):
+                        _err(errors, f'{where}.{side_key}.holes',
+                             f'سوراخ «{x}» در قطعهٔ «{pid}» نیست')
+                    else:
+                        clean.append(x)
+                side_holes = clean or [hk]
+                if hk not in side_holes:
+                    # سوراخ اصلی باید عضو فهرست باشد — تناقض یعنی خطای سند
+                    _err(errors, f'{where}.{side_key}.holes',
+                         'سوراخ اصلی سر اتصال باید در فهرست سوراخ‌ها باشد')
+                    side_holes = [hk] + side_holes
+            setattr(joint, side_key,
+                    {'part': pid, 'hole': hk, 'holes': side_holes})
         if (isinstance(joint.a.get('part'), str)
                 and joint.a.get('part') == joint.b.get('part')):
             _err(errors, where, 'اتصال قطعه به خودش بی‌معناست')

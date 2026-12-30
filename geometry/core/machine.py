@@ -40,16 +40,28 @@ def _hole_ns(h: dict):
 
 def _holes_local(inst: dict, joint_side: dict, solved: dict):
     """سوراخ‌های محلیِ یک سر اتصال برای مانیفست — همان شکل
-    plan_to_connections (قابل ویرایش با قرارداد کارگاه)."""
+    plan_to_connections (قابل ویرایش با قرارداد کارگاه).
+
+    r84 (ایراد ۳ بازبینی): همهٔ سوراخ‌های سر اتصال (فهرست holes) —
+    پیچ الیت = کانال + سر روی یک قطعه؛ فقط سوراخ اصلی، برابری خروجی
+    با مسیر قدیمی (۲ سوراخ در part_a) را می‌شکند."""
+    wanted = list(joint_side.get('holes') or [])
+    hole = joint_side.get('hole')
+    if hole and hole not in wanted:
+        wanted = [hole] + wanted
+    if not wanted:
+        wanted = [hole]
     holes = []
-    for h in inst['holes']:
-        if h.get('k') == joint_side.get('hole'):
-            d = {'x': h['x'], 'y': h['y'], 'kind': h['kind'],
-                 'face': h['face']}
-            for f in ('dia', 'depth', 'z', 'end_x', 'end_y', 'width'):
-                if h.get(f) is not None:
-                    d[f] = h[f]
-            holes.append(d)
+    for k in wanted:
+        h = next((x for x in inst['holes'] if x.get('k') == k), None)
+        if h is None:
+            continue
+        d = {'x': h['x'], 'y': h['y'], 'kind': h['kind'],
+             'face': h['face']}
+        for f in ('dia', 'depth', 'z', 'end_x', 'end_y', 'width'):
+            if h.get(f) is not None:
+                d[f] = h[f]
+        holes.append(d)
     return holes
 
 

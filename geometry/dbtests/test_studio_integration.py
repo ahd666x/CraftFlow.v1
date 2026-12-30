@@ -480,8 +480,10 @@ class PublishFlowTest(TestCase):
         ساختار ویرایشگر (geoeditor.js v8)."""
         js = Path('static/model3d/geoeditor.js').read_text(encoding='utf-8')
         # §۹: تغییر کنترل‌شدهٔ شناسهٔ سوراخ + به‌روزرسانی ارجاع اتصال
+        # (r84: فهرست سوراخ‌های سر اتصال هم به‌روز می‌شود)
         self.assertIn('function _renameHole', js)
-        self.assertIn('j[side]?.hole === oldK', js)      # ارجاع اتصال
+        self.assertIn('j[side].hole === oldK', js)       # ارجاع اتصال
+        self.assertIn('j[side].holes.indexOf(oldK)', js)  # فهرست سر (r84)
         self.assertIn("kRe = /^[a-z][a-z0-9_]{0,31}$/", js)  # قالب شناسه
         self.assertIn('تکراری است', js)                  # یکتایی
         # §۷: هایلایت خطای فیلد — data-err-where + is-invalid

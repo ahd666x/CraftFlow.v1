@@ -182,6 +182,44 @@ class SchemaRejectTest(unittest.TestCase):
         errors = self._bad(mut)
         self.assertIn('joints[j1].a.hole', _err_where(errors))
 
+    # ── r84 (ایراد ۳ بازبینی): فهرست سوراخ‌های سر اتصال ────────────
+    def test_joint_side_holes_valid(self):
+        bp, errors = validate_blueprint(cabinet())
+        self.assertEqual(errors, [])
+        j = bp.joints[0]
+        # غایب → تک‌سوراخ اصلی
+        self.assertEqual(j.a['holes'], [j.a['hole']])
+
+    def test_joint_side_holes_roundtrip(self):
+        doc = cabinet()
+        # دو کانال لبهٔ طبقهٔ ثابت = هر دو سوراخِ سر a اتصال j1
+        doc['joints'][0]['a']['holes'] = ['h_ch_l', 'h_ch_r']
+        bp, errors = validate_blueprint(doc)
+        self.assertEqual(errors, [])
+        self.assertEqual(bp.joints[0].a['holes'], ['h_ch_l', 'h_ch_r'])
+        # to_dict هم فهرست را نگه می‌دارد (ذخیره در GeometryRevision.data)
+        d2 = bp.to_dict()
+        self.assertEqual(d2['joints'][0]['a']['holes'], ['h_ch_l', 'h_ch_r'])
+
+    def test_joint_side_holes_unknown_rejected(self):
+        def mut(d):
+            d['joints'][0]['a']['holes'] = ['h_ch_l', 'nope']
+        errors = self._bad(mut)
+        self.assertIn('joints[j1].a.holes', _err_where(errors))
+
+    def test_joint_side_holes_must_contain_primary(self):
+        def mut(d):
+            # سوراخ اصلی (h_ch_l) عضو فهرست نیست → تناقض سند
+            d['joints'][0]['a']['holes'] = ['h_ch_r', 'h_m1']
+        errors = self._bad(mut)
+        self.assertIn('joints[j1].a.holes', _err_where(errors))
+
+    def test_joint_side_holes_bad_type_rejected(self):
+        def mut(d):
+            d['joints'][0]['a']['holes'] = 'h_ch_l'
+        errors = self._bad(mut)
+        self.assertIn('joints[j1].a.holes', _err_where(errors))
+
     def test_anchor_joint_unknown(self):
         def mut(d):
             d['parts'][3]['anchor']['joint'] = {'id': 'j77', 'axis': 'y'}

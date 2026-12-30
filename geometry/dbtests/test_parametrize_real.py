@@ -277,7 +277,10 @@ class Dayan32ParametrizeTest(TestCase):
         j1, j2 = left_js[0], left_js[1]
         self.assertNotEqual(j1['a']['hole'], j2['a']['hole'])
         # کارگاه ردیف‌های جلو/وسط را جابه‌جا شماره‌گذاری کرده: هر دو خراب
+        # (r84: سوراخ اصلی و فهرست سوراخ‌های سر با هم عوض می‌شوند —
+        # schema می‌خواهد hole عضو holes باشد)
         j1['a']['hole'], j2['a']['hole'] = j2['a']['hole'], j1['a']['hole']
+        j1['a']['holes'], j2['a']['holes'] = j2['a']['holes'], j1['a']['holes']
         broken = solve(doc)
         # اتصال «تأییدشده» که ناهم‌راستا شود = خطای سخت (نه هشدار) —
         # موتور صادقانه اجازه نمی‌دهد شماره‌گذاری خراب بی‌صدا بماند
@@ -290,6 +293,7 @@ class Dayan32ParametrizeTest(TestCase):
                 self.assertGreater(j['dist_mm'], 200.0)   # گام ردیف ≈ ۲۵۳
         # طراح اصلاح می‌کند (همان جابه‌جایی برعکس) — بازنگری تازه
         j1['a']['hole'], j2['a']['hole'] = j2['a']['hole'], j1['a']['hole']
+        j1['a']['holes'], j2['a']['holes'] = j2['a']['holes'], j1['a']['holes']
         j1['origin'] = j2['origin'] = 'manual'
         save_revision(self.p, doc, origin='manual')
         fixed = solve(draft_revision(self.p).data)

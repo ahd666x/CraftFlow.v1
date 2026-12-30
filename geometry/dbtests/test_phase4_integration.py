@@ -19,6 +19,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from geometry.core.solve import solve
+from geometry.core.solve import _SIDE_TOL_MM
 from geometry.services import (approve_revision, bootstrap_product_blueprint,
                                draft_revision, machine_files_for,
                                approved_revision, save_revision)
@@ -95,6 +96,75 @@ class MachineFilesTest(TestCase):
         self.assertEqual(len(manifest['connections']), 42)
         self.assertTrue(all(c['status']['ok'] for c in manifest['connections']))
         self.assertTrue(all(re.match(r'^32\.60\.200\.', n) for n in scx))
+
+    def test_joint_side_holes_survive_archive_to_blueprint_mandatory(self):
+        """تست اجباری (r84 — ایراد ۳ بازبینی): سوراخ دومِ سر اتصال.
+
+        آرشیو پیچ الیت را «کانال + سر روی یک قطعه + پایه روی قطعهٔ عمود»
+        می‌بیند؛ تبدیل به Blueprint باید هر دو سوراخِ سمت کانال را در
+        a.holes نگه دارد (پیش از این _ja دور ریخته می‌شد) و مانیفست
+        ماشین مثل مسیر قدیمی ۲ سوراخ در part_a نشان دهد. جابه‌جایی سرِ
+        پیچ از محور کانال باید اتصال را در solve بشکند."""
+        from geometry.core.schema import validate_blueprint
+        doc = approved_revision(self.p).data
+        bp, errors = validate_blueprint(doc)
+        self.assertEqual(errors, [])
+        multi = [j for j in bp.joints
+                 if (j.a.get('holes') or [j.a.get('hole')])[1:] ]
+        # دایان۳۲ اتصال‌های چندسوراخی دارد (کانال + سر) — وگرنه تست
+        # چیزی را اثبات نمی‌کند
+        self.assertTrue(multi, 'اتصال چندسوراخی در بوت‌استرپ نیست؟')
+        for j in multi:
+            self.assertIn(j.a['hole'], j.a['holes'])
+            self.assertEqual(len(j.a['holes']), 2)
+            self.assertEqual(len(j.b['holes']), 1)
+        # مانیفست ماشین: part_a همان اتصال‌ها ۲ سوراخ محلی دارند (برابری
+        # با plan_to_connections قدیمی)
+        files, manifest = self._files_for()
+        by_bid = {c['id']: c for c in manifest['connections']}
+        solved = solve(doc)
+        for j in multi:
+            c = next(c for c in solved['joints'] if c['id'] == j.id)
+            m = by_bid.get(c['id']) or next(
+                m for m in manifest['connections']
+                if m['desc'] == c['desc'])
+            self.assertEqual(len(m['part_a']['holes']),
+                             len(j.a['holes']), m['id'])
+            self.assertEqual(len(m['part_b']['holes']), 1)
+
+        # سناریوی کارگاه: طراح سرِ پیچ (سوراخ دوم سر a) را ۳۰میلی از
+        # محور کانال جابه‌جا می‌کند → اتصال باید بشکند (پیش از r84 فقط
+        # سوراخ اصلی مقایسه می‌شد و جابه‌جایی سر بی‌اثر بود)
+        import copy as _copy
+        from geometry.core.solve import solve as _solve
+        doc2 = _copy.deepcopy(doc)
+        n_broken = 0
+        for part in doc2['parts']:
+            for j in doc2['joints']:
+                if j['a']['part'] != part['id']:
+                    continue
+                extra = [k for k in (j['a'].get('holes') or [])
+                         if k != j['a']['hole']]
+                for k in extra:
+                    h = next((h for h in part['holes'] if h['k'] == k), None)
+                    if h is None:
+                        continue
+                    if isinstance(h['y'], (int, float)):
+                        h['y'] = h['y'] + 30
+                        n_broken += 1
+        self.assertTrue(n_broken)
+        res = _solve(doc2)
+        # اتصال‌های تأییدشدهٔ شکسته → solve خطا می‌دهد (طراح نمی‌تواند
+        # نسخهٔ معیوب را تأیید کند) و خود اتصال هم ok نیست
+        self.assertFalse(res['ok'])
+        self.assertTrue(any('هم‌راستا' in e['message'] for e in res['errors']))
+        bad = [c for c in res['joints'] if not c['ok']]
+        self.assertTrue(bad, 'جابه‌جایی سر پیچ اتصال را نشکست؟')
+        self.assertTrue(all(c['dist_mm'] > _SIDE_TOL_MM for c in bad))
+        # حالت کنترل: بدون جابه‌جایی، همین نقشه سالم است
+        res_ok = _solve(doc)
+        self.assertTrue(res_ok['ok'])
+        self.assertTrue(all(c['ok'] for c in res_ok['joints']))
 
     def test_scx_structural_validation_mandatory(self):
         """تست اجباری مرحلهٔ ۴: هر فایل SCX تولیدی در هر سه اندازه باید

@@ -899,8 +899,9 @@ function _holeRowHtml(h, idx, pid) {
 }
 
 /* تغییر کنترل‌شدهٔ شناسهٔ سوراخ (§۹): اعتبارسنجی قالب و یکتایی + به‌روزرسانی
-   ارجاع‌های اتصال (j.a.hole / j.b.hole روی همان قطعه) — هیچ اتصالی به‌اشتباه
-   به سوراخ دیگری نمی‌افتد. */
+   ارجاع‌های اتصال (j.a.hole / j.b.hole روی همان قطعه و فهرست سوراخ‌های
+   سر اتصال j.a.holes — r84) — هیچ اتصالی به‌اشتباه به سوراخ دیگری
+   نمی‌افتد. */
 function _renameHole(p, oldK, newK) {
   newK = (newK || '').trim();
   const kRe = /^[a-z][a-z0-9_]{0,31}$/;
@@ -916,9 +917,17 @@ function _renameHole(p, oldK, newK) {
   let nRefs = 0;
   for (const j of state.doc.joints || []) {
     for (const side of ['a', 'b']) {
-      if (j[side]?.part === p.id && j[side]?.hole === oldK) {
+      if (j[side]?.part !== p.id) continue;
+      if (j[side].hole === oldK) {
         j[side].hole = newK;
         nRefs++;
+      }
+      if (Array.isArray(j[side].holes)) {
+        const i = j[side].holes.indexOf(oldK);
+        if (i !== -1) {
+          j[side].holes[i] = newK;
+          nRefs++;
+        }
       }
     }
   }
@@ -1161,6 +1170,27 @@ function selectJoint(id) {
   updateStatusBar();      // §۹
 }
 
+/* فهرست سوراخ‌های هر سر اتصال (r84 — ایراد ۳ بازبینی): پیچ الیت =
+   کانال + سر روی یک قطعه؛ طراح باید ببیند کدام سوراخ‌ها به این اتصال
+   چسبیده‌اند و بتواند سوراخ سر را از اتصال جدا/به آن افزود. */
+function _jointSideHolesHtml(j, side, label) {
+  const s = j[side] || {};
+  const holes = s.holes && s.holes.length ? s.holes : (s.hole ? [s.hole] : []);
+  const part = docPart(s.part);
+  const chips = (part?.holes || [])
+    .filter((h) => holes.includes(h.k))
+    .map((h) => `<span class="badge bg-light text-dark" dir="ltr">${h.k}</span>`)
+    .join(' ');
+  return `
+  <div class="border rounded p-2 mb-2 d-flex align-items-center gap-2 flex-wrap">
+    <span class="small text-muted">${label} — همهٔ سوراخ‌های این اتصال:</span>
+    ${chips || '<span class="small text-muted">فقط سوراخ اصلی</span>'}
+    ${holes.length > 1
+      ? '<span class="badge bg-info text-dark">چندسوراخی — همه باید روی محور کانال باشند</span>'
+      : ''}
+  </div>`;
+}
+
 function holeOptionText(h) {
   return `${h.k} · ${h.kind} صورت ${h.face} · x=${h.x} y=${h.y}`;
 }
@@ -1191,6 +1221,8 @@ function renderJointEditor() {
       <div class="col-6">${fieldRow('قطعهٔ B', selectHtml('geo-j-pb', partOpts, j.b?.part))}</div>
       <div class="col-6">${fieldRow('سوراخ B (شناسهٔ پایدار)', selectHtml('geo-j-hb', [], j.b?.hole))}</div>
     </div>
+    ${_jointSideHolesHtml(j, 'a', 'سر A')}
+    ${_jointSideHolesHtml(j, 'b', 'سر B')}
     ${fieldRow('عبارت مختصات مشترک (coord)', exprInput('geo-j-coord', j.coord?.expr))}
     ${fieldRow('محور (اختیاری)', selectHtml('geo-j-axis',
       [['', '—'], ['x', 'x'], ['y', 'y'], ['z', 'z']], j.axis || ''))}`;
@@ -1211,12 +1243,20 @@ function renderJointEditor() {
     document.getElementById(pSel).addEventListener('change', (e) => {
       j[side].part = e.target.value;
       j[side].hole = null;
+      // r84: فهرست سوراخ‌های سر هم با قطعه ریست می‌شود — سوراخِ قطعهٔ
+      // قبلی نباید در اتصالِ قطعهٔ جدید بماند
+      j[side].holes = [];
       markDirty();
       fillHoles(hSel, pSel, null);
+      renderJointEditor();
     });
     document.getElementById(hSel).addEventListener('change', (e) => {
       j[side].hole = e.target.value;
+      // سوراخ اصلی عوض شد → فهرست سر همان تک‌سوراخ می‌شود (هیچ سوراخ
+      // سرِ از قطعهٔ قبلی به‌اشتباه نمی‌ماند)
+      j[side].holes = [j[side].hole];
       markDirty();
+      renderJointEditor();
     });
   };
   wireSide('geo-j-pa', 'geo-j-ha', 'a');

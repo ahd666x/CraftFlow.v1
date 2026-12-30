@@ -22,6 +22,11 @@ from .blueprint import Blueprint, Part
 from .expr import ExprError, eval_count, eval_expr
 from .fa import fa_num
 from .frame import Frame, box_size, hole_world, point_line_dist, PASS_TOL_MM
+
+# پنجرهٔ جفت‌شدن کانال/سر در تشخیص آرشیو (drill_archive: d ≤ 12) — سوراخ
+# سرِ اتصال (مثل سرِ پهن پیچ الیت) باید در همین پنجره از محور کانال
+# بماند؛ خروج از آن یعنی اتصال واقعاً از هم open است (r84 — ایراد ۳).
+_SIDE_TOL_MM = 12.0
 from .schema import MAX_QTY, validate_blueprint
 from .validate import validate_solved
 
@@ -293,7 +298,11 @@ def _solve_holes(part, i, n, L, Wd, T, frame, values, joint_vals,
 
 def _solve_joints(bp: Blueprint, instances_by_part, errors):
     """فاصلهٔ جفت‌شدن هر اتصال: ورود پایه تا خط محور کانال (§۷-۱).
-    خروجی فقط اندازه‌گیری است؛ داوری (تأییدشده=خطا / پیشنهاد=هشدار) در validate."""
+
+    r84 (ایراد ۳ بازبینی): همهٔ سوراخ‌های سرِ کانال (فهرست holes کنار
+    hole اصلی) باید روی محور کانال باشند — جابه‌جایی/حذف سرِ پیچ هم
+    اتصال را می‌شکند، نه فقط سوراخ اصلی. خروجی فقط اندازه‌گیری است؛
+    داوری (تأییدشده=خطا / پیشنهاد=هشدار) در validate."""
     out = []
     for j in bp.joints:
         where = f'joints[{j.id}]'
@@ -309,19 +318,52 @@ def _solve_joints(bp: Blueprint, instances_by_part, errors):
             errors.append({'where': where,
                            'message': 'سوراخ ارجاع‌شده در نمونهٔ حل‌شده نیست'})
             continue
+        # سوراخ‌های دیگرِ سمت کانال (مثل سرِ پیچ) — همه باید روی محور باشند
+        side_a_holes, side_b_holes = [], []
+        miss_side_a = []
+        for k in j.a.get('holes') or [j.a.get('hole')]:
+            h2 = next((h for h in ia['holes'] if h.get('k') == k), None)
+            if h2 is None:
+                miss_side_a.append(k)
+            elif k != j.a.get('hole'):
+                side_a_holes.append(h2)
+        for k in j.b.get('holes') or [j.b.get('hole')]:
+            h2 = next((h for h in ib['holes'] if h.get('k') == k), None)
+            if h2 is not None and k != j.b.get('hole'):
+                side_b_holes.append(h2)
+        if miss_side_a:
+            errors.append({'where': where,
+                           'message': 'سوراخ‌های سر اتصال ({}) در نمونهٔ '
+                                      'حل‌شده نیست'.format(
+                                          '، '.join(miss_side_a))})
+            continue
         dist = None
+        side_ok = True
         if j.kind == 'confirmat':
             dist = round(point_line_dist(hb['world'], ha['world'], ha['dir']), 2)
+            # سوراخ‌های دیگرِ سر کانال (مثل سرِ پیچ) باید در پنجرهٔ جفت‌شدنِ
+            # آرشیو (۱۲میلی از محور) بمانند — آستانهٔ پایه سخت‌گیرانه‌تر است
+            # چون ورود فیزیکی پیچ است؛ سرِ پهن‌تر تلورانس خودش را دارد.
+            # خروج از پنجره = اتصال شکسته و dist همان انحراف است.
+            for h2 in side_a_holes:
+                d2 = round(point_line_dist(h2['world'], ha['world'], ha['dir']), 2)
+                if d2 > _SIDE_TOL_MM:
+                    side_ok = False
+                    dist = max(dist or 0.0, d2)
         out.append({
             'id': j.id, 'kind': j.kind,
             'desc': j.desc or f'{ia["name"]} ↔ {ib["name"]}',
             'status': j.status, 'origin': j.origin, 'confidence': j.confidence,
             'a': {'part': j.a.get('part'), 'inst': ia['id'], 'name': ia['name'],
-                  'hole': j.a.get('hole'), 'world': ha['world'], 'dir': ha['dir']},
+                  'hole': j.a.get('hole'),
+                  'holes': j.a.get('holes') or [j.a.get('hole')],
+                  'world': ha['world'], 'dir': ha['dir']},
             'b': {'part': j.b.get('part'), 'inst': ib['id'], 'name': ib['name'],
-                  'hole': j.b.get('hole'), 'world': hb['world'], 'dir': hb['dir']},
+                  'hole': j.b.get('hole'),
+                  'holes': j.b.get('holes') or [j.b.get('hole')],
+                  'world': hb['world'], 'dir': hb['dir']},
             'dist_mm': dist,
-            'ok': True if dist is None else dist <= PASS_TOL_MM,
+            'ok': (True if dist is None else dist <= PASS_TOL_MM) and side_ok,
         })
     return out
 

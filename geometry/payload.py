@@ -168,6 +168,15 @@ def blueprint_studio_payload(product, solved: dict, revision,
     for i, j in enumerate(solved['joints'], 1):
         ia = inst_by_id.get(j['a']['inst'])
         ib = inst_by_id.get(j['b']['inst'])
+
+        def side_holes(j_side, inst):
+            """همهٔ سوراخ‌های سر اتصال (r84 — ایراد ۳ بازبینی): فهرست
+            holes کنار hole اصلی؛ هم‌تراز با مانیفست ماشین."""
+            ks = list(j_side.get('holes') or [])
+            if j_side.get('hole') and j_side['hole'] not in ks:
+                ks = [j_side['hole']] + ks
+            return [h for h in (holes_by_inst.get(
+                inst['id'], {}).get(k) for k in ks) if h]
         ha = holes_by_inst.get(j['a']['inst'], {}).get(j['a']['hole'])
         hb = holes_by_inst.get(j['b']['inst'], {}).get(j['b']['hole'])
         if not (j['ok']):
@@ -177,9 +186,11 @@ def blueprint_studio_payload(product, solved: dict, revision,
             'id': str(i), 'bid': j['id'],
             'kind': j['kind'], 'desc': j['desc'],
             'part_a': {'name': ia['name'] if ia else '?',
-                       'holes': [ha] if ha else []},
+                       'holes': (side_holes(j['a'], ia) if ia
+                                 else ([ha] if ha else []))},
             'part_b': {'name': ib['name'] if ib else '?',
-                       'holes': [hb] if hb else []},
+                       'holes': (side_holes(j['b'], ib) if ib
+                                 else ([hb] if hb else []))},
             'status': {'dist_mm': j['dist_mm'], 'ok': j['ok']},
             'status_bp': j['status'], 'origin': j['origin'],
         })

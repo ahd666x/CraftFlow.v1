@@ -206,11 +206,19 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None):
                       and conn['status']['ok'])
                   else 'proposed')
         axis, coord = _joint_axis_and_coord(conn)
+        # r84 (ایراد ۳ بازبینی): هر دو سوراخِ سمتِ کانال در اتصال می‌مانند —
+        # پیچ الیت = کانال + سر روی یک قطعه؛ پیش از این _ja (سر) دور ریخته
+        # می‌شد و جابه‌جایی/حذف آن اتصال را در خروجی نمی‌شکست.
+        ja = conn.get('_ja')
+        a_holes = [f'h{a_idx + 1}'] + ([f'h{ja + 1}'] if ja is not None else [])
+        b_holes = [f'h{b_idx + 1}']
         joints_doc.append({
             'id': f'j{len(joints_doc) + 1}',
             'kind': conn.get('kind', 'confirmat'),
-            'a': {'part': pid_of[id(pa)], 'hole': f'h{a_idx + 1}'},
-            'b': {'part': pid_of[id(pb)], 'hole': f'h{b_idx + 1}'},
+            'a': {'part': pid_of[id(pa)], 'hole': f'h{a_idx + 1}',
+                  'holes': a_holes},
+            'b': {'part': pid_of[id(pb)], 'hole': f'h{b_idx + 1}',
+                  'holes': b_holes},
             'coord': {'expr': coord},
             'axis': axis,
             'desc': conn['desc'],
