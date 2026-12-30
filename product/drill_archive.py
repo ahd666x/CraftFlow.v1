@@ -173,12 +173,17 @@ def _part_thick(part) -> float:
 
 
 def match_bom(panels: list[ArcPanel], product):
-    """گره‌زدن فایل‌های scx به قطعه‌های BOM.
+    """گره‌زدن فایل‌های scx به قطعه‌های BOM (اصلاح حیاتی ۲ — مأموریت §۶).
 
-    بارکدِ دقیق، سپس پیشوند بارکد (نسخه‌ها: …x600.0.2.L.NEW → …x600.0.2) و
-    در نبودش ابعاد (±۱میلی‌متر در هر دو جهت). چند فایل می‌توانند به یک
-    قطعهٔ BOM وصل شوند (نسخه‌ها)؛ انتخاب نسخهٔ نهایی در archive_payload
-    انجام می‌شود.
+    فقط تطبیق «بارکدِ دقیق» تأیید قطعی است (matched_by='barcode')؛
+    پیشوند/پسوند بارکد و تطبیق ابعادی «پیشنهاد» تولید می‌کنند — انتخاب
+    نهایی با طراح است، نه موتور:
+      barcode         file_id == Part.f3 (دقیق) — تنها مسیر تأیید خودکار
+      barcode_family  پیشوند/پسوند بارکد (نسخه‌ها: …x600.0.2.L.NEW) — پیشنهاد
+      size            ابعاد ±۱میلی‌متر در هر دو جهت — پیشنهاد
+      family          خانوادهٔ بارکدِ اشباع‌شده — پیشنهاد
+    چند فایل می‌توانند به یک قطعهٔ BOM وصل شوند (نسخه‌ها)؛ انتخاب نسخهٔ
+    فیزیکی در _select_versions انجام می‌شود.
     خروجی: (خروجی‌های match، فایل‌های بدون قطعه، قطعه‌های بدون فایل)"""
     entries = []  # (اندیس، قطعه) — تعداد = quantity در BOM
     for pb in product.bom.select_related('part', 'part__material'):
@@ -192,19 +197,28 @@ def match_bom(panels: list[ArcPanel], product):
         pn.bom_index = -1
         pn.matched_by = ''
         hit = None
-        via_barcode = False
-        # ۱) بارکد: Part.f3 = شناسهٔ فایل scx (دقیق یا پیشوند نسخه)
+        via = ''
+        # ۱) بارکدِ دقیق — تنها مسیری که به تأیید خودکار می‌رسد
         for i, part in entries:
             if i in used:
                 continue
             f3 = (getattr(part, 'f3', '') or '').strip()
-            if f3 and (pn.file_id == f3 or pn.file_id.startswith(f3 + '.')
-                       or f3.endswith(pn.file_id)):
+            if f3 and pn.file_id == f3:
                 hit = (i, part)
-                via_barcode = True
+                via = 'barcode'
                 break
-        # ۲) ابعاد (±۱میلی‌متر در هر دو جهت) — از r61 به بعد با
-        # matched_by='size' علامت می‌خورد؛ مسیر قدیمی رفتار خود را دارد.
+        # ۲) خانوادهٔ بارکد (پیشوند/پسوند نسخه‌ها) — فقط پیشنهاد
+        if hit is None:
+            for i, part in entries:
+                if i in used:
+                    continue
+                f3 = (getattr(part, 'f3', '') or '').strip()
+                if f3 and (pn.file_id.startswith(f3 + '.')
+                           or f3.endswith(pn.file_id)):
+                    hit = (i, part)
+                    via = 'barcode_family'
+                    break
+        # ۳) ابعاد (±۱میلی‌متر در هر دو جهت) — پیشنهاد (r61: matched_by='size')
         if hit is None:
             for i, part in entries:
                 if i in used:
@@ -215,6 +229,7 @@ def match_bom(panels: list[ArcPanel], product):
                 if ((abs(L - pn.length) <= 1 and abs(W - pn.width) <= 1)
                         or (abs(L - pn.width) <= 1 and abs(W - pn.length) <= 1)):
                     hit = (i, part)
+                    via = 'size'
                     break
         if hit is not None:
             i, part = hit
@@ -223,7 +238,7 @@ def match_bom(panels: list[ArcPanel], product):
             pn.part_name = (getattr(part, 'f2', '') or part.name or '').strip()
             pn.part = part
             pn.bom_index = i
-            pn.matched_by = 'barcode' if via_barcode else 'size'
+            pn.matched_by = via
     # نسخهٔ جایگزین: فایل با پیشوند بارکدِ قطعه‌ای که قبلاً مصرف شده
     used_barcodes = {(getattr(part, 'f3', '') or '').strip()
                      for i, part in entries if i in used}

@@ -5,8 +5,12 @@
 خروجی: سند پیش‌نویس اسکیمای v1 — solve آن باید همان هندسهٔ r55 را بازتولید
 کند (تست برابری frameبهframe در geometry/dbtests).
 
-قواعد تبدیل (مرز «تأییدشده / پیشنهاد» — مأموریت §۴):
-- تطبیق بارکد (matched_by='barcode') → قطعه و سوراخ‌هایش approved.
+قواعد تبدیل (مرز «تأییدشده / پیشنهاد» — مأموریت §۴ و §۶):
+- تطبیق بارکدِ دقیق (matched_by='barcode') → قطعه و سوراخ‌هایش approved؛
+  **فقط همین مسیر تأیید خودکار است.**
+- خانوادهٔ بارکد (matched_by='barcode_family' — پیشوند/پسوند، مثل
+  L.NEW/R.NEW) → فقط proposed + کاندیداهای همان خانواده؛ نسخهٔ فیزیکی
+  از داده قابل تصمیم نیست.
 - تطبیق ابعادی (matched_by='size') → فقط proposed + فهرست کاندیداهای
   هم‌اندازه در meta؛ **هرگز بدون تأیید طراح قطعی نمی‌شود.**
 - خانوادهٔ بارکدِ اشباع‌شده (matched_by='family' — مثل R.NEW وقتی ردیف
@@ -111,6 +115,27 @@ def _size_candidates(pn, entries):
             out.append({'barcode': (getattr(part, 'f3', '') or '').strip(),
                         'name': (getattr(part, 'f2', '') or part.name or '').strip(),
                         'size': f'{L:g}×{Wd:g}'})
+    return out
+
+
+def _family_candidates(pn, entries):
+    """کاندیداهای خانوادهٔ بارکد — ردیف‌های BOM که فایل، پیشوند/پسوندِ
+    بارکدشان است (نسخه‌ها: L.NEW/R.NEW). انتخاب از داده قابل تصمیم نیست؛
+    فقط فهرست می‌شوند تا طراح تأیید کند (مأموریت §۶)."""
+    out = []
+    seen = set()
+    for i, part in entries:
+        f3 = (getattr(part, 'f3', '') or '').strip()
+        if not f3 or f3 in seen:
+            continue
+        if pn.file_id.startswith(f3 + '.') or f3.endswith(pn.file_id):
+            seen.add(f3)
+            from product.drill_archive import _part_dims
+            L, Wd = _part_dims(part)
+            out.append({'barcode': f3,
+                        'name': (getattr(part, 'f2', '') or part.name
+                                 or '').strip(),
+                        'size': (f'{L:g}×{Wd:g}' if L and Wd else '')})
     return out
 
 
@@ -274,13 +299,21 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None):
             row = bom_row_map.get(pn.part.pk)
             if row is not None:
                 part_doc['bom_row_id'] = row
-        if pn.matched_by in ('size', 'family'):
+        if pn.matched_by in ('size', 'family', 'barcode_family'):
             part_doc['needs_confirmation'] = True
-            cands = _size_candidates(pn, an['entries'])
-            if pn.matched_by == 'family':
+            if pn.matched_by == 'barcode_family':
+                # پیشوند/پسوند بارکد — فقط پیشنهاد؛ کاندید = ردیف‌های
+                # همان خانوادهٔ بارکد (مأموریت §۶: انتخاب با طراح است)
+                cands = _family_candidates(pn, an['entries']) or [
+                    {'barcode': pn.barcode, 'name': 'خانوادهٔ بارکد',
+                     'size': f'{pn.length:g}×{pn.width:g}'}]
+            elif pn.matched_by == 'family':
                 # خودش ردیف آزاد ندارد؛ کاندید = ردیف‌های هم‌اندازهٔ BOM
+                cands = _size_candidates(pn, an['entries'])
                 cands = [{'barcode': pn.barcode, 'name': 'خانوادهٔ بارکد',
                           'size': f'{pn.length:g}×{pn.width:g}'}] + cands
+            else:
+                cands = _size_candidates(pn, an['entries'])
             ambiguity.append({'part': pid, 'name': pn.name,
                               'file': pn.file_id, 'kind': pn.matched_by,
                               'candidates': cands})

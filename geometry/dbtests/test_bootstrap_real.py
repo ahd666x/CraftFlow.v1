@@ -59,40 +59,67 @@ class BootstrapDayan32Test(TestCase):
         self.assertEqual(self.schema_errors, [])
 
     def test_counts_match_r55(self):
-        """۱۴ scx داخل صحنه (دو نسخهٔ قدیمی وادار alt) + پشت‌کار ۳میلی = ۱۵."""
+        """۱۴ scx داخل صحنه (دو نسخهٔ قدیمی وادار alt) + پشت‌کار ۳میلی = ۱۵.
+
+        پس از اصلاح تطبیق بارکد (فاز ۱): هر دو وادار با پیشوند بارکد
+        تطبیق می‌خورند (L.NEW) یا خانوادهٔ اشباع‌اند (R.NEW) — هیچ‌کدام
+        بارکدِ دقیق نیستند → ۱۳ قطعهٔ تأییدشده."""
         self.assertEqual(self.report['n_parts'], 15)
         self.assertEqual(self.report['n_joints'], 42)
-        # همهٔ قطعات جز وادار راست بارکدی‌اند؛ وادار راست خانوادهٔ اشباع (سناریوی ۲)
-        self.assertEqual(self.report['n_approved_parts'], 14)
+        self.assertEqual(self.report['n_approved_parts'], 13)
         self.assertLess(self.report['n_approved_joints'], 42)
         self.assertGreater(self.report['n_approved_joints'], 0)
 
     def test_scenario1_barcode_match_is_approved(self):
-        """تطبیق بارکد → قطعه تأییدشده با اثر انگشت فایل (L.NEW و بقیه)."""
-        sides = [p for p in self.doc['parts'] if p['role'] == 'panel_v']
-        self.assertEqual(len(sides), 2)
-        by_status = {p['status']: p for p in sides}
-        self.assertIn('approved', by_status)
-        ap = by_status['approved']
-        self.assertEqual(ap['source']['kind'], 'scx')
+        """تطبیق بارکدِ دقیق → قطعهٔ تأییدشده با اثر انگشت فایل.
+
+        فقط file_id == Part.f3 تأیید خودکار است (اصلاح حیاتی ۲ — §۶)."""
+        # یک قطعهٔ بارکدِ دقیق: فایل و f3 یکی‌اند
+        ap = next(p for p in self.doc['parts']
+                  if p['source'].get('kind') == 'scx'
+                  and p['status'] == 'approved')
+        self.assertEqual(ap['source']['file'], ap['barcode'])
         self.assertTrue(ap['source']['sha256'])
         self.assertEqual(self.shas_before[ap['source']['file'] + '.scx'],
                          ap['source']['sha256'])
-        # چند قطعهٔ دیگر هم بارکدی و تأییدشده‌اند (کف/سقف/طبقه‌ها/…)
+        # چند قطعهٔ دیگر هم بارکدِ دقیق و تأییدشده‌اند (کف/سقف/طبقه‌ها/…)
         approved_scx = [p for p in self.doc['parts']
                         if p['status'] == 'approved' and p['source']['kind'] == 'scx']
         self.assertGreaterEqual(len(approved_scx), 12)
 
+    def test_scenario1b_prefix_match_is_only_proposed(self):
+        """پیشوند بارکد (نسخه‌های L.NEW/R.NEW) دیگر تأیید خودکار نیست.
+
+        وادارها با پیشوند بارکدِ ردیف BOM تطبیق می‌خورند نه بارکدِ دقیق —
+        انتخاب نسخهٔ فیزیکی از داده قابل تصمیم نیست → needs_confirmation
+        + کاندیداها (مأموریت §۶)."""
+        sides = [p for p in self.doc['parts'] if p['role'] == 'panel_v']
+        self.assertEqual(len(sides), 2)
+        for s in sides:
+            self.assertEqual(s['status'], 'proposed')
+            self.assertTrue(s['needs_confirmation'])
+            self.assertNotEqual(s['source']['file'], s['barcode'])
+            # فایل، پسوندِ بارکدِ ردیف است (خانوادهٔ بارکد)
+            self.assertTrue(s['source']['file'].startswith(s['barcode'] + '.'))
+        # اتصال‌های وادارهای پیشنهادی همگی پیشنهادی‌اند — نه تأییدشده (§۴)
+        for s in sides:
+            rel = [j for j in self.doc['joints']
+                   if s['id'] in (j['a']['part'], j['b']['part'])]
+            self.assertTrue(rel)
+            self.assertTrue(all(j['status'] == 'proposed' for j in rel))
+
     def test_scenario2_saturated_family_is_proposed(self):
-        """وادار راست: فایل R.NEW با پیشوند بارکدِ ردیفِ مصرف‌شده — فقط پیشنهاد.
+        """وادارها: L.NEW با پیشوند بارکدِ ردیفِ آزاد و R.NEW خانوادهٔ
+        اشباع — هر دو فقط پیشنهاد.
 
         ردیف‌های وادار (.0.1 و .0.2) هم‌اندازه با بارکد متفاوت‌اند؛ تعیین
-        اینکه R.NEW کدام است از داده درنمی‌آید → needs_confirmation + کاندیدا."""
+        اینکه کدام فایل کدام ردیف است از داده درنمی‌آید →
+        needs_confirmation + کاندیدا (الزام §۶: پیشوند/خانواده فقط پیشنهاد)."""
         amb = self.report['ambiguity']
-        self.assertEqual(len(amb), 1)
-        self.assertEqual(amb[0]['kind'], 'family')
-        prop = next(p for p in self.doc['parts'] if p['id'] == amb[0]['part'])
-        self.assertEqual(prop['role'], 'panel_v')
+        kinds = sorted(a['kind'] for a in amb)
+        self.assertEqual(kinds, ['barcode_family', 'family'])
+        prop = next(p for p in self.doc['parts']
+                    if p['role'] == 'panel_v' and p['id'].endswith('r_new'))
         self.assertEqual(prop['status'], 'proposed')
         self.assertTrue(prop['needs_confirmation'])
         self.assertTrue(all(h['status'] == 'proposed' for h in prop['holes']))

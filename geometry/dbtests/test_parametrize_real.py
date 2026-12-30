@@ -268,6 +268,17 @@ class Dayan32ParametrizeTest(TestCase):
         from geometry.dbtests._helpers import approve_all_blueprint_items
         approve_all_blueprint_items(self.p)      # نسخهٔ سالم تأیید می‌شود
         doc = _copy.deepcopy(self.doc)
+        # پس از اصلاح تطبیق بارکد (فاز ۱)، وادارها با پیشوند بارکد
+        # تطبیق می‌خورند و «پیشنهادی»‌اند؛ طراح آن‌ها را تأیید کرده تا
+        # رفتار «اتصال تأییدشدهٔ ناهم‌راستا = خطای سخت» آزموده شود
+        left = next(p for p in doc['parts']
+                    if p['role'] == 'panel_v' and 'l_new' in p['id'])
+        left['status'] = 'approved'
+        for h in left['holes']:
+            h['status'] = 'approved'
+        for j in doc['joints']:
+            if left['id'] in (j['a']['part'], j['b']['part']):
+                j['status'] = 'approved'
         # دو اتصال طبقهٔ ثابت در یک وادار با دو ردیف عمقیِ متفاوت
         # (جابه‌جایی ردیف‌ها در سنجهٔ فاصله دیده می‌شود؛ جابه‌جایی چپ/راست
         # نه — کانال امتدادش در راستای پیچ است)
