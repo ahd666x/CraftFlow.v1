@@ -569,7 +569,7 @@ function geoApproveSubmit(form) {
   const nPending = {{ geometry_card.n_pending|default:0 }};
   if (!nPending) return true;
   const reason = prompt(
-    'این بازنگری ' + nPending + ' قطعه/اتصال تأییدنشده (proposed) دارد.\n' +
+    'این بازنگری ' + nPending + ' آیتم تأییدنشده (proposed — قطعه/اتصال/سوراخ) دارد.\n' +
     'تأیید بدون تأیید آیتم‌ها فقط با دلیل اورراید ممکن است و ثبت می‌شود.\n' +
     'دلیل را بنویسید (خالی = لغو تأیید):');
   if (reason === null) return false;
@@ -618,7 +618,7 @@ function geoApproveSubmit(form) {
 </script>
 <script type="module" src="{% static 'model3d/drillstudio.js' %}?v=10"></script>
 {% if geometry_mode %}
-<script type="module" src="{% static 'model3d/geoeditor.js' %}?v=8"></script>
+<script type="module" src="{% static 'model3d/geoeditor.js' %}?v=9"></script>
 <script>
 (function () {
   'use strict';

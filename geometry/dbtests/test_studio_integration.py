@@ -516,6 +516,8 @@ class PublishFlowTest(TestCase):
         # 409 در UI مدیریت می‌شود
         self.assertIn('base_revision: state.revision', js)
         self.assertIn("r.status === 409", js)
+        # r83: نوار وضعیت هم سوراخ‌های مبهم را می‌شمارد (گرهٔ تأیید)
+        self.assertIn('h.status !== \'approved\').length, 0))', js)
 
     def test_geoeditor_wireframe_overlay_present(self):
         """r88 (ایراد ۵ بازبینی): روکش مدل ظاهری، مشِ واقعی را می‌کشد.

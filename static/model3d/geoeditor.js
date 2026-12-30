@@ -427,9 +427,11 @@ function updateStatusBar() {
     set('geo-sb-solve',
         `solve خطادار · ${toFa((solved.errors || []).length)} خطا`, 'bg-danger');
   }
-  // آیتم‌های مبهم
+  // آیتم‌های مبهم (r83: سوراخ‌ها هم آیتم‌اند)
   const nPend = ((state?.doc?.parts || []).filter((p) => p.status !== 'approved')).length +
-    ((state?.doc?.joints || []).filter((j) => j.status !== 'approved')).length;
+    ((state?.doc?.joints || []).filter((j) => j.status !== 'approved')).length +
+    ((state?.doc?.parts || []).reduce(
+      (n, p) => n + (p.holes || []).filter((h) => h.status !== 'approved').length, 0));
   set('geo-sb-pending', nPend ? `${toFa(nPend)} آیتم مبهم` : null,
       'bg-warning text-dark');
   // پارامترهای ویرایش‌شدهٔ ذخیره‌نشده
@@ -1391,6 +1393,7 @@ window.__geoEditor = {
   visualCount: () => visualG.children.length,
   // برای راستی‌آزمایی E2E و اشکال‌زدایی: پروژهٔ مرکز قطعه به مختصات صفحه
   camera: () => camera,
+  scene: () => scene,
   meshOf: (pid) => panelMeshes.find((m) =>
     m.userData.panel && (m.userData.panel.bid || '').split('#')[0] === pid) || null,
 };

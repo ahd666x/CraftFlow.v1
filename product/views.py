@@ -7602,7 +7602,7 @@ def _geometry_studio_state(product):
             and defn.published_id != defn.approved_id),
         'can_publish': defn.approved_id is not None and solved['ok'],
         # آیتم‌های مبهم بازنگریِ در حال نمایش (برای درخواست دلیل اورراید)
-        'n_pending': len(_p) + len(_j),
+        'n_pending': len(_p) + len(_j) + len(_h),
     }
     shown = 'draft' if defn.draft_id == rev.pk else 'approved'
     return {'shown': shown, 'revision': rev, 'solved': solved, 'card': card}
