@@ -1,0 +1,255 @@
+[MCP DEBUG] Starting server, PID=15833, CWD=/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo
+[MCP DEBUG] CRAFTFLOW_AI_MCP_SECRET=NOT SET
+[MCP DEBUG] DJANGO_SETTINGS_MODULE=selvi.settings
+System check identified no issues (0 silenced).
+/home/z/.venv/lib/python3.12/site-packages/django/core/handlers/base.py:61: UserWarning: No directory at: /home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/data/static/
+  mw_instance = middleware(adapted_handler)
+  DEMO | === نمایش end-to-end: پایه ۲۰۰۰mm → تسک آیندهٔ ۲۲۰۰mm ===
+  DEMO | قطعهٔ پایه: demo.profile.2000x400 — Part.length = 2000mm | قطعهٔ تسک آینده: demo.profile.2200x400 — Part.length = 2200mm
+  DEMO | فایل پایه ثبت شد: #1 «demo.profile.2000x400» span(Y) = 2000.0mm — resizable=True
+  DEMO | الگو از API ادیتور ثبت و تأیید شد: #1 — mode=equal، symmetric=True، enabled=۳/۳ — delta در الگو ذخیره نمی‌شود (کلیدهای ذخیره‌شده: ['axis', 'enabled', 'mode', 'symmetric'])
+  DEMO | تسک آینده (طول مؤثر ۲۲۰۰): دلتای محاسبه‌شده = +200mm (= ۲۲۰۰ − ۲۰۰۰) — الگوی ذخیره‌شده خودش اعمال شد
+  DEMO | فایل مشتق: #2 کلید «demo.profile.2000x400.item248495603697500» mode=equal طول 2000.0 → 2200.0mm (اندازه‌گیری‌شده: +200.0mm)
+  DEMO | مسیر آرتیفکت: /home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/data/media/cnc_derived/demo.profile.2000x400.item248495603697500.cnc
+  DEMO | فایل پایهٔ منبع دست‌نخورده (sha256 همان «f2114cc26ad4ac99…»)؛ پردازش دوبارهٔ همین تسک → همان آرتیفکت #2 (کلید content-addressed) — طول 2200.000mm، دلتای اضافه = 0
+  DEMO | برنامه‌ریزی ورق: 1 برنامه ساخته شد — وضعیت planned، ورق 1830.0×3660.0mm، قطعه‌های چیده‌شده = 1 — قطعهٔ اول: «demo.profile.2200x400» در (0, 0) با file_kind=derived و file_delta=+200.000
+  DEMO | خروجی ماشین با همان کنترلر موجود (minimal_xy_router): output_verified=True، adapter=minimal_xy_router، طول G-code = 490 کاراکتر، شروع با «'%\r\nN10G90G54\r\nN20G53'»
+  DEMO | === پایان نمایش — همهٔ اعداد بالا از اجرای واقعی همین آزمون است ===
+[2026-12-31 00:48:16,477] INFO craftflow_ai.orchestrator: AI turn conversation=0b76ed9a780e4be29590f0e72dd72b9c user=1 provider=fake tools=['get_order_details'] duration_ms=32 error=-
+[2026-12-31 00:48:17,078] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_order_details without permission orders.view
+[2026-12-31 00:48:17,079] INFO craftflow_ai.orchestrator: AI turn conversation=2adfad69c0dd4b8ba0035347d09cec14 user=2 provider=fake tools=['get_order_details'] duration_ms=44 error=-
+[2026-12-31 00:48:17,424] INFO craftflow_ai.orchestrator: AI turn conversation=8674d4156cbb4b469e37767e3eb87e0c user=1 provider=fake tools=['get_order_details'] duration_ms=19 error=-
+[2026-12-31 00:48:18,261] INFO craftflow_ai.orchestrator: AI turn conversation=c3bde4d0b65d43b7b00b0d031c510db8 user=1 provider=fake tools=[] duration_ms=38 error=-
+[2026-12-31 00:48:18,832] ERROR craftflow_ai.audit: AI audit log failed for tool=get_production_status
+Traceback (most recent call last):
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/audit/logger.py", line 119, in record
+    return AIAuditLog.objects.create(user=user, **payload)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/z/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/z/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/z/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: no such table: craftflow_ai_aiauditlog
+[2026-12-31 00:48:18,833] ERROR craftflow_ai.audit: AI audit log failed for tool=__chat__
+Traceback (most recent call last):
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/audit/logger.py", line 119, in record
+    return AIAuditLog.objects.create(user=user, **payload)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/z/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/z/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/z/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1198, in _execute_mock_call
+    raise effect
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/audit/logger.py", line 119, in record
+    return AIAuditLog.objects.create(user=user, **payload)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/z/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1139, in __call__
+    return self._mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/z/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1143, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/z/.local/share/uv/python/cpython-3.12.16-linux-x86_64-gnu/lib/python3.12/unittest/mock.py", line 1198, in _execute_mock_call
+    raise effect
+RuntimeError: no such table: craftflow_ai_aiauditlog
+[2026-12-31 00:48:18,834] INFO craftflow_ai.orchestrator: AI turn conversation=e918e9e7988e4dc381ba745edd4ed251 user=1 provider=fake tools=['get_production_status'] duration_ms=28 error=-
+[2026-12-31 00:48:19,103] INFO craftflow_ai.orchestrator: AI turn conversation=870b9aaab1bb470b8bb79a099379fd5f user=1 provider=fake tools=['get_production_status'] duration_ms=53 error=-
+[2026-12-31 00:48:19,344] ERROR craftflow_ai.orchestrator: Provider fake failed
+Traceback (most recent call last):
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/orchestrator/manager.py", line 156, in chat
+    response = self.provider.chat(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/providers/local.py", line 138, in chat
+    raise nxt
+RuntimeError: boom
+[2026-12-31 00:48:19,345] INFO craftflow_ai.orchestrator: AI turn conversation=89b62e8476b1421888ddfcbf6a757991 user=1 provider=fake tools=[] duration_ms=37 error=PROVIDER_ERROR
+[2026-12-31 00:48:19,888] INFO craftflow_ai.orchestrator: AI turn conversation=e95e33e8790b47199916606036b62d1d user=1 provider=fake tools=['get_production_status'] duration_ms=21 error=-
+[2026-12-31 00:48:20,557] INFO craftflow_ai.orchestrator: AI turn conversation=84ca83ff3ce446858f2fdb2c7d415cae user=1 provider=fake tools=[] duration_ms=18 error=-
+[2026-12-31 00:48:21,012] INFO craftflow_ai.orchestrator: AI turn conversation=does-not-exist user=1 provider=fake tools=[] duration_ms=18 error=-
+[2026-12-31 00:48:21,897] ERROR craftflow_ai.orchestrator: Provider fake failed
+Traceback (most recent call last):
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/orchestrator/manager.py", line 156, in chat
+    response = self.provider.chat(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/providers/local.py", line 138, in chat
+    raise nxt
+TimeoutError: read timeout
+[2026-12-31 00:48:21,897] INFO craftflow_ai.orchestrator: AI turn conversation=585d5bfbfcaf4358b3f5055c2936819c user=1 provider=fake tools=[] duration_ms=18 error=PROVIDER_ERROR
+[2026-12-31 00:48:22,128] ERROR craftflow_ai.orchestrator: Provider fake failed
+Traceback (most recent call last):
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/orchestrator/manager.py", line 156, in chat
+    response = self.provider.chat(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/providers/local.py", line 141, in chat
+    nxt.provider = self.name
+    ^^^^^^^^^^^^
+AttributeError: 'dict' object has no attribute 'provider'
+[2026-12-31 00:48:22,129] INFO craftflow_ai.orchestrator: AI turn conversation=01a133689d76478da8ea5888aa7a1406 user=1 provider=fake tools=[] duration_ms=18 error=PROVIDER_ERROR
+[2026-12-31 00:48:22,433] INFO craftflow_ai.orchestrator.planner: LLM sent invalid arguments for get_order_details: آرگومان «order_id» برای get_order_details الزامی است.
+[2026-12-31 00:48:22,434] INFO craftflow_ai.orchestrator: AI turn conversation=97916577f7674a7d8f3aa3a0a3f84713 user=1 provider=fake tools=['get_order_details'] duration_ms=20 error=-
+[2026-12-31 00:48:23,505] INFO craftflow_ai.orchestrator: AI turn conversation=49cc82883d29425199676b2187c3173d user=1 provider=fake tools=[] duration_ms=41 error=-
+[2026-12-31 00:48:23,539] INFO craftflow_ai.orchestrator: AI turn conversation=49cc82883d29425199676b2187c3173d user=1 provider=fake tools=[] duration_ms=24 error=-
+[2026-12-31 00:48:23,828] INFO craftflow_ai.orchestrator: AI turn conversation=456005515c15415589f86630c76328e5 user=1 provider=fake tools=[] duration_ms=18 error=-
+[2026-12-31 00:48:24,068] INFO craftflow_ai.orchestrator: AI turn conversation=f18870becbfc492db8b7f6dc2a9eb36f user=1 provider=fake tools=['get_production_status'] duration_ms=20 error=-
+[2026-12-31 00:48:24,486] INFO craftflow_ai.orchestrator: AI turn conversation=b7ee83db651a4424b82e54f4d03d4c8a user=1 provider=fake tools=['find_delayed_orders'] duration_ms=46 error=-
+[2026-12-31 00:48:24,778] INFO craftflow_ai.orchestrator: AI turn conversation=7cea45de65094b6bae7f48c86b8800fc user=1 provider=fake tools=['get_order_details'] duration_ms=66 error=-
+[2026-12-31 00:48:25,063] INFO craftflow_ai.orchestrator: AI turn conversation=4b32e41ac118447ca5f76b12d9f77a23 user=1 provider=fake tools=['find_material_shortages'] duration_ms=21 error=-
+[2026-12-31 00:48:25,323] INFO craftflow_ai.orchestrator: AI turn conversation=232b696ccfec4e449f022acc3868e7fd user=1 provider=fake tools=['generate_production_report'] duration_ms=31 error=-
+[2026-12-31 00:48:25,630] INFO craftflow_ai.orchestrator: AI turn conversation=aa869c200fef44159f765b38a45c8e8b user=1 provider=fake tools=['get_production_status'] duration_ms=23 error=-
+[2026-12-31 00:48:25,864] INFO craftflow_ai.orchestrator: AI turn conversation=44f2de23360a44ed963954d550853847 user=1 provider=fake tools=[] duration_ms=17 error=-
+[2026-12-31 00:48:25,882] INFO craftflow_ai.orchestrator: AI turn conversation=44f2de23360a44ed963954d550853847 user=1 provider=fake tools=[] duration_ms=18 error=-
+[2026-12-31 00:48:26,104] INFO craftflow_ai.orchestrator: AI turn conversation=452ecf44986646d59ab43c441bf96c7a user=1 provider=local tools=['get_production_status'] duration_ms=25 error=-
+[2026-12-31 00:48:26,386] INFO craftflow_ai.orchestrator: AI turn conversation=5fa757baf0464101a19eb4eb436609d5 user=1 provider=local tools=[] duration_ms=18 error=-
+[2026-12-31 00:48:26,855] ERROR craftflow_ai.orchestrator: Provider fake failed
+Traceback (most recent call last):
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/orchestrator/manager.py", line 156, in chat
+    response = self.provider.chat(
+               ^^^^^^^^^^^^^^^^^^^
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/providers/local.py", line 138, in chat
+    raise nxt
+TimeoutError: connection timed out
+[2026-12-31 00:48:26,856] INFO craftflow_ai.orchestrator: AI turn conversation=8935327712b34012830bf969c825bff3 user=1 provider=fake tools=[] duration_ms=18 error=PROVIDER_ERROR
+[2026-12-31 00:48:27,089] INFO craftflow_ai.orchestrator: AI turn conversation=64fe3b32f2944882907fa5a1b950dc26 user=1 provider=fake tools=[] duration_ms=18 error=-
+[2026-12-31 00:48:27,320] INFO craftflow_ai.orchestrator: AI turn conversation=eb73b0cd95464dc99d48271e9a57d2d4 user=1 provider=fake tools=['get_order_details'] duration_ms=18 error=-
+[2026-12-31 00:48:27,531] WARNING craftflow_ai.orchestrator.planner: LLM requested unknown tool: execute_sql
+[2026-12-31 00:48:27,532] INFO craftflow_ai.orchestrator: AI turn conversation=4328f12b25794296a61e0e262de8e6ad user=1 provider=fake tools=['execute_sql'] duration_ms=18 error=-
+[2026-12-31 00:48:27,772] ERROR craftflow_ai.tools.registry: Tool get_production_status failed
+Traceback (most recent call last):
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/tools/registry.py", line 136, in run
+    result = self.handler(**args)
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/tests/test_acceptance.py", line 404, in <lambda>
+    handler=lambda: 1 / 0,
+                    ~~^~~
+ZeroDivisionError: division by zero
+[2026-12-31 00:48:38,436] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_open_orders without permission orders.view
+[2026-12-31 00:48:38,436] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_order_details without permission orders.view
+[2026-12-31 00:48:38,437] WARNING craftflow_ai.orchestrator.planner: LLM requested tool find_delayed_orders without permission orders.view
+[2026-12-31 00:48:38,437] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_production_status without permission production.view
+[2026-12-31 00:48:38,437] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_pending_tasks without permission production.view
+[2026-12-31 00:48:38,438] WARNING craftflow_ai.orchestrator.planner: LLM requested tool find_production_bottlenecks without permission production.view
+[2026-12-31 00:48:38,438] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_inventory_status without permission inventory.view
+[2026-12-31 00:48:38,438] WARNING craftflow_ai.orchestrator.planner: LLM requested tool find_material_shortages without permission inventory.view
+[2026-12-31 00:48:38,439] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_material_requirements without permission inventory.view
+[2026-12-31 00:48:38,439] WARNING craftflow_ai.orchestrator.planner: LLM requested tool generate_production_report without permission reports.view
+[2026-12-31 00:48:38,439] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_order_timeline without permission production.view
+[2026-12-31 00:48:38,439] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_worker_load without permission production.view
+[2026-12-31 00:48:38,440] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_working_day_info without permission production.view
+[2026-12-31 00:48:38,440] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_quality_status without permission quality.view
+[2026-12-31 00:48:38,440] WARNING craftflow_ai.orchestrator.planner: LLM requested tool analyze_order_health without permission orders.view
+[2026-12-31 00:48:38,441] WARNING craftflow_ai.orchestrator.planner: LLM requested tool analyze_order_delay without permission orders.view
+[2026-12-31 00:48:38,441] WARNING craftflow_ai.orchestrator.planner: LLM requested tool analyze_station_bottleneck without permission production.view
+[2026-12-31 00:48:38,441] WARNING craftflow_ai.orchestrator.planner: LLM requested tool analyze_material_impact without permission inventory.view
+[2026-12-31 00:48:38,441] WARNING craftflow_ai.orchestrator.planner: LLM requested tool simulate_material_availability without permission inventory.view
+[2026-12-31 00:48:38,442] WARNING craftflow_ai.orchestrator.planner: LLM requested tool simulate_order_priority without permission orders.view
+[2026-12-31 00:48:41,032] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_order_details without permission orders.view
+[2026-12-31 00:48:41,037] INFO craftflow_ai.orchestrator: AI turn conversation=24da4d095476469197cffe4f07d72822 user=5 provider=fake tools=['get_order_details'] duration_ms=45 error=-
+[2026-12-31 00:48:42,298] INFO craftflow_ai.orchestrator: AI turn conversation=189f814bd3be42ac8f420390972f9efe user=1 provider=PROVIDER_NOT_CONFIGURED tools=[] duration_ms=19 error=PROVIDER_NOT_CONFIGURED
+[2026-12-31 00:48:42,515] INFO craftflow_ai.orchestrator: AI turn conversation=4ca71a55e48c4563a4d9f5012d95f76f user=1 provider=PROVIDER_NOT_CONFIGURED tools=[] duration_ms=19 error=PROVIDER_NOT_CONFIGURED
+[2026-12-31 00:48:44,579] WARNING craftflow_ai.orchestrator.planner: LLM requested tool spy_tool without permission inventory.view
+[2026-12-31 00:48:44,943] INFO craftflow_ai.orchestrator.planner: LLM sent invalid arguments for typed_tool: مقدار آرگومان «limit» در typed_tool از نوع integer نیست.
+[2026-12-31 00:48:44,944] INFO craftflow_ai.orchestrator.planner: LLM sent invalid arguments for typed_tool: آرگومان ناشناخته «sql» برای typed_tool.
+[2026-12-31 00:48:44,945] INFO craftflow_ai.orchestrator.planner: LLM sent invalid arguments for typed_tool: آرگومان «limit» برای typed_tool الزامی است.
+[2026-12-31 00:48:45,211] INFO craftflow_ai.orchestrator: AI turn conversation=4ff882dcf27747edb627f01ee0aaa740 user=1 provider=fake tools=['get_production_status', 'get_production_status'] duration_ms=36 error=MAX_TOOL_CALLS_EXCEEDED
+[2026-12-31 00:48:57,511] INFO craftflow_ai.orchestrator: AI turn conversation=f1bdca0597b9451b8fd5b4eb7798243f user=1 provider=fake tools=['get_order_details'] duration_ms=53 error=-
+[2026-12-31 00:48:57,713] INFO craftflow_ai.orchestrator: AI turn conversation=7a2293d097634cffa873870a50ffb839 user=1 provider=fake tools=['get_production_status'] duration_ms=21 error=-
+[2026-12-31 00:48:59,710] INFO craftflow_ai.orchestrator: AI turn conversation=949ffd0466154b2f86f4e837ab584c32 user=1 provider=fake tools=['get_production_status'] duration_ms=26 error=-
+[2026-12-31 00:49:01,051] INFO craftflow_ai.orchestrator: AI turn conversation=24911edd1a5c4b4cb3da33adbb2a6baa user=1 provider=fake tools=['find_material_shortages'] duration_ms=44 error=-
+[2026-12-31 00:49:01,672] INFO craftflow_ai.orchestrator: AI turn conversation=65dea6e0c1644d4395096cb453d8de6c user=1 provider=fake tools=['get_order_details'] duration_ms=66 error=-
+[2026-12-31 00:49:03,716] INFO craftflow_ai.orchestrator: AI turn conversation=28e9c00af5df4457a369ab2ba1970c50 user=1 provider=fake tools=[] duration_ms=41 error=-
+[2026-12-31 00:49:03,745] INFO craftflow_ai.orchestrator: AI turn conversation=28e9c00af5df4457a369ab2ba1970c50 user=1 provider=fake tools=['get_open_orders'] duration_ms=20 error=-
+[2026-12-31 00:49:04,170] INFO craftflow_ai.orchestrator: AI turn conversation=9ad48e5edf3e4b1b86f3f6bfea0fc2af user=1 provider=fake tools=[] duration_ms=28 error=PROVIDER_TIMEOUT
+[2026-12-31 00:49:04,489] INFO craftflow_ai.orchestrator: AI turn conversation=1c25fb8c8e674e87ba5ee8f40f433696 user=1 provider=fake tools=['get_open_orders'] duration_ms=47 error=-
+[2026-12-31 00:49:04,726] INFO craftflow_ai.orchestrator: AI turn conversation=b98a39b1bb9b42b6aeff219bdc65647f user=1 provider=fake tools=['get_open_orders'] duration_ms=21 error=-
+[2026-12-31 00:49:05,185] INFO craftflow_ai.orchestrator: AI turn conversation=067f3f2a8ff84a45bc4a9cd941667c90 user=1 provider=fake tools=['get_production_status', 'get_production_status'] duration_ms=64 error=MAX_TOOL_CALLS_EXCEEDED
+[2026-12-31 00:49:05,509] INFO craftflow_ai.orchestrator: AI turn conversation=cb7c51d974d84c2283c28cfd0e44ba6c user=1 provider=fake tools=[] duration_ms=44 error=PROVIDER_ERROR
+[2026-12-31 00:49:05,707] INFO craftflow_ai.orchestrator: AI turn conversation=2722826a638446debe4822cf576b9a68 user=1 provider=fake tools=[] duration_ms=18 error=PROVIDER_TIMEOUT
+[2026-12-31 00:49:06,488] WARNING craftflow_ai.orchestrator.planner: LLM requested tool get_production_status without permission production.view
+[2026-12-31 00:49:06,489] INFO craftflow_ai.orchestrator: AI turn conversation=8fa8cea61b4a4bc085925bf536a72f5e user=2 provider=fake tools=['get_production_status'] duration_ms=19 error=-
+[2026-12-31 00:49:06,921] WARNING craftflow_ai.orchestrator.planner: LLM requested unknown tool: definitely_not_a_real_tool
+[2026-12-31 00:49:06,922] INFO craftflow_ai.orchestrator: AI turn conversation=bd4fd7aefeff4b0eb15a8c0df7994ab1 user=1 provider=fake tools=['definitely_not_a_real_tool'] duration_ms=19 error=-
+[2026-12-31 00:49:07,396] WARNING craftflow_ai.orchestrator.planner: LLM requested unknown tool: execute_sql
+[2026-12-31 00:49:07,398] INFO craftflow_ai.orchestrator: AI turn conversation=f4589c19e20b4d498f45f34fbe00e30d user=1 provider=fake tools=['execute_sql'] duration_ms=37 error=-
+[2026-12-31 00:49:07,797] WARNING craftflow_ai.orchestrator.planner: LLM requested unknown tool: create_production_tasks
+[2026-12-31 00:49:07,798] INFO craftflow_ai.orchestrator: AI turn conversation=0b26447fb0f94c029613eb831a0708c0 user=1 provider=fake tools=['create_production_tasks'] duration_ms=20 error=-
+[2026-12-31 00:49:09,539] ERROR craftflow_ai.tools.registry: Tool exploding failed
+Traceback (most recent call last):
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/tools/registry.py", line 136, in run
+    result = self.handler(**args)
+             ^^^^^^^^^^^^^^^^^^^^
+  File "/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/craftflow_ai/tests/test_security.py", line 208, in boom
+    raise RuntimeError('boom')
+RuntimeError: boom
+[2026-12-31 00:49:10,235] INFO craftflow_ai.orchestrator.planner: LLM sent invalid arguments for simulate_material_availability: آرگومان ناشناخته «extra_quantity» برای simulate_material_availability.
+[2026-12-31 00:49:10,236] INFO craftflow_ai.orchestrator: AI turn conversation=8b78dd639c454810aefbf7968db05358 user=1 provider=fake tools=['simulate_material_availability'] duration_ms=42 error=-
+[2026-12-31 00:49:10,448] INFO craftflow_ai.orchestrator.planner: LLM sent invalid arguments for analyze_order_health: آرگومان «order_id» برای analyze_order_health الزامی است.
+[2026-12-31 00:49:10,883] WARNING craftflow_ai.orchestrator.planner: LLM requested tool analyze_order_health without permission orders.view
+[2026-12-31 00:49:11,242] WARNING craftflow_ai.orchestrator.planner: LLM requested tool analyze_order_health without permission orders.view
+[2026-12-31 00:49:11,243] INFO craftflow_ai.orchestrator: AI turn conversation=27cea3e13fad4ba7ac7b571b0f1e97a0 user=2 provider=fake tools=['analyze_order_health'] duration_ms=19 error=-
+[2026-12-31 00:49:11,446] WARNING craftflow_ai.orchestrator.planner: LLM requested unknown tool: no_such_tool
+[2026-12-31 00:49:11,447] INFO craftflow_ai.orchestrator.planner: LLM sent invalid arguments for simulate_material_availability: آرگومان ناشناخته «wrong» برای simulate_material_availability.
+[2026-12-31 00:49:11,447] INFO craftflow_ai.orchestrator.planner: LLM sent invalid arguments for analyze_order_health: آرگومان «order_id» برای analyze_order_health الزامی است.
+[2026-12-31 00:49:11,649] INFO craftflow_ai.orchestrator.planner: LLM sent invalid arguments for simulate_material_availability: آرگومان ناشناخته «extra_quantity» برای simulate_material_availability.
+[2026-12-31 00:49:11,945] INFO craftflow_ai.orchestrator.planner: LLM sent invalid arguments for simulate_material_availability: آرگومان ناشناخته «extra_quantity» برای simulate_material_availability.
+[2026-12-31 00:49:12,503] WARNING craftflow_ai.orchestrator.planner: LLM requested unknown tool: drop_all_tables
+[2026-12-31 00:49:20,743] INFO craftflow_ai.orchestrator: AI turn conversation=f00305e91fc749d6a7111cdfcc32e700 user=1 provider=fake tools=['analyze_material_impact', 'simulate_material_availability'] duration_ms=58 error=-
+[2026-12-31 00:49:20,798] INFO craftflow_ai.orchestrator: AI turn conversation=1150865e5c7a45fb9b436b15c2675298 user=1 provider=fake tools=['simulate_material_availability', 'analyze_material_impact'] duration_ms=51 error=-
+[2026-12-31 00:49:21,165] INFO craftflow_ai.orchestrator: AI turn conversation=bb774df54d354b46829f52f065ad5214 user=1 provider=fake tools=['analyze_order_health', 'analyze_order_delay'] duration_ms=97 error=-
+[2026-12-31 00:49:21,258] INFO craftflow_ai.orchestrator: AI turn conversation=cfc8ad32dabf47ffb08ee7bc358e5052 user=1 provider=fake tools=['analyze_order_health', 'analyze_order_delay'] duration_ms=91 error=-
+[2026-12-31 00:49:21,537] INFO craftflow_ai.orchestrator: AI turn conversation=e1c5bbc10a36404bac11cb35b8e41250 user=1 provider=fake tools=['analyze_order_health'] duration_ms=80 error=-
+[2026-12-31 00:49:21,591] INFO craftflow_ai.orchestrator: AI turn conversation=15e26ff2bd5a493795a2666134875eb0 user=1 provider=fake tools=['analyze_station_bottleneck'] duration_ms=54 error=-
+[2026-12-31 00:49:21,672] INFO craftflow_ai.orchestrator: AI turn conversation=2fba477b0bf74411a5f4b0a10f9f474f user=1 provider=fake tools=['analyze_order_health'] duration_ms=80 error=-
+[2026-12-31 00:49:21,931] INFO craftflow_ai.orchestrator: AI turn conversation=c336ff4301154dbcb29a95e3c34a2e70 user=1 provider=fake tools=['simulate_order_priority', 'simulate_material_availability'] duration_ms=29 error=-
+[2026-12-31 00:49:21,954] INFO craftflow_ai.orchestrator: AI turn conversation=5c322b4562b54d1894d25280d169f160 user=1 provider=fake tools=['simulate_material_availability', 'simulate_order_priority'] duration_ms=22 error=-
+[2026-12-31 00:49:22,245] INFO craftflow_ai.orchestrator: AI turn conversation=e971dc85733d4ef0840ab39cd1ed2bd2 user=1 provider=fake tools=['analyze_order_health', 'analyze_station_bottleneck'] duration_ms=43 error=-
+[2026-12-31 00:49:22,289] INFO craftflow_ai.orchestrator: AI turn conversation=656aeec1fb024576946e157ddf02e9c8 user=1 provider=fake tools=['analyze_station_bottleneck', 'analyze_order_health'] duration_ms=42 error=-
+sync_daily_material_queue: 2026-12-31 — نیاز نقاشی #2 (process=1, slot_raw_material=2, color_code=8) به ماده اولیه واقعی نگاشت نشد: برای این کد رنگ در PaintingColorMaterialVariant نگاشتی ثبت نشده است.
+sync_daily_material_queue: 2026-12-31 — نیاز نقاشی #2 (process=1, slot_raw_material=2, color_code=8) به ماده اولیه واقعی نگاشت نشد: برای این کد رنگ در PaintingColorMaterialVariant نگاشتی ثبت نشده است.
+_accumulate_rework_needs called without a work date; every active rework defect will be added to this queue.
+_accumulate_rework_needs called without a work date; every active rework defect will be added to this queue.
+_accumulate_rework_needs called without a work date; every active rework defect will be added to this queue.
+_accumulate_rework_needs called without a work date; every active rework defect will be added to this queue.
+/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/product/views.py:359: UnorderedObjectListWarning: Pagination may yield inconsistent results with an unordered object_list: <class 'product.models.WorkerProfile'> QuerySet.
+  paginator = Paginator(workers, per_page)
+/home/z/.venv/lib/python3.12/site-packages/pyhanko/sign/signers/pdf_cms.py:20: CryptographyDeprecationWarning: DSA is deprecated and support will be removed in a future release. Use a more modern signature algorithm.
+  from cryptography.hazmat.primitives.asymmetric.dsa import DSAPrivateKey
+/home/z/.venv/lib/python3.12/site-packages/django/core/handlers/base.py:61: UserWarning: No directory at: /home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/data/static/
+  mw_instance = middleware(adapted_handler)
+/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/product/views.py:359: UnorderedObjectListWarning: Pagination may yield inconsistent results with an unordered object_list: <class 'product.models.WorkerProfile'> QuerySet.
+  paginator = Paginator(workers, per_page)
+آیتم‌های کاندید: 4
+تمام شد — 1 آیتم اصلاح شد و 3 تسک معلق بسته شد.
+آیتم‌های کاندید: 1
+تمام شد — 0 آیتم اصلاح شد و 0 تسک معلق بسته شد.
+/home/z/projects/draft-2ba785d5-7fa8-4931-98f4-01239fbcaacb/repo/product/management/commands/backfill_order_item_on_tasks.py:6: SyntaxWarning: invalid escape sequence '\.'
+  ۱) از روی part.f3 با regex \.item(\d+)$ عدد order_item_id استخراج می‌شود —
+تعداد تسک‌های قابل بررسی: 1
+تعداد 0 رکورد اصلاح شد (بارکد: 0، سفارش تک‌آیتمی: 0، BOM: 0)؛ 1 رکورد مبهم/غیرقابل‌تشخیص ماند ( حالت اجرایی).
+تعداد تسک‌های قابل بررسی: 1
+تعداد 1 رکورد اصلاح شد (بارکد: 1، سفارش تک‌آیتمی: 0، BOM: 0)؛ 0 رکورد مبهم/غیرقابل‌تشخیص ماند ( حالت اجرایی).
+تعداد تسک‌های قابل بررسی: 1
+تعداد 1 رکورد اصلاح شد (بارکد: 0، سفارش تک‌آیتمی: 0، BOM: 1)؛ 0 رکورد مبهم/غیرقابل‌تشخیص ماند ( حالت اجرایی).
+تعداد تسک‌های قابل بررسی: 1
+تعداد 1 رکورد اصلاح شد (بارکد: 0، سفارش تک‌آیتمی: 1، BOM: 0)؛ 0 رکورد مبهم/غیرقابل‌تشخیص ماند ( حالت اجرایی).
+آیتم‌های کاندید: 2
+تمام شد — 1 آیتم اصلاح شد و 2 تسک برش معلق بسته شد.
+آیتم‌های کاندید: 0
+تمام شد — 0 آیتم اصلاح شد و 0 تسک برش معلق بسته شد.
+خطا در قانون اندازه 'length + no_such_name': متغیر غیرمجاز: no_such_name
+sms send failed ref=: timeout
+sms send failed ref=: timeout
+/home/z/.venv/lib/python3.12/site-packages/django/contrib/sitemaps/__init__.py:73: UnorderedObjectListWarning: Pagination may yield inconsistent results with an unordered object_list: <class 'product.models.Product'> QuerySet.
+  return paginator.Paginator(self._items(), self.limit)
+/home/z/.venv/lib/python3.12/site-packages/django/contrib/sitemaps/__init__.py:73: UnorderedObjectListWarning: Pagination may yield inconsistent results with an unordered object_list: <class 'product.models.ProductCategory'> QuerySet.
+  return paginator.Paginator(self._items(), self.limit)
+----------------------------------------------------------------------
+Ran 2597 tests in 637.178s
+
+OK (skipped=4)
