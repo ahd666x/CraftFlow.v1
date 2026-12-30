@@ -300,7 +300,49 @@ def _archive_sha_map(analysis) -> dict:
 
 
 def _bom_row_map(product) -> dict:
-    return {pb.part_id: pb.pk for pb in product.bom.all()}
+    """part_id → ردیف BOM؛ ردیف‌های تکراری گزارش و کنار گذاشته می‌شوند.
+
+    r88 (ایراد دادهٔ بازبینی): اگر یک Part در چند ردیف BOM آمده باشد،
+    نگاشت part_id→pk مبهم است — نگاشت قدیمی بی‌صدا «آخرین ردیف» را
+    برمی‌داشت و قطعه به ردیف اشتباه گره می‌خورد. ردیف مبهم انتخاب
+    نمی‌شود (bom_row_id نوشته نمی‌شود) و در گزارش بوت‌استرپ فهرست
+    می‌شود (bom_row_ambiguity)."""
+    out, seen, dup = {}, {}, []
+    for pb in product.bom.all():
+        pid = pb.part_id
+        if pid in seen:
+            if pid not in [d['part_id'] for d in dup]:
+                dup.append({'part_id': pid,
+                             'rows': [seen[pid], pb.pk],
+                             'reason': 'یک Part در چند ردیف BOM — '
+                                       'ردیف قطعی نیست'})
+            else:
+                dup[[d['part_id'] for d in dup].index(pid)][
+                    'rows'].append(pb.pk)
+            out[pid] = None
+            continue
+        seen[pid] = pb.pk
+        out[pid] = pb.pk
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def _bom_row_ambiguity(product) -> list:
+    """فهرست part_idهایی که در چند ردیف BOM‌اند (برای گزارش)."""
+    seen, dup = {}, []
+    for pb in product.bom.all():
+        if pb.part_id in seen:
+            if pb.part_id not in dup:
+                dup.append(pb.part_id)
+        else:
+            seen[pb.part_id] = pb.pk
+    out = []
+    for pid in dup:
+        out.append({'part_id': pid,
+                    'rows': [pb.pk for pb in product.bom.all()
+                             if pb.part_id == pid],
+                    'reason': 'یک Part در چند ردیف BOM — ردیف قطعی نیست؛ '
+                              'bom_row_id نوشته نشد'})
+    return out
 
 
 def bootstrap_product_blueprint(product, user=None,
@@ -308,9 +350,10 @@ def bootstrap_product_blueprint(product, user=None,
     """ساخت پیش‌نویس نقشه از آرشیو+BOM → ذخیرهٔ بازنگری origin=bootstrap.
 
     - بدون فایل آرشیو → RevisionError.
-    - نسخهٔ تأییدشده هرگز لمس نمی‌شود (بوت‌استرپ فقط پیش‌نویس می‌سازد)؛
-      اورراید قدیمی drill_connections اعمال نمی‌شود (به نقشه ترجمه نمی‌شود —
-      در گزارش اعلام می‌شود).
+    - نسخهٔ تأییدشده هرگز لمس نمی‌شود (بوت‌استرپ فقط پیش‌نویس می‌سازد).
+    - r88: اورراید قدیمی drill_connections پیش از تبدیل اعمال می‌شود
+      (نسخهٔ ویرایش‌شدهٔ طراح در پیش‌نویس گم نمی‌شود)؛ سوراخِ تطبیق‌نشده
+      گزارش می‌شود، نه این‌که حدس زده شود.
     خروجی: (گزارش بوت‌استرپ، خطاهای اسکیما).
     """
     from product.drill_archive import analyze
@@ -319,8 +362,29 @@ def bootstrap_product_blueprint(product, user=None,
         raise RevisionError('فایل scx در آرشیو سوراخکاری نیست')
     sha_map = _archive_sha_map(analysis)
     row_map = _bom_row_map(product)
+    # r88 (ایراد دادهٔ بازبینی): اورراید قدیمی طراح (drill_connections)
+    # پیش از تبدیل اعمال می‌شود — پیش از این نسخهٔ ویرایش‌شده در پیش‌نویس
+    # گم می‌شد. سوراخِ اورراید که روی سوراخ واقعی قطعه ننشیند گزارش
+    # می‌شود (override_unmapped)؛ حدس زدن ممنوع.
+    legacy = (product.drill_connections
+              if isinstance(product.drill_connections, list) else None)
+    if legacy:
+        from .core.assemble import apply_legacy_override
+        conns, orep = apply_legacy_override(analysis, legacy)
+        if conns is not None:
+            analysis = dict(analysis, conns=conns)
+            report_override = {'applied': True, **orep}
+        else:
+            report_override = {'applied': False, **orep}
+    else:
+        report_override = None
     doc, report = blueprint_from_analysis(analysis, sha256_map=sha_map,
                                           bom_row_map=row_map)
+    if report_override is not None:
+        report['legacy_override'] = report_override
+    amb_rows = _bom_row_ambiguity(product)
+    if amb_rows:
+        report['bom_row_ambiguity'] = amb_rows
     # فاز ۳: ارتقای پیش‌نویس به قواعد پارامتریک (اول راستی‌آزمایی بعد
     # استخراج). اگر اسکیما خراب شد، پیش‌نویس خام جایگزین می‌شود — بوت‌استرپ
     # هرگز بهخاطر استخراج شکست‌خورده فرو نمی‌ریزد.

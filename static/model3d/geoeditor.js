@@ -176,12 +176,30 @@ async function loadVisualMap() {
 
 function drawVisualOverlay() {
   (visualMap?.chain || []).forEach((c) => {
+    const bad = (c.drift?.level || 'ok') === 'bad';
+    // r88 (ایراد ۵ بازبینی): اگر وایرفریم واقعی ذخیره شده، شکلِ خودِ
+    // خروجی SketchUp کشیده می‌شود (رئوس/یال‌ها در mm)؛ وگرنه باکس مرزی
+    // (مؤلفهٔ بزرگ‌تر از سقف یا رمزگشایی‌نشده).
+    if (c.wire?.v?.length && c.wire?.e?.length) {
+      const { v, e } = c.wire;
+      const pts = new Float32Array(e.length * 6);
+      let k = 0;
+      for (const [i, j] of e) {
+        pts[k++] = u(v[i][0]); pts[k++] = u(v[i][1]); pts[k++] = u(v[i][2]);
+        pts[k++] = u(v[j][0]); pts[k++] = u(v[j][1]); pts[k++] = u(v[j][2]);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position',
+        new THREE.BufferAttribute(pts, 3));
+      visualG.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({
+        color: bad ? 0xc0392b : 0x27ae60 })));
+      return;
+    }
     const b = c.bbox;
     if (!b) return;
     const size = [b.hi[0] - b.lo[0], b.hi[1] - b.lo[1], b.hi[2] - b.lo[2]];
     const pos = [(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2,
                  (b.lo[2] + b.hi[2]) / 2];
-    const bad = (c.drift?.level || 'ok') === 'bad';
     const box = new THREE.LineSegments(
       new THREE.EdgesGeometry(
         new THREE.BoxGeometry(u(size[0]), u(size[1]), u(size[2]))),

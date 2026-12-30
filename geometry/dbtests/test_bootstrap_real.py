@@ -152,9 +152,89 @@ class BootstrapDayan32Test(TestCase):
                             approved_revision(self.p))
         self.assertIn(approved_revision(self.p).origin, ('manual', 'bootstrap'))
 
-    def test_override_note_in_meta(self):
-        """بوت‌استرپ اورراید قدیمی drill_connections را نادیده می‌گیرد و اعلام می‌کند."""
-        self.assertTrue(self.doc['meta']['bootstrap']['archive_override_ignored'])
+    # ── r88 (ایراد دادهٔ بازبینی): اورراید قدیمی در بوت‌استرپ ────────
+    def _build_override(self, n=3, break_one=False):
+        from product.drill_archive import analyze
+        an = analyze(self.p)
+        by_name = {pn.name: pn for pn in an['panels']}
+
+        def _hole(h):
+            return {'kind': h.kind, 'face': h.face, 'x': h.x, 'y': h.y,
+                    'dia': h.dia, 'depth': h.depth, 'z': h.z,
+                    'width': h.width, 'end_x': h.end_x, 'end_y': h.end_y}
+        out = []
+        for c in an['conns'][:n]:
+            pa = by_name[c['part_a']['name']]
+            pb = by_name[c['part_b']['name']]
+            holes_a = [pa.holes[c['_ia']]]
+            if c.get('_ja') is not None:
+                holes_a.append(pa.holes[c['_ja']])
+            holes_b = [pb.holes[c['_ib']]]
+            entry_b = [_hole(h) for h in holes_b]
+            if break_one and not out:
+                # مختصات ویرایش‌شده: دیگر روی هیچ سوراخ واقعی نمی‌نشیند
+                entry_b[0]['x'] = entry_b[0]['x'] + 50
+            out.append({
+                'id': str(len(out) + 1), 'kind': c['kind'],
+                'desc': c['desc'],
+                'part_a': {'name': pa.name,
+                           'holes': [_hole(h) for h in holes_a]},
+                'part_b': {'name': pb.name, 'holes': entry_b},
+            })
+        return out, an
+
+    def test_legacy_drill_connections_applied_in_bootstrap_mandatory(self):
+        """تست اجباری: اورراید ذخیره‌شدهٔ طراح (drill_connections) پیش از
+        تبدیل اعمال می‌شود — نسخهٔ ویرایش‌شده در پیش‌نویس گم نمی‌شود.
+
+        طراح در ویرایشگر قدیمی همهٔ اتصال‌ها به‌جز ۳ تای اول را حذف
+        کرده؛ بوت‌استرپ باید همان ۳ اتصال (با ارجاع پایدار سوراخ‌ها،
+        حتی سوراخ دوم سر) را به نقشه بیاورد."""
+        override, _an = self._build_override(n=3)
+        p2 = Product.objects.create(
+            name='اورراید قدیمی', category=self.p.category, slug='ovr-old')
+        p2.bom.set([pb for pb in self.p.bom.all()])
+        p2.drill_connections = override
+        p2.save(update_fields=['drill_connections'])
+        report, errors = bootstrap_product_blueprint(p2)
+        self.assertEqual(report['legacy_override']['applied'], True)
+        self.assertEqual(report['legacy_override']['n_applied'], 3)
+        self.assertEqual(report['legacy_override']['unmapped'], [])
+        doc = draft_revision(p2).data
+        self.assertEqual(len(doc['joints']), 3)
+        # ارجاع پایدار + سوراخ‌های سر (r84) از خودِ آرشیو
+        an_conns = _an['conns'][:3]
+        for j, c in zip(doc['joints'], an_conns):
+            self.assertEqual(j['a']['holes'][0], f"h{c['_ia'] + 1}")
+            if c.get('_ja') is not None:
+                self.assertEqual(len(j['a']['holes']), 2)
+                self.assertEqual(j['a']['holes'][1], f"h{c['_ja'] + 1}")
+        # اسکیمای سالم + solve سالم (اتصال‌های حذف‌شده، قید نیستند)
+        from geometry.core.schema import validate_blueprint as _v
+        _, errs = _v(doc)
+        self.assertEqual(errs, [])
+        from geometry.core.solve import solve as _s
+        res = _s(doc)
+        self.assertTrue(res['ok'])
+        # فایل‌های آرشیو دست‌نخورده (سناریوی ۱۵ همچنان)
+        self.assertEqual(_fixture_files('dayan32'), self.shas_before)
+
+    def test_legacy_override_unmapped_hole_reported_mandatory(self):
+        """تست اجباری: سوراخِ اوررایدی که روی سوراخ واقعی قطعه نمی‌نشیند
+        (مختصات ویرایش‌شده) حدس زده نمی‌شود — گزارش می‌شود و بقیه اعمال."""
+        override, _an = self._build_override(n=3, break_one=True)
+        p2 = Product.objects.create(
+            name='اورراید شکسته', category=self.p.category, slug='ovr-bad')
+        p2.bom.set([pb for pb in self.p.bom.all()])
+        p2.drill_connections = override
+        p2.save(update_fields=['drill_connections'])
+        report, errors = bootstrap_product_blueprint(p2)
+        self.assertEqual(report['legacy_override']['applied'], True)
+        self.assertEqual(report['legacy_override']['n_applied'], 2)
+        unmapped = report['legacy_override']['unmapped']
+        self.assertEqual(len(unmapped), 1)
+        self.assertIn('نمی‌نشیند', unmapped[0]['reason'])
+        self.assertEqual(len(draft_revision(p2).data['joints']), 2)
 
     def test_alternates_reported(self):
         self.assertEqual({a['file'] for a in self.report['alternates']},
@@ -207,6 +287,30 @@ class BootstrapAmbiguityTest(TestCase):
         self.assertTrue(related)
         self.assertTrue(all(j['status'] == 'proposed' for j in related))
         self.assertLess(report['n_approved_joints'], 42)
+
+    @override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
+    def test_duplicate_bom_rows_reported_no_wrong_row_id_mandatory(self):
+        """تست اجباری (r88 — ایراد دادهٔ بازبینی): یک Part در دو ردیف BOM.
+
+        نگاشت part_id→pk مبهم است؛ ردیف قطعی انتخاب نمی‌شود (bom_row_id
+        نوشته نمی‌شود)، ابهام در گزارش می‌آید — نه این‌که بی‌صدا آخرین
+        ردیف گره بخورد."""
+        p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32')
+        pb = ProductBOM.objects.filter(product=p).first()
+        dup_part = pb.part
+        ProductBOM.objects.create(product=p, part=dup_part,
+                                  quantity=1)
+        report, _errors = bootstrap_product_blueprint(p)
+        ambs = report.get('bom_row_ambiguity') or []
+        self.assertEqual(len(ambs), 1)
+        self.assertEqual(ambs[0]['part_id'], dup_part.pk)
+        self.assertEqual(len(ambs[0]['rows']), 2)
+        self.assertIn('چند ردیف', ambs[0]['reason'])
+        doc = draft_revision(p).data
+        # هیچ قطعه‌ای به ردیفِ یکی از دو ردیف تکراری گره نخورده
+        for q in doc['parts']:
+            if q.get('bom_part_id') == dup_part.pk:
+                self.assertNotIn('bom_row_id', q)
 
 
 class BootstrapLaundryTest(TestCase):

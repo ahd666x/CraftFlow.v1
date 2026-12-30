@@ -49,6 +49,49 @@ class VisualMapError(ValueError):
     """خطای قابل‌نمایش به کاربر."""
 
 
+# ── سقف‌های وایرفریم ذخیره‌شده (r88 — ایراد ۵ بازبینی) ────────────────
+# «اتصال سه‌بعدی واقعی» یعنی مشِ قابل‌رندر، نه فقط باکس مرزی. برای این‌که
+# نگاشت سبک بماند، وایرفریم هر مؤلفه سقف دارد؛ مؤلفهٔ بزرگ‌تر/نامعتبر
+# به bbox برمی‌گردد و در گزارش صادقانه ذکر می‌شود.
+MAX_WIRE_VERTS = 4000      # سقف رأس هر مؤلفه
+MAX_WIRE_EDGES = 6000      # سقف یال هر مؤلفه
+MAX_WIRE_TOTAL_V = 16000   # سقف کل رأس‌های ذخیره‌شدهٔ نگاشت
+
+
+def _wireframe(vertices, faces) -> dict | None:
+    """(رأس‌ها، وجه‌ها) → {v: [[x,y,z]…], e: [[i,j]…]} با سقف؛ None = رها.
+
+    وجه = فهرست اندیس‌های 0-مبنا؛ یال‌های یکتای پیرامون هر وجه.
+    رئوس به ۰.۱میلی گرد می‌شوند. از سقف‌ها که رد شد، همان مؤلفه فقط
+    bbox نگه می‌دارد (خروجی None)."""
+    if not vertices or not faces:
+        return None
+    if len(vertices) > MAX_WIRE_VERTS:
+        return None
+    edges, seen = [], set()
+    for f in faces:
+        n = len(f)
+        if n < 2:
+            continue
+        for k in range(n):
+            a, b = f[k], f[(k + 1) % n]
+            if a == b or a >= len(vertices) or b >= len(vertices):
+                continue
+            key = (a, b) if a < b else (b, a)
+            if key in seen:
+                continue
+            seen.add(key)
+            edges.append([key[0], key[1]])
+            if len(edges) >= MAX_WIRE_EDGES:
+                return None
+    if not edges:
+        return None
+    return {
+        'v': [[round(c, 1) for c in vtx] for vtx in vertices],
+        'e': edges,
+    }
+
+
 # ── تجزیهٔ OBJ (حداقلی و امن — فقط آنچه نگاشت لازم دارد) ───────────────
 
 def parse_obj_groups(text: str) -> list[dict]:
@@ -59,14 +102,26 @@ def parse_obj_groups(text: str) -> list[dict]:
     رأس‌های قبل از اولین گروه در گروه بی‌نام می‌افتند و گزارش می‌شوند.
     """
     groups: list[dict] = []
-    cur_name, cur_v = None, []
+    cur_name, cur_v, cur_f = None, [], []
+    cur_base = 0          # اندیس سراسریِ اولین رأس گروه جاری
     n_v = 0
 
     def flush():
-        nonlocal cur_name, cur_v
+        nonlocal cur_name, cur_v, cur_f, cur_base
         if cur_v:
-            groups.append({'name': cur_name, 'vertices': cur_v})
-        cur_name, cur_v = None, []
+            # اندیس‌های OBJ سراسری‌اند؛ یال‌ها به فضای محلی گروه ترجمه
+            # می‌شوند — وجهی که به رأسِ گروه دیگر اشاره کند رها می‌شود
+            local = []
+            for f in cur_f:
+                lf = [gi - cur_base for gi in f]
+                if all(0 <= gi < len(cur_v) for gi in lf):
+                    local.append(lf)
+            groups.append({
+                'name': cur_name, 'vertices': cur_v,
+                'wire': _wireframe(cur_v, local),
+            })
+        cur_name, cur_v, cur_f = None, [], []
+        cur_base = n_v
 
     for ln in (text or '').splitlines():
         s = ln.strip()
@@ -80,6 +135,23 @@ def parse_obj_groups(text: str) -> list[dict]:
             except ValueError:
                 continue
             n_v += 1
+        elif parts[0] == 'f' and len(parts) >= 4:
+            # r88: وجه‌ها هم خوانده می‌شوند — وایرفریم قابل‌رندر.
+            # اندیس‌ها سراسری‌اند (۱-مبنا؛ منفی = نسبی)؛ در flush به
+            # فضای محلی گروه ترجمه می‌شوند
+            idx = []
+            for tok in parts[1:]:
+                # v/vt/vn — فقط اندیس رأس
+                try:
+                    raw = int(tok.split('/')[0])
+                except ValueError:
+                    idx = []
+                    break
+                if raw < 0:
+                    raw = n_v + raw + 1
+                idx.append(raw - 1)
+            if idx:
+                cur_f.append(idx)
         elif parts[0] == 'g':
             flush()
             cur_name = ' '.join(parts[1:]) or None
@@ -165,6 +237,9 @@ def parse_glb_groups(data: bytes) -> list[dict]:
     accessors = gltf.get('accessors') or []
     nodes = gltf.get('nodes') or []
 
+    buffer_views = gltf.get('bufferViews') or []
+    bin_chunk = chunks.get('bin') or b''
+
     def _mesh_bounds(mesh_idx):
         lo = hi = None
         for prim in (meshes_def[mesh_idx].get('primitives') or []):
@@ -178,6 +253,78 @@ def parse_glb_groups(data: bytes) -> list[dict]:
             lo = mn if lo is None else [min(lo[i], mn[i]) for i in range(3)]
             hi = mx if hi is None else [max(hi[i], mx[i]) for i in range(3)]
         return lo, hi
+
+    # r88 (ایراد ۵ بازبینی): رمزگشایی POSITION/indices برای وایرفریمِ
+    # قابل‌رندر — فقط FLOAT/VEC3 و uint16/uint32؛ مؤلفهٔ نامعتبر به
+    # bbox برمی‌گردد (گزارش می‌شود، نه حذف).
+    def _read_accessor_f32(acc):
+        if acc.get('componentType') != 5126 or acc.get('type') != 'VEC3':
+            return None
+        bv = buffer_views[acc['bufferView']] if acc.get(
+            'bufferView') is not None and acc['bufferView'] < len(
+            buffer_views) else None
+        if bv is None or bv.get('buffer', 0) != 0:
+            return None
+        base = bv.get('byteOffset', 0) + acc.get('byteOffset', 0)
+        count = acc.get('count', 0)
+        stride = bv.get('byteStride') or 12
+        out = []
+        for i in range(count):
+            off = base + i * stride
+            if off + 12 > len(bin_chunk):
+                return None
+            out.append(_struct.unpack_from('<3f', bin_chunk, off))
+        return out
+
+    def _read_accessor_indices(acc):
+        ct = acc.get('componentType')
+        if ct not in (5123, 5125) or acc.get('type') != 'SCALAR':
+            return None
+        bv = buffer_views[acc['bufferView']] if acc.get(
+            'bufferView') is not None and acc['bufferView'] < len(
+            buffer_views) else None
+        if bv is None or bv.get('buffer', 0) != 0:
+            return None
+        base = bv.get('byteOffset', 0) + acc.get('byteOffset', 0)
+        count = acc.get('count', 0)
+        size = 2 if ct == 5123 else 4
+        stride = bv.get('byteStride') or size
+        out = []
+        for i in range(count):
+            off = base + i * stride
+            if off + size > len(bin_chunk):
+                return None
+            out.append(_struct.unpack_from('<H' if ct == 5123 else '<I',
+                                           bin_chunk, off)[0])
+        return out
+
+    def _mesh_wire(mesh_idx):
+        verts, faces = [], []
+        for prim in (meshes_def[mesh_idx].get('primitives') or []):
+            pv = _read_accessor_f32(
+                accessors[(prim.get('attributes') or {}).get('POSITION')])
+            if not pv:
+                continue
+            base = len(verts)
+            if base + len(pv) > MAX_WIRE_VERTS:
+                return None, None          # بزرگ‌تر از سقف — فقط bbox
+            verts.extend(pv)
+            idx_acc = prim.get('indices')
+            if idx_acc is not None and idx_acc < len(accessors):
+                idx = _read_accessor_indices(accessors[idx_acc])
+                if idx:
+                    # اندیس‌ها به فضای مشِ محلی اشاره می‌کنند — با base
+                    # به فضای مشِ تجمیعی شیفت می‌شوند
+                    faces.extend(
+                        [idx[i] + base, idx[i + 1] + base, idx[i + 2] + base]
+                        for i in range(0, len(idx) - 2, 3))
+            else:
+                faces.extend(
+                    [base + i, base + i + 1, base + i + 2]
+                    for i in range(0, len(pv) - 2, 3))
+        if not verts or not faces:
+            return None, None
+        return verts, faces
 
     groups, n_meshed = [], 0
     for node in nodes:
@@ -196,6 +343,13 @@ def parse_glb_groups(data: bytes) -> list[dict]:
             raise VisualMapError(
                 'مؤلفهٔ GLB دارای چرخش/مقیاس/ماتریس است — خروجی SketchUp '
                 'باید با جابه‌جایی خالص (بدون transform) صادر شود')
+        # r88: وایرفریم واقعی اگر قابل رمزگشایی باشد (جابه‌جایی اعمال
+        # می‌شود)؛ وگرنه None → ویرایشگر به bbox برمی‌گردد
+        wv, wf = _mesh_wire(node['mesh'])
+        wire = None
+        if wv:
+            wv = [(v[0] + tr[0], v[1] + tr[1], v[2] + tr[2]) for v in wv]
+            wire = _wireframe(wv, wf)
         groups.append({
             'name': node.get('name') or None,
             # دو گوشهٔ کمینه/بیشینه (برای _bbox کافی است)
@@ -203,6 +357,7 @@ def parse_glb_groups(data: bytes) -> list[dict]:
                 (lo[0] + tr[0], lo[1] + tr[1], lo[2] + tr[2]),
                 (hi[0] + tr[0], hi[1] + tr[1], hi[2] + tr[2]),
             ],
+            'wire': wire,
         })
     if not n_meshed:
         raise VisualMapError('در فایل GLB مؤلفهٔ مش‌داری نیست')
@@ -277,7 +432,8 @@ def import_visual_map(product, obj_text: str = '', glb_data: bytes = b'',
         if box is None:
             continue
         inst, how = _match_group(g['name'] or '', instances)
-        entry = {'group': g['name'], 'bbox': box, 'match': how}
+        entry = {'group': g['name'], 'bbox': box, 'match': how,
+                 'wire': g.get('wire')}
         if inst is None:
             unmatched.append({**entry,
                               'issue': 'نقشه‌نشده' if how else 'نام شناخته نشد'})
@@ -293,9 +449,22 @@ def import_visual_map(product, obj_text: str = '', glb_data: bytes = b'',
                for i in instances if i['id'] not in matched_ids]
 
     # زنجیرهٔ کامل برای هر نمونهٔ نگاشت‌شده: مؤلفه → نمونه → قطعه → BOM → SCX
+    # r88 (ایراد ۵ بازبینی): وایرفریم قابل‌رندر هم ذخیره می‌شود (با سقف
+    # کلی) — روکش ویرایشگر شکل واقعی خروجی SketchUp را می‌کشد، نه فقط
+    # باکس مرزی؛ مؤلفهٔ بزرگ‌تر از سقف به bbox برمی‌گردد و شمرده می‌شود.
     chain = []
+    wire_budget = MAX_WIRE_TOTAL_V
+    n_wire = n_wire_capped = 0
     for m in meshes:
         inst = inst_by_id[m['inst']]
+        wire = m.get('wire')
+        if wire is not None and len(wire['v']) > wire_budget:
+            wire = None
+        if wire is not None:
+            wire_budget -= len(wire['v'])
+            n_wire += 1
+        else:
+            n_wire_capped += 1
         chain.append({
             'group': m['group'], 'match': m['match'],
             'inst': inst['id'], 'inst_name': inst['name'],
@@ -306,6 +475,8 @@ def import_visual_map(product, obj_text: str = '', glb_data: bytes = b'',
             'drift': m.get('drift'),
             # bbox ظاهری برای روکش صحنهٔ ویرایشگر (r75) — mm
             'bbox': m['bbox'],
+            # وایرفریم قابل‌رندر (رئوس mm + یال‌ها) — None یعنی فقط bbox
+            'wire': wire,
         })
 
     weak = [c for c in chain if c['match'] == 'name']
@@ -321,12 +492,17 @@ def import_visual_map(product, obj_text: str = '', glb_data: bytes = b'',
         'n_missing': len(missing),
         'n_weak_name_match': len(weak),
         'n_bad_drift': len(bad_drift),
+        'n_wireframe': n_wire,
+        'n_wireframe_capped': n_wire_capped,
         'summary': (
             f'{len(meshes)} از {len(instances)} نمونه نگاشت شد'
             + (f'؛ {len(unmatched)} گروه بی‌تطبیق' if unmatched else '')
             + (f'؛ {len(missing)} نمونه بی‌تصویر' if missing else '')
             + (f'؛ {len(weak)} تطبیقِ فقط-نامی (ضعیف)' if weak else '')
-            + (f'؛ {len(bad_drift)} دریفت بزرگ' if bad_drift else '')),
+            + (f'؛ {len(bad_drift)} دریفت بزرگ' if bad_drift else '')
+            + (f'؛ {n_wire} وایرفریم واقعی'
+               + (f'، {n_wire_capped} فقط باکس (سقف)' if n_wire_capped
+                  else '') if n_wire else '')),
     }
     stored = {
         'format': fmt, 'version': 1,

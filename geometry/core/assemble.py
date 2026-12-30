@@ -131,6 +131,102 @@ def _joint_axis_and_coord(conn):
     return '', round(a['world'][1], 2)
 
 
+# ── اورراید قدیمی طراح (r88 — ایراد دادهٔ بازبینی) ────────────────────
+
+def apply_legacy_override(an, override):
+    """drill_connections قدیمی → اتصال‌های با ارجاع پایدار برای نقشه.
+
+    پیش از این بوت‌استرپ اورراید ذخیره‌شدهٔ طراح را نادیده می‌گرفت — نسخهٔ
+    ویرایش‌شده در پیش‌نویس گم می‌شد (گزارشِ archive_override_ignored).
+
+    قرارداد: هر سوراخِ هر سمتِ اتصالِ اورراید باید روی سوراخِ واقعیِ همان
+    قطعه بنشیند (تطبیق مختصات جهانی با تلورانس ۰٫۲میلی)؛ چون اوررایدِ
+    قدیمی فقط جابه‌جایی «کدام سوراخ‌ها به هم وصل‌اند» را ذخیره می‌کند، نه
+    مختصات جدید. سوراخِ تطبیق‌نشده = ویرایشِ مختصات که در اسکیمای نقشه
+    معنا ندارد → صادقانه گزارش می‌شود (override_unmapped) تا طراح در
+    ویرایشگر جدید بازسازی کند؛ حدس زدن ممنوع.
+    خروجی: (فهرست اتصال‌های بازساخته با _ia/_ja/_ib، گزارش)."""
+    from product.drill_archive import (PASS_TOL_MM, _point_line_dist,
+                                        hole_world)
+    panels = [pn for pn in an['panels'] if pn.role != 'alt']
+    by_name = {pn.name: pn for pn in panels}
+    world_of = {id(pn): [hole_world(pn.frame, h) for h in pn.holes]
+                for pn in panels}
+    unmapped, out = [], []
+    if not isinstance(override, list):
+        return None, {'error': 'connections باید آرایه باشد'}
+    for pos, c in enumerate(override, 1):
+        if not isinstance(c, dict):
+            unmapped.append({'pos': pos, 'reason': 'اتصال آبجکت نیست'})
+            continue
+        cid = str(c.get('id') or pos)
+        pa = by_name.get(str((c.get('part_a') or {}).get('name') or ''))
+        pb = by_name.get(str((c.get('part_b') or {}).get('name') or ''))
+        if pa is None or pb is None or not pa.frame or not pb.frame:
+            unmapped.append({'id': cid, 'reason': 'قطعهٔ اورراید در آرشیو نیست'})
+            continue
+
+        # تطبیق سوراخ‌های هر سمت با سوراخ‌های واقعی همان قطعه: مختصاتِ
+        # اورراید محلیِ scx است → با hole_world به جهان می‌رود بعد با
+        # سوراخ‌های قطعه مقایسه می‌شود (۰٫۲میلی)
+        def _side_idx(pn, side, n_needed):
+            from product.drill_archive import ArcHole
+            hs = (c.get(side) or {}).get('holes') or []
+            idx = []
+            for h in hs[:n_needed]:
+                try:
+                    oh = ArcHole(h.get('kind') or 'drill',
+                                 h.get('face') or '5',
+                                 float(h.get('x')), float(h.get('y')),
+                                 dia=h.get('dia'), depth=h.get('depth'),
+                                 z=h.get('z'), width=h.get('width'),
+                                 end_x=h.get('end_x'), end_y=h.get('end_y'))
+                except (TypeError, ValueError):
+                    return None, 'سوراخ اورراید مختصات عددی ندارد'
+                hw = hole_world(pn.frame, oh)
+                best, bd = None, None
+                for i, wh in enumerate(world_of[id(pn)]):
+                    d = sum(abs(hw['world'][k] - wh['world'][k])
+                            for k in range(3))
+                    if bd is None or d < bd:
+                        best, bd = i, d
+                if bd is None or bd > 0.2:
+                    return None, ('سوراخ اورراید روی سوراخ واقعی قطعه '
+                                  'نمی‌نشیند (ویرایش مختصات؟)')
+                idx.append(best)
+            return idx, None
+
+        # سمت کانال: اول = کانال، دوم = سر (r84)
+        idx_a, err = _side_idx(pa, 'part_a', 2)
+        if err is None:
+            idx_b, err = _side_idx(pb, 'part_b', 1)
+        if err is not None:
+            unmapped.append({'id': cid, 'reason': err})
+            continue
+        # وضعیت جفت‌شدن از خودِ سوراخ‌های واقعی محاسبه می‌شود (نه متن
+        # اورراید) — همان معیار آرشیو
+        ch = world_of[id(pa)][idx_a[0]]
+        ph = world_of[id(pb)][idx_b[0]]
+        d = _point_line_dist(ph['world'], ch['world'], ch['dir'])
+        # سوراخ‌های جهانی برای استخراج محور/مختصات مشترک در تبدیل
+        # (عین ساختار build_connections)
+        out.append({
+            'id': cid,
+            'kind': c.get('kind') or 'confirmat',
+            'desc': str(c.get('desc') or ''),
+            'part_a': {'name': pa.name, 'holes': [world_of[id(pa)][i]
+                                                   for i in idx_a]},
+            'part_b': {'name': pb.name, 'holes': [world_of[id(pb)][i]
+                                                  for i in idx_b]},
+            'status': {'dist_mm': round(d, 2), 'ok': d <= PASS_TOL_MM},
+            '_files': (pa.file_id, pb.file_id),
+            '_ia': idx_a[0],
+            '_ja': idx_a[1] if len(idx_a) > 1 else None,
+            '_ib': idx_b[0],
+        })
+    return out, {'n_applied': len(out), 'unmapped': unmapped}
+
+
 def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None):
     """تحلیل r55 → سند پیش‌نویس. خروجی: (doc، گزارش بوت‌استرپ).
 
@@ -245,7 +341,6 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None):
         'open_channels': an['open_channels'],
         'lonely_pilots': an['lonely_rows'],
         'version_notes': an['version_notes'],
-        'archive_override_ignored': True,
     }
     doc = {
         'schema_version': 1,

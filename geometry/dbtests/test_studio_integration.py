@@ -517,6 +517,15 @@ class PublishFlowTest(TestCase):
         self.assertIn('base_revision: state.revision', js)
         self.assertIn("r.status === 409", js)
 
+    def test_geoeditor_wireframe_overlay_present(self):
+        """r88 (ایراد ۵ بازبینی): روکش مدل ظاهری، مشِ واقعی را می‌کشد.
+
+        اگر نگاشت وایرفریم داشته باشد، رئوس/یال‌های ذخیره‌شده رندر
+        می‌شوند؛ وگرنه باکس مرزی (مؤلفهٔ سقف‌خورده)."""
+        js = Path('static/model3d/geoeditor.js').read_text(encoding='utf-8')
+        self.assertIn("c.wire?.v?.length", js)      # مش واقعی مقدم است
+        self.assertIn('new THREE.BufferAttribute(pts, 3)', js)
+
     def test_rename_hole_via_revision_api(self):
         """رفتار §۹ در سطح موتور: تغییر شناسهٔ سوراخ با به‌روزرسانی ارجاع
         اتصال، در solve سالم می‌ماند و به‌عنوان بازنگری ذخیره می‌شود."""

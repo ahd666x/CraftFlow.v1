@@ -26,15 +26,50 @@ def _product(name='نگاشت'):
                                   slug=f'geo-vis-{name}')
 
 
+# وجه‌های باکس بر حسب ترتیب رأس‌های _box_obj (dx,dy,dz ∈ {0,1}؛
+# اندیس = dx*4 + dy*2 + dz)
+_BOX_FACES = [[0, 2, 6, 4], [1, 3, 7, 5],
+              [0, 1, 5, 4], [2, 3, 7, 6],
+              [0, 1, 3, 2], [4, 5, 7, 6]]
+
+
 def _box_obj(inst):
-    """باکس نمونهٔ solve به‌شکل گروه OBJ با قرارداد شناسهٔ پایدار."""
+    """باکس نمونهٔ solve به‌شکل گروه OBJ با قرارداد شناسهٔ پایدار.
+
+    r88: وجه‌های باکس هم صادر می‌شوند — وایرفریم قابل‌رندر باید از این
+    فایل بیرون بیاید، نه فقط bbox. اندیس وجه‌ها مکانی (per-group) است؛
+    _obj_from_solve طبق مشخصهٔ OBJ به شماره‌گذاری سراسری ترجمه می‌کند."""
     px, py, pz = inst['pos']
     sx, sy, sz = [s / 2 for s in inst['size']]
     vs = [(px + dx * sx, py + dy * sy, pz + dz * sz)
           for dx in (-1, 1) for dy in (-1, 1) for dz in (-1, 1)]
     lines = [f'g cf__inst__{inst["id"]}'] + [
         f'v {x} {y} {z}' for x, y, z in vs]
+    for f in _BOX_FACES:
+        lines.append('f ' + ' '.join(str(i + 1) for i in f))
     return lines
+
+
+def _renumber_obj_faces(text):
+    """اندیس وجه‌های مکانی → سراسری (مشخصهٔ OBJ: شمارش از ابتدای فایل)."""
+    out, base, nv = [], 0, 0
+    for ln in text.splitlines():
+        parts = ln.split()
+        if not parts:
+            out.append(ln)
+            continue
+        if parts[0] == 'g':
+            base = nv
+            out.append(ln)
+        elif parts[0] == 'v':
+            nv += 1
+            out.append(ln)
+        elif parts[0] == 'f':
+            out.append('f ' + ' '.join(
+                f'{int(tok.split("/")[0]) + base}' for tok in parts[1:]))
+        else:
+            out.append(ln)
+    return '\n'.join(out) + '\n'
 
 
 def _obj_from_solve(doc, tweak=None, skip=None, extra=None,
@@ -56,14 +91,17 @@ def _obj_from_solve(doc, tweak=None, skip=None, extra=None,
         else:
             g = _box_obj(inst)
             if shift and shift(inst):
-                g = g[:1] + [
-                    f'v {float(l.split()[1]) + 100} {l.split()[2]} '
-                    f'{l.split()[3]}' for l in g[1:]]
+                # فقط رأس‌ها جابه‌جا می‌شوند؛ وجه‌ها سرِجایشان
+                g = [g[0]] + [
+                    (f'v {float(l.split()[1]) + 100} {l.split()[2]} '
+                     f'{l.split()[3]}') if l.startswith('v ') else l
+                    for l in g[1:]]
             lines += g
     if extra:
         lines += ['g cf__inst__p_nist',
                   'v 0 0 0', 'v 10 10 10']      # گروه بی-تطبیق
     out = '\n'.join(lines) + '\n'
+    out = _renumber_obj_faces(out)      # r88: اندیس سراسری طبق مشخصهٔ OBJ
     if tweak:
         out = tweak(out)
     return out
@@ -79,7 +117,40 @@ class ParseObjTest(TestCase):
         self.assertEqual([g['name'] for g in gs],
                          [None, 'one', 'two'])
         self.assertEqual(len(gs[1]['vertices']), 2)
-        self.assertEqual(len(gs[2]['vertices']), 1)   # f نادیده گرفته شد
+        self.assertEqual(len(gs[2]['vertices']), 1)
+        # وجهِ «two» به رأس‌های گروه دیگر اشاره می‌کند (اندیس سراسری) —
+        # در وایرفریم محلیِ همان گروه رها می‌شود، نه این‌که رأس غلط بچیند
+        self.assertIsNone(gs[2]['wire'])
+
+    def test_wireframe_from_faces_mandatory(self):
+        """تست اجباری (r88 — ایراد ۵ بازبینی): مش قابل‌رندر ذخیره می‌شود.
+
+        وجه‌ها → یال‌های یکتا (باکس = ۱۲ یال)؛ اندیس‌های سراسری به فضای
+        محلی گروه ترجمه می‌شوند؛ سقف رأس/یال → None (فقط bbox)."""
+        text = ('g box\n'
+                'v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n'
+                'v 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\n'
+                'f 1 2 3 4\nf 5 8 7 6\nf 1 5 6 2\n'
+                'f 2 6 7 3\nf 3 7 8 4\nf 4 8 5 1\n')
+        gs = parse_obj_groups(text)
+        self.assertEqual(len(gs), 1)
+        wire = gs[0]['wire']
+        self.assertIsNotNone(wire)
+        self.assertEqual(len(wire['v']), 8)
+        self.assertEqual(len(wire['e']), 12)      # باکس = ۱۲ یال یکتا
+        # یال‌ها جفت مرتب‌شده‌اند و هر جفت یکتاست
+        pairs = {tuple(e) for e in wire['e']}
+        self.assertEqual(len(pairs), 12)
+        self.assertTrue(all(a < b for a, b in pairs))
+
+    def test_wireframe_caps_return_none(self):
+        """سقف: گروه بزرگ‌تر از MAX_WIRE_VERTS → بدون وایرفریم (فقط bbox)."""
+        from geometry.visual import MAX_WIRE_VERTS
+        text = 'g big\n' + ''.join(
+            f'v {i} 0 0\n' for i in range(MAX_WIRE_VERTS + 5))
+        gs = parse_obj_groups(text)
+        self.assertEqual(len(gs[0]['vertices']), MAX_WIRE_VERTS + 5)
+        self.assertIsNone(gs[0]['wire'])
 
     def test_no_vertices_rejected(self):
         with self.assertRaises(VisualMapError):
@@ -136,6 +207,15 @@ class ImportVisualMapTest(TestCase):
         # bbox برای روکش صحنهٔ ویرایشگر (r75) — mm
         self.assertEqual(len(side['bbox']['lo']), 3)
         self.assertEqual(side['bbox']['size'], side['bbox']['size'])
+        # r88 (ایراد ۵ بازبینی): وایرفریم قابل‌رندر هم ذخیره می‌شود —
+        # هر نمونهٔ نگاشت‌شده مش خودش را دارد (باکس = ۸ رأس/۱۲ یال) و
+        # گزارش صادقانه می‌شمارد
+        self.assertEqual(rep['n_wireframe'], rep['n_matched'])
+        self.assertEqual(rep['n_wireframe_capped'], 0)
+        for c in stored['chain']:
+            self.assertIsNotNone(c['wire'], c['inst'])
+            self.assertEqual(len(c['wire']['v']), 8)
+            self.assertEqual(len(c['wire']['e']), 12)
         # ذخیره در تعریف محصول (نمونهٔ تازه — کشِ رابطهٔ کهنه نیست)
         from geometry.services import get_definition
         self.assertEqual(
@@ -262,9 +342,13 @@ import base64
 import struct
 
 
-def _glb_from_solve(doc, tweak_groups=None, shift=None):
+def _glb_from_solve(doc, tweak_groups=None, shift=None, with_mesh=False):
     """GLB صوری از solve — هر نمونه یک node با نام قراردادی؛ باکس از
-    min/max دو رأس ساخته می‌شود (تجزیه‌گر فقط به همین دو نقطه نیاز دارد)."""
+    min/max دو رأس ساخته می‌شود (تجزیه‌گر فقط به همین دو نقطه نیاز دارد).
+
+    r88: with_mesh=True دادهٔ واقعی POSITION (float32) + اندیس‌های
+    uint16 هر باکس را هم می‌نویسد — برای تست رمزگشایی وایرفریم."""
+    import struct as _s
     solved = solve(doc)
     assert solved['ok'], solved['errors']
     nodes = []
@@ -278,31 +362,82 @@ def _glb_from_solve(doc, tweak_groups=None, shift=None):
             'mesh': len(nodes),
             'translation': [0.0, 0.0, 0.0],
         })
-        # مش در فایل واقعی bufferView دارد؛ این‌جا فقط عین ساختار glTF
         nodes[-1]['_bounds'] = (
             (px - sx, py - sy, pz - sz), (px + sx, py + sy, pz + sz))
     if tweak_groups:
         nodes = tweak_groups(nodes)
     meshes, accessors = [], []
+    buffer_views = []
+    per_node = []          # [(رئوس، مثلث‌ها)] برای چیدمان بافر
     for n in nodes:
         lo, hi = n.pop('_bounds')
-        accessors.append({
-            'bufferView': 0, 'componentType': 5126,
-            'count': 8, 'type': 'VEC3',
-            'min': list(lo), 'max': list(hi),
-        })
-        meshes.append({'primitives': [
-            {'attributes': {'POSITION': len(accessors) - 1}}]})
+        if not with_mesh:
+            accessors.append({
+                'bufferView': 0, 'componentType': 5126,
+                'count': 8, 'type': 'VEC3',
+                'min': list(lo), 'max': list(hi),
+            })
+            meshes.append({'primitives': [
+                {'attributes': {'POSITION': len(accessors) - 1}}]})
+            continue
+        # ۸ رأس باکس + وجه‌های مثلثی (۱۲ مثلث = ۳۶ اندیس)
+        vs = [(lo[0] if b & 1 else hi[0],
+               lo[1] if b & 2 else hi[1],
+               lo[2] if b & 4 else hi[2]) for b in range(8)]
+        tri = []
+        for f in ([0, 2, 6, 4], [1, 3, 7, 5], [0, 1, 5, 4],
+                  [2, 3, 7, 6], [0, 1, 3, 2], [4, 5, 7, 6]):
+            tri += [f[0], f[1], f[2], f[0], f[2], f[3]]
+        per_node.append((vs, tri, lo, hi))
+    if with_mesh:
+        # چیدمان بافر: همهٔ POSITIONها اول، سپس همهٔ اندیس‌ها —
+        # bufferViewها بدون هم‌پوشانی
+        pos_off = 0
+        pos_views = []
+        for vs, _tri, _lo, _hi in per_node:
+            pos_views.append({'buffer': 0, 'byteOffset': pos_off,
+                             'byteLength': len(vs) * 12})
+            pos_off += len(vs) * 12
+        idx_off = pos_off
+        idx_views = []
+        for _vs, tri, _lo, _hi in per_node:
+            idx_views.append({'buffer': 0, 'byteOffset': idx_off,
+                              'byteLength': len(tri) * 2})
+            idx_off += len(tri) * 2
+        buffer_views = pos_views + idx_views
+        for k, (vs, tri, lo, hi) in enumerate(per_node):
+            pos_acc = len(accessors)
+            accessors.append({
+                'bufferView': k, 'componentType': 5126,
+                'count': len(vs), 'type': 'VEC3',
+                'min': list(lo), 'max': list(hi),
+            })
+            idx_acc = len(accessors)
+            accessors.append({
+                'bufferView': len(pos_views) + k, 'componentType': 5123,
+                'count': len(tri), 'type': 'SCALAR',
+            })
+            meshes.append({'primitives': [
+                {'attributes': {'POSITION': pos_acc},
+                 'indices': idx_acc}]})
+        bin_chunk = (
+            b''.join(_s.pack('<3f', *v)
+                     for vs, _t, _l, _h in per_node for v in vs)
+            + b''.join(_s.pack('<H', i)
+                       for _v, t, _l, _h in per_node for i in t))
+        bin_chunk += b'\x00' * ((4 - len(bin_chunk) % 4) % 4)
+    else:
+        buffer_views = [{'buffer': 0, 'byteOffset': 0, 'byteLength': 96}]
+        bin_chunk = b'\x00' * 96
     gltf = {
         'asset': {'version': '2.0'},
         'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}],
         'nodes': nodes, 'meshes': meshes, 'accessors': accessors,
-        'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': 96}],
-        'buffers': [{'byteLength': 96}],
+        'bufferViews': buffer_views,
+        'buffers': [{'byteLength': len(bin_chunk)}],
     }
     js = json.dumps(gltf).encode('utf-8')
     js += b' ' * ((4 - len(js) % 4) % 4)
-    bin_chunk = b'\x00' * 96 + b'\x00' * ((4 - 96 % 4) % 4)
     out = struct.pack('<III', 0x46546C67, 2,
                       12 + 8 + len(js) + 8 + len(bin_chunk))
     out += struct.pack('<II', len(js), 0x4E4F534A) + js
@@ -340,6 +475,26 @@ class GlbVisualMapTest(TestCase):
         c = stored['chain'][0]
         for key in ('inst', 'part', 'bom_part_id', 'scx', 'holes'):
             self.assertIn(key, c)
+
+    def test_glb_wireframe_decoded_mandatory(self):
+        """تست اجباری (r88 — ایراد ۵ بازبینی): GLB با مش واقعی → وایرفریم.
+
+        POSITION (float32) و اندیس‌های uint16 رمزگشایی می‌شوند؛ هر نمونهٔ
+        نگاشت‌شده مش قابل‌رندر خودش را دارد (باکس = ۸ رأس/۱۲ یال یکتا)."""
+        data = _glb_from_solve(cabinet(), with_mesh=True)
+        from geometry.visual import parse_glb_groups
+        groups = parse_glb_groups(data)
+        self.assertTrue(all(g['wire'] for g in groups))
+        self.assertEqual(len(groups[0]['wire']['v']), 8)
+        # مثلث‌بندی: ۱۲ یال مرزی + ۶ قطر وجه = ۱۸ یال یکتا
+        self.assertEqual(len(groups[0]['wire']['e']), 18)
+        stored = import_visual_map(self.p, glb_data=data)
+        rep = stored['report']
+        self.assertEqual(rep['n_wireframe'], rep['n_matched'])
+        self.assertEqual(rep['n_wireframe_capped'], 0)
+        for c in stored['chain']:
+            self.assertIsNotNone(c['wire'], c['inst'])
+            self.assertEqual(len(c['wire']['e']), 18)
 
     def test_glb_rejects_transformed_nodes(self):
         from geometry.visual import parse_glb_groups
