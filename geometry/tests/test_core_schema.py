@@ -45,8 +45,15 @@ class SchemaRejectTest(unittest.TestCase):
         return errors
 
     def test_bad_schema_version(self):
-        errors = self._bad(lambda d: d.update(schema_version=2))
+        errors = self._bad(lambda d: d.update(schema_version=3))
         self.assertIn('schema_version', _err_where(errors))
+
+    def test_schema_v2_is_valid(self):
+        """v2 (نمونه‌های صریح) و v1 هر دو پذیرفته می‌شوند (اصلاح حیاتی ۱)."""
+        doc = cabinet()
+        doc['schema_version'] = 2
+        _, errors = validate_blueprint(doc)
+        self.assertEqual(errors, [])
 
     def test_reserved_param_name(self):
         def mut(d):
@@ -132,12 +139,35 @@ class SchemaRejectTest(unittest.TestCase):
                       _err_where(errors))
 
     def test_part_ref_to_multi_instance_part(self):
+        """ارجاع بدون inst به قطعهٔ چندنمونه = خطا (ابهام) — v2."""
         def mut(d):
             d['parts'][6]['holes'][0]['ref'] = {
                 'part': 'p_shelf2', 'prop': 'center', 'axis': 'z'}
         errors = self._bad(mut)
-        self.assertIn('parts[p_door].holes[h_handle].ref.part',
+        self.assertIn('parts[p_door].holes[h_handle].ref.inst',
                       _err_where(errors))
+
+    def test_part_ref_to_instance_is_valid(self):
+        """ارجاع با inst به نمونهٔ مشخص قطعهٔ چندنمونه معتبر است — v2."""
+        def mut(d):
+            d['parts'][6]['holes'][0]['ref'] = {
+                'part': 'p_shelf2', 'inst': 'p_shelf2#1',
+                'prop': 'center', 'axis': 'z'}
+        doc = cabinet()
+        mut(doc)
+        _, errors = validate_blueprint(doc)
+        self.assertEqual(errors, [])
+
+    def test_part_ref_to_bad_instance_is_error(self):
+        def mut(d):
+            d['parts'][6]['holes'][0]['ref'] = {
+                'part': 'p_shelf2', 'inst': 'p_shelf2#9',
+                'prop': 'center', 'axis': 'z'}
+        doc = cabinet()
+        mut(doc)
+        _, errors = validate_blueprint(doc)
+        # قالب درست است؛ وجود نمونهٔ ۹ در solve بررسی می‌شود
+        self.assertEqual(errors, [])
 
     def test_anchor_side_with_pos_x(self):
         def mut(d):
@@ -165,10 +195,59 @@ class SchemaRejectTest(unittest.TestCase):
         self.assertIn('parts[p_shelf1].anchor.pos', _err_where(errors))
 
     def test_joint_to_multi_instance_part(self):
+        """اتصال بدون inst به قطعهٔ چندنمونه = خطا (ابهام) — v2."""
         def mut(d):
             d['joints'][0]['a'] = {'part': 'p_shelf2', 'hole': 'h_ch_l'}
         errors = self._bad(mut)
-        self.assertIn('joints[j1].a.part', _err_where(errors))
+        self.assertIn('joints[j1].a.inst', _err_where(errors))
+
+    def test_joint_to_specific_instance_is_valid(self):
+        """اتصال با inst به نمونهٔ مشخصِ قطعهٔ چندنمونه معتبر است —
+        اصلاح حیاتی ۱: چند نمونهٔ مشابه دیگر اتصال‌شان مسدود نیست."""
+        def mut(d):
+            d['parts'][4]['holes'] = [
+                {'k': 'h_ch_l', 'kind': 'pocket', 'face': '4',
+                 'x': 0, 'y': 37, 'z': 'thick/2', 'dia': 8, 'depth': 35,
+                 'rule': 'edge', 'ref': {'edge': '4', 'dist': 0}},
+                {'k': 'h_pl', 'kind': 'drill', 'face': '6',
+                 'x': 10, 'y': 10, 'dia': 10, 'depth': 12, 'rule': 'fixed'}]
+            d['joints'].append(
+                {'id': 'j9', 'kind': 'pin', 'desc': 'شناور ↔ وادار چپ',
+                 'a': {'part': 'p_shelf2', 'inst': 'p_shelf2#2',
+                       'hole': 'h_ch_l'},
+                 'b': {'part': 'p_side_l', 'hole': 'h_fix_bot'},
+                 'coord': {'expr': 500}})
+        doc = cabinet()
+        mut(doc)
+        _, errors = validate_blueprint(doc)
+        self.assertEqual(errors, [])
+
+    def test_joint_between_two_instances_of_same_part_is_valid(self):
+        """دو نمونهٔ متفاوت یک قطعه می‌توانند به هم وصل شوند (v2)؛
+        نمونه به خودش (همان inst) همچنان بی‌معناست."""
+        def mut(d):
+            d['parts'][4]['holes'] = [
+                {'k': 'h_ch_l', 'kind': 'pocket', 'face': '4',
+                 'x': 0, 'y': 37, 'z': 'thick/2', 'dia': 8, 'depth': 35,
+                 'rule': 'edge', 'ref': {'edge': '4', 'dist': 0}},
+                {'k': 'h_pl', 'kind': 'drill', 'face': '6',
+                 'x': 10, 'y': 10, 'dia': 10, 'depth': 12, 'rule': 'fixed'}]
+            d['joints'].append(
+                {'id': 'j9', 'kind': 'pin', 'desc': 'شناور ۱ ↔ شناور ۲',
+                 'a': {'part': 'p_shelf2', 'inst': 'p_shelf2#1',
+                       'hole': 'h_ch_l'},
+                 'b': {'part': 'p_shelf2', 'inst': 'p_shelf2#2',
+                       'hole': 'h_pl'},
+                 'coord': {'expr': 500}})
+        doc = cabinet()
+        mut(doc)
+        _, errors = validate_blueprint(doc)
+        self.assertEqual(errors, [])
+        # همان نمونه به خودش → خطا
+        doc['joints'][-1]['b'] = {'part': 'p_shelf2', 'inst': 'p_shelf2#1',
+                                  'hole': 'h_pl'}
+        _, errors = validate_blueprint(doc)
+        self.assertIn('joints[j9]', _err_where(errors))
 
     def test_self_joint(self):
         def mut(d):

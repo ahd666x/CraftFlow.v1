@@ -6,15 +6,25 @@ AssemblyConnection/GeometryConstraint/ParametricParameter) این‌جا
 dataclass می‌شوند، نه جدول دیتابیس (توجیه در سند معماری §۴-۱):
 هندسه درختی است و solve() به همهٔ داده یک‌جا در حافظه نیاز دارد.
 
-قراردادهای اسکیمای v1:
+قراردادهای اسکیمای v2 (ادامهٔ v1 — اسناد v1 همچنان معتبرند):
 - همهٔ اعداد میلی‌متر؛ هر فیلد «عدد یا عبارت» است (float یا رشتهٔ عبارت).
 - مختصات سوراخ همیشه در سیستم محلی قطعه (مبنا = همان scx کارگاه).
 - «Wd» بُعد دوم قطعه است (هم‌نام با Frame.Wd) تا با پارامتر بدنهٔ W
   که پهنای کل محصول است قاطی نشود؛ L/Wd/T نام‌های رزرو عبارت‌ها هستند.
 - i و n داخل قطعه‌های چندتایی: i از صفر (قرارداد model3d_recipes)،
   n = تعداد کل نمونه‌ها.
-- شناسه‌ها (parts[].id, holes[].k, joints[].id) پایدار و مرجع‌اند؛
-  نام نمایشی فقط برچسب است.
+- شناسه‌ها (parts[].id, holes[].k, joints[].id, instances[].id)
+  پایدار و مرجع‌اند؛ نام نمایشی فقط برچسب است.
+
+جداسازی Part و Instance (اصلاح حیاتی ۱ — مأموریت §۴):
+- Part = مشخصات پایهٔ قطعه (اهداف مشترک: ابعاد، سوراخ‌ها، بارکد،
+  فایل سوراخ‌کاری، ردیف BOM) — «Part != ProductPartInstance».
+- instances[] روی Part = نمونه‌های مستقل: هر نمونه لنگر، جهت‌گیری،
+  وضعیت و قواعد سوراخِ خودش را دارد؛ اتصال‌ها به «نمونه» می‌چسبند
+  (joints[].a/b.inst، ref.inst) نه به قطعهٔ پایه.
+- سند v1 (بدون instances[]): همان رفتار قبلی — نمونه‌ها از qty
+  مشتق می‌شوند و ارجاع‌ها به قطعهٔ تک‌نمونه محدودند. مهاجرت لازم
+  نیست؛ اسناد موجود دست‌نخورده معتبر می‌مانند.
 """
 
 from __future__ import annotations
@@ -39,7 +49,10 @@ class Param:
 
 @dataclass
 class Hole:
-    """یک سوراخ/شیار در سیستم محلی قطعه (DrillFeature).
+    """یک سوراخ/شیار در سیستم محلی قطعه (DrillFeature — مأموریت §۵).
+
+    همهٔ مختصات در سیستم محلی قطعه‌اند؛ مختصات جهانی هرگز جایگزین ذخیره
+    نمی‌شود و همیشه از Transform نمونه + مختصات محلی محاسبه می‌شود.
 
     rule — وضعیت سوراخ در تغییر اندازه (مأموریت §۷):
       fixed     ثابت در سیستم محلی قطعه؛ x و y باید عدد خام باشند
@@ -47,6 +60,11 @@ class Hole:
       param     با عبارتی از پارامترهای محصول می‌جنبد
       joint     از مختصات مشترک اتصال مشتق می‌شود (ref.joint/ref.axis)
       part_ref  از ویژگی قطعهٔ دیگر مشتق می‌شود (ref.part/ref.prop/ref.axis)
+    سوراخِ استخراج‌شده از فایل دریل که هنوز رابطه‌ای برایش تعریف نشده
+    = fixed (ثابت محلی) — نه رابطهٔ پارامتریک.
+
+    through — وضعیت عبوری/کور (None = از عمق و ضخامت استنباط می‌شود).
+    src — منبع استخراج (مثلاً 'scx:<file_id>' یا 'manual'؛ خالی = نامشخص).
     """
     k: str
     kind: str = 'drill'               # drill / pocket / groove
@@ -64,23 +82,57 @@ class Hole:
     tag: str = ''
     status: str = 'proposed'
     origin: str = 'auto'
+    through: bool | None = None       # True=عبوری، False=کور، None=استنباط
+    src: str = ''                     # منبع: scx:<file> / manual / ''
+
+
+@dataclass
+class Instance:
+    """یک نمونهٔ مستقل از یک Part در مونتاژ (ProductPartInstance — §۴).
+
+    Part مشخصات پایه را نگه می‌دارد (ابعاد/سوراخ/بارکد)؛ هر نمونه
+    مستقلاً جای‌گیری، جهت‌گیری، وضعیت تأیید و قواعد سوراخ خودش را دارد.
+    دو نمونهٔ یک قطعه هندسه و فایل سوراخ‌کاری مشترک دارند اما موقعیت،
+    اتصال‌ها و وابستگی‌های مستقل.
+
+    hole_rules — بازنویسی per-instance قاعدهٔ سوراخ‌های مشترک:
+      {hole_k: {'rule', 'ref', 'status', 'origin', 'tag'}}؛ هندسهٔ سوراخ
+      (x/y/dia/depth) مالِ قطعهٔ پایه است و بازنویسی نمی‌شود.
+    extra_holes — سوراخ‌های اختصاصی همین نمونه (خارج از مشترک‌ها).
+    i/n — شمارهٔ ترتیب و تعداد نمونه‌های همان قطعه (برای عبارت‌ها).
+    """
+    id: str
+    anchor: dict = field(default_factory=dict)
+    orient: dict | None = None        # {'u','v','n6'}؛ None = پیش‌فرض لنگر
+    hole_rules: dict = field(default_factory=dict)
+    extra_holes: list = field(default_factory=list)
+    status: str | None = None         # None = ارث از قطعهٔ پایه
+    origin: str = 'auto'
+    i: int = 0                        # شمارهٔ نمونه (از صفر) — در solve پر می‌شود
+    n: int = 1                        # تعداد نمونه‌های همان قطعه
 
 
 @dataclass
 class Part:
-    """یک قطعهٔ نمونه در مونتاژ (ProductPartInstance + PartGeometry).
+    """مشخصات پایهٔ قطعه (PartGeometry + دادهٔ BOM) — فاز v2.
 
+    در v1 این ساختار هم‌زمان «قطعه» و «نمونهٔ یگانه» بود (anchor/orient
+    روی خود قطعه، نمونه‌ها از qty مشتق). در v2:
+    - بدون instances[]: دقیقاً همان v1 (رفتار و اعتبارسنجی قدیم).
+    - با instances[]: anchor/orient ممنوع روی قطعه و الزامی روی هر
+      نمونه؛ joints/ref ها با inst به نمونهٔ مشخص ارجاع می‌دهند.
     anchor — قاعدهٔ جای‌گیری (سند §۶-۳)؛ kind برچسبِ قصد است و مختصات از
     این اولویت حل می‌شود: pos > joint > side > مرکز بدنه.
     """
     id: str
     name: str = ''
     role: str = 'part'
-    qty: int | str = 1                # عدد یا عبارت (با i/n در حوزهٔ خودش)
+    qty: int | str = 1                # عدد یا عبارت (با i/n در حوزهٔ خودش) — v1
     size: dict = field(default_factory=dict)     # {'L','Wd','T'} عدد یا عبارت
     holes: list = field(default_factory=list)    # شامل شیارها (kind='groove')
     anchor: dict = field(default_factory=dict)
     orient: dict | None = None        # {'u','v','n6'} بردارهای واحد محورها
+    instances: list = field(default_factory=list)   # [Instance] — v2
     source: dict = field(default_factory=dict)   # {'kind':'scx'|'bom', 'file', 'sha256'}
     barcode: str = ''
     bom_part_id: int | None = None
@@ -155,14 +207,28 @@ class Blueprint:
 
     @staticmethod
     def _part_dict(q: Part) -> dict:
-        return {
+        out = {
             'id': q.id, 'name': q.name, 'role': q.role, 'qty': q.qty,
             'size': dict(q.size),
             'holes': [dict(h.__dict__) for h in q.holes],
-            'anchor': dict(q.anchor),
-            'orient': dict(q.orient) if q.orient else None,
             'source': dict(q.source),
             'barcode': q.barcode,
             'bom_part_id': q.bom_part_id, 'bom_row_id': q.bom_row_id,
             'status': q.status, 'origin': q.origin,
         }
+        if q.instances:
+            # v2: شمار نمونه‌ها = خود instances[]؛ qty مفهوم v1 است و
+            # نمی‌شود تا ابهام پارس مجدد نویسد — لنگر/جهت‌گیری هم مالِ
+            # نمونه‌هاست و سطح قطعه خالی می‌ماند
+            out.pop('qty')
+            out['instances'] = [{
+                'id': it.id, 'anchor': dict(it.anchor),
+                'orient': dict(it.orient) if it.orient else None,
+                'hole_rules': {k: dict(v) for k, v in it.hole_rules.items()},
+                'extra_holes': [dict(h.__dict__) for h in it.extra_holes],
+                'status': it.status, 'origin': it.origin,
+            } for it in q.instances]
+        else:
+            out['anchor'] = dict(q.anchor)
+            out['orient'] = dict(q.orient) if q.orient else None
+        return out

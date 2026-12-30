@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""اعتبارسنجی ساختاری نقشهٔ هندسی (اسکیمای v1) — بدون محاسبهٔ هندسه.
+"""اعتبارسنجی ساختاری نقشهٔ هندسی (اسکیمای v2) — بدون محاسبهٔ هندسه.
 
 validate_blueprint(dict) → (Blueprint, errors): خطاها همه جمع می‌شوند تا
 استودیو یک‌جا فهرست کامل را نشان دهد؛ هر خطا
@@ -8,14 +8,18 @@ validate_studio_recipe، تا صفحه دقیقاً همان خانهٔ اشتب
 
 عبارت‌ها فقط از نظر «صیغه و ارجاع» بررسی می‌شوند (با expr_names، بدون
 ارزیابی)؛ محاسبهٔ واقعی کار solve.py است.
+
+v2 (اصلاح حیاتی ۱ — مأموریت §۴): قطعه‌های دارای instances[] نمونه‌های
+صریح دارند؛ اتصال‌ها و ارجاع‌ها با کلید inst به نمونهٔ مشخص می‌چسبند.
+اسناد v1 (بدون instances[]) دقیقاً همان اعتبارسنجی قبلی را می‌گیرند.
 """
 
 from __future__ import annotations
 
 import re
 
-from .blueprint import (SCHEMA_VERSION, Blueprint, Constraint, Hole, Joint,
-                        Param, Part)
+from .blueprint import (SCHEMA_VERSION, Blueprint, Constraint, Hole,
+                        Instance, Joint, Param, Part)
 from .expr import ExprError, expr_names
 
 # ── سقف‌ها (هم‌خوان با model3d_recipes تا یک نقشه از رسپی بزرگ‌تر نشود) ──
@@ -190,35 +194,41 @@ def _parse_params(raw, errors):
 
 
 # ── سوراخ‌ها ─────────────────────────────────────────────────────────
-def _parse_holes(raw, part_id, param_names, errors, offset):
-    """پارس holes[] (+ grooves[])؛ offset = شمارندهٔ سراسری برای where."""
+def _parse_holes(raw, part_id, param_names, errors, offset, reserved_ks=None,
+                 where_ns='holes'):
+    """پارس holes[] (+ grooves[])؛ offset = شمارندهٔ سراسری برای where.
+
+    reserved_ks = نام‌های سوراخِ از قبل مصرف‌شده در همان قطعه (برای
+    extra_holes نمونه‌ها: نام k در کل قطعه — مشترک + همهٔ extraها — یکتاست).
+    where_ns = بخشِ مسیر خطا ('holes' یا 'instances[iid].extra_holes')."""
+    base = f'parts[{part_id}].{where_ns}'
     if raw is None:
         raw = []
     if not isinstance(raw, list):
-        _err(errors, f'parts[{part_id}].holes', 'سوراخ‌ها باید آرایه باشند')
+        _err(errors, base, 'سوراخ‌ها باید آرایه باشند')
         return []
     if len(raw) > MAX_HOLES_PER_PART:
-        _err(errors, f'parts[{part_id}].holes',
+        _err(errors, base,
              f'بیش از {MAX_HOLES_PER_PART} سوراخ در یک قطعه مجاز نیست')
         raw = raw[:MAX_HOLES_PER_PART]
     allowed = param_names | RESERVED_NAMES
-    out, seen = [], set()
+    out, seen = [], set(reserved_ks or ())
     for j, h in enumerate(raw):
         if not isinstance(h, dict):
-            _err(errors, f'parts[{part_id}].holes[{j}]',
+            _err(errors, f'{base}[{j}]',
                  'سوراخ باید آبجکت باشد')
             continue
         k = h.get('k')
         if not isinstance(k, str) or not HOLE_K_RE.match(k):
-            _err(errors, f'parts[{part_id}].holes[{j}].k',
+            _err(errors, f'{base}[{j}].k',
                  'شناسهٔ سوراخ باید با حرف لاتین کوچک شروع شود (حرف/رقم/_)')
             continue
         if k in seen:
-            _err(errors, f'parts[{part_id}].holes[{j}].k',
+            _err(errors, f'{base}[{k}].k',
                  'شناسهٔ سوراخ در این قطعه تکراری است')
             continue
         seen.add(k)
-        where = f'parts[{part_id}].holes[{k}]'
+        where = f'{base}[{k}]'
         kind = h.get('kind', 'drill')
         if kind not in HOLE_KINDS:
             _err(errors, f'{where}.kind', 'نوع سوراخ فقط drill یا pocket یا groove است')
@@ -288,15 +298,28 @@ def _parse_holes(raw, part_id, param_names, errors, offset):
         if hole.origin not in ORIGINS:
             _err(errors, f'{where}.origin', 'مبدأ فقط auto یا manual است')
             hole.origin = 'auto'
+        # وضعیت عبوری/کور (DrillFeature §۵) — True/False یا خالی (=استنباط از عمق)
+        through = h.get('through')
+        if through is not None and not isinstance(through, bool):
+            _err(errors, f'{where}.through',
+                 'وضعیت عبوری فقط درست/نادرست یا خالی است (خالی = از عمق استنباط می‌شود)')
+            through = None
+        hole.through = through
+        src = h.get('src')
+        if src is not None and not isinstance(src, str):
+            _err(errors, f'{where}.src', 'منبع سوراخ باید رشته باشد')
+            src = ''
+        hole.src = (src or '')[:80]
         out.append(hole)
     return out
 
 
 # ── لنگر ─────────────────────────────────────────────────────────────
-def _parse_anchor(a, part_id, param_names, errors):
-    where = f'parts[{part_id}].anchor'
+def _parse_anchor(a, part_id, param_names, errors, label='anchor'):
+    where = f'parts[{part_id}].anchor' if label == 'anchor' \
+        else f'parts[{part_id}].{label}'
     if not isinstance(a, dict):
-        _err(errors, where, 'لنگر هر قطعه الزامی است')
+        _err(errors, where, 'لنگر الزامی است')
         return None
     kind = a.get('kind')
     if kind not in ANCHOR_KINDS:
@@ -334,8 +357,150 @@ def _parse_anchor(a, part_id, param_names, errors):
             'joint': a.get('joint') if isinstance(a.get('joint'), dict) else {}}
 
 
+# ── نمونه‌های صریح (v2 — اصلاح حیاتی ۱) ───────────────────────────────
+def _parse_hole_rule(r, part_id, iid, k, param_names, holes_ns, errors):
+    """قاعدهٔ بازنویسی‌شدهٔ یک سوراخ روی یک نمونه — همان قواعد _parse_holes.
+
+    holes_ns = نام‌های مجاز سوراخ‌های همان قطعه (spec + extra) برای پیام خطا.
+    خروجی: dict قاعده یا None."""
+    where = f'parts[{part_id}].instances[{iid}].hole_rules[{k}]'
+    if not isinstance(r, dict):
+        _err(errors, where, 'قاعدهٔ سوراخ باید آبجکت باشد')
+        return None
+    rule = r.get('rule', 'fixed')
+    if rule not in RULES:
+        _err(errors, f'{where}.rule',
+             'وضعیت سوراخ فقط fixed یا edge یا param یا part_ref یا joint است')
+        rule = 'fixed'
+    ref = r.get('ref') if isinstance(r.get('ref'), dict) else {}
+    if rule == 'edge':
+        if ref.get('edge') not in EDGE_FACES:
+            _err(errors, f'{where}.ref.edge',
+                 'لبه باید ۱، ۲، ۳ یا ۴ باشد (۴=u=0، ۳=u=L، ۲=v=0، ۱=v=Wd)')
+        else:
+            dist = _num_or_expr(ref.get('dist'), f'{where}.ref.dist', errors)
+            if dist is not None:
+                _check_names(dist, param_names | RESERVED_NAMES,
+                             f'{where}.ref.dist', errors)
+                ref['dist'] = dist
+    elif rule in ('joint', 'part_ref'):
+        if rule == 'joint':
+            if not isinstance(ref.get('joint'), str):
+                _err(errors, f'{where}.ref.joint', 'شناسهٔ اتصال الزامی است')
+            if ref.get('axis') not in AXES:
+                _err(errors, f'{where}.ref.axis', 'محور باید x یا y یا z باشد')
+        else:
+            if not isinstance(ref.get('part'), str):
+                _err(errors, f'{where}.ref.part', 'شناسهٔ قطعهٔ مرجع الزامی است')
+            if ref.get('prop') not in PART_PROPS:
+                _err(errors, f'{where}.ref.prop', 'ویژگی فقط center یا lo یا hi است')
+            if ref.get('axis') not in AXES:
+                _err(errors, f'{where}.ref.axis', 'محور باید x یا y یا z باشد')
+        off = _num_or_expr(ref.get('off'), f'{where}.ref.off', errors,
+                           required=False)
+        if off is not None:
+            _check_names(off, param_names | RESERVED_NAMES,
+                         f'{where}.ref.off', errors)
+            ref['off'] = off
+    out = {'rule': rule, 'ref': ref}
+    tag = r.get('tag')
+    if isinstance(tag, str):
+        out['tag'] = tag
+    status = r.get('status')
+    if status is not None:
+        if status not in STATUSES:
+            _err(errors, f'{where}.status', 'وضعیت فقط proposed یا approved است')
+        else:
+            out['status'] = status
+    origin = r.get('origin')
+    if origin is not None:
+        if origin not in ORIGINS:
+            _err(errors, f'{where}.origin', 'مبدأ فقط auto یا manual است')
+        else:
+            out['origin'] = origin
+    return out
+
+
+def _parse_instances(raw, part, param_names, errors, seen_iids):
+    """instances[] یک قطعه — نمونه‌های مستقل با لنگر/جهت‌گیری خودشان."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        _err(errors, f'parts[{part.id}].instances', 'نمونه‌ها باید آرایه باشند')
+        return []
+    if not raw:
+        return []            # آرایهٔ خالی = قطعهٔ بدون نمونه؛ در solve هشدار
+    out = []
+    extra_used = {h.k for h in part.holes}
+    for j, r in enumerate(raw):
+        if not isinstance(r, dict):
+            _err(errors, f'parts[{part.id}].instances[{j}]',
+                 'نمونه باید آبجکت باشد')
+            continue
+        iid = r.get('id')
+        if not isinstance(iid, str) or not ID_RE.match(iid):
+            _err(errors, f'parts[{part.id}].instances[{j}].id',
+                 'شناسهٔ نمونه باید با حرف لاتین کوچک شروع شود (حرف/رقم/_)')
+            continue
+        if iid in seen_iids:
+            _err(errors, f'parts[{part.id}].instances[{iid}].id',
+                 f'شناسهٔ نمونهٔ «{iid}» تکراری است (نام قطعه یا نمونهٔ دیگر)')
+            continue
+        seen_iids.add(iid)
+        where = f'parts[{part.id}].instances[{iid}]'
+        anchor = _parse_anchor(r.get('anchor'), part.id, param_names, errors,
+                               label=f'instances[{iid}].anchor')
+        if anchor is None:
+            continue
+        inst = Instance(id=iid, anchor=anchor)
+        if r.get('orient') is not None:
+            inst.orient = _parse_orient(
+                r.get('orient'), f'{where}.orient', errors)
+        elif anchor.get('kind') not in ('side', 'loose'):
+            _err(errors, f'{where}.orient',
+                 'جهت‌گیری برای لنگرهای غیر side الزامی است (سه بردار u/v/n6)')
+        # سوراخ‌های اختصاصی همین نمونه — نام k در کل قطعه یکتاست
+        extra = _parse_holes(r.get('extra_holes'), part.id, param_names,
+                             errors, 0, reserved_ks=extra_used,
+                             where_ns=f'instances[{iid}].extra_holes')
+        inst.extra_holes = extra
+        extra_used.update({h.k for h in extra})
+        # بازنویسی قواعد سوراخ‌های مشترک
+        rules_raw = r.get('hole_rules')
+        if rules_raw is not None:
+            if not isinstance(rules_raw, dict):
+                _err(errors, f'{where}.hole_rules',
+                     'بازنویسی قواعد باید آبجکت {sourakh: qaid} باشد')
+            else:
+                known = {h.k for h in part.holes} | {h.k for h in extra}
+                for k, hr in rules_raw.items():
+                    if not isinstance(k, str) or k not in known:
+                        _err(errors, f'{where}.hole_rules[{k}]',
+                             f'سوراخ «{k}» در قطعه نیست (spec یا extra)')
+                        continue
+                    parsed = _parse_hole_rule(hr, part.id, iid, k,
+                                              param_names, known, errors)
+                    if parsed is not None:
+                        inst.hole_rules[k] = parsed
+        status = r.get('status')
+        if status is not None:
+            if status not in STATUSES:
+                _err(errors, f'{where}.status',
+                     'وضعیت فقط proposed یا approved است')
+                status = None
+            inst.status = status
+        origin = r.get('origin')
+        if origin is not None:
+            if origin not in ORIGINS:
+                _err(errors, f'{where}.origin', 'مبدأ فقط auto یا manual است')
+                origin = 'auto'
+            inst.origin = origin
+        out.append(inst)
+    return out
+
+
 # ── قطعه‌ها ──────────────────────────────────────────────────────────
-def _parse_parts(raw, param_names, errors):
+def _parse_parts(raw, param_names, errors, seen_iids):
     if raw is None:
         raw = []
     if not isinstance(raw, list):
@@ -397,16 +562,36 @@ def _parse_parts(raw, param_names, errors):
         holes += list(q.get('grooves') or [])
         part.holes = _parse_holes(holes, pid, param_names, errors, total_holes)
         total_holes += len(part.holes)
-        anchor = _parse_anchor(q.get('anchor'), pid, param_names, errors)
-        if anchor is not None:
-            part.anchor = anchor
-        # جهت‌گیری در سطح قطعه (مستقل از لنگر)؛ برای side/loose پیش‌فرض دارد
-        if q.get('orient') is not None:
-            part.orient = _parse_orient(q.get('orient'),
-                                        f'parts[{pid}].orient', errors)
-        elif anchor is not None and anchor.get('kind') not in ('side', 'loose'):
-            _err(errors, f'parts[{pid}].orient',
-                 'جهت‌گیری برای لنگرهای غیر side الزامی است (سه بردار u/v/n6)')
+        # نمونه‌های صریح (v2) — لنگر/جهت‌گیری مالِ نمونه‌هاست نه قطعه
+        part.instances = _parse_instances(q.get('instances'), part,
+                                         param_names, errors, seen_iids)
+        has_inst = bool(part.instances)
+        anchor = None
+        if has_inst:
+            if q.get('anchor') is not None:
+                _err(errors, f'{where}.anchor',
+                     'قطعهٔ دارای نمونه‌های صریح لنگر ندارد؛ لنگر روی هر '
+                     'نمونه تعریف می‌شود')
+            if q.get('orient') is not None:
+                _err(errors, f'{where}.orient',
+                     'قطعهٔ دارای نمونه‌های صریح جهت‌گیری ندارد؛ جهت‌گیری '
+                     'روی هر نمونه تعریف می‌شود')
+            if 'qty' in q and isinstance(part.qty, int) \
+                    and part.qty != len(part.instances):
+                _err(errors, f'{where}.qty',
+                     f'تعداد ({part.qty}) با شمار نمونه‌های صریح '
+                     f'({len(part.instances)}) یکی نیست')
+        else:
+            anchor = _parse_anchor(q.get('anchor'), pid, param_names, errors)
+            if anchor is not None:
+                part.anchor = anchor
+            # جهت‌گیری در سطح قطعه (مستقل از لنگر)؛ برای side/loose پیش‌فرض دارد
+            if q.get('orient') is not None:
+                part.orient = _parse_orient(q.get('orient'),
+                                            f'parts[{pid}].orient', errors)
+            elif anchor is not None and anchor.get('kind') not in ('side', 'loose'):
+                _err(errors, f'parts[{pid}].orient',
+                     'جهت‌گیری برای لنگرهای غیر side الزامی است (سه بردار u/v/n6)')
         src = q.get('source') if isinstance(q.get('source'), dict) else {}
         if src.get('kind') not in ('scx', 'bom'):
             src = {'kind': 'bom'}
@@ -442,6 +627,10 @@ def _parse_joints(raw, parts, param_names, errors):
         return []
     by_id = {q.id: q for q in parts}
     holes_of = {q.id: {h.k for h in q.holes} for q in parts}
+    extras_of = {}          # (pid, iid) → نام‌های سوراخ‌های اختصاصی نمونه
+    for q in parts:
+        for it in q.instances:
+            extras_of[(q.id, it.id)] = {h.k for h in it.extra_holes}
     out, seen = [], set()
     for j, c in enumerate(raw):
         if not isinstance(c, dict):
@@ -465,11 +654,46 @@ def _parse_joints(raw, parts, param_names, errors):
             s = c.get(side_key) if isinstance(c.get(side_key), dict) else {}
             pid = s.get('part')
             hk = s.get('hole')
+            side = {'part': pid, 'hole': hk}
             if not isinstance(pid, str) or pid not in by_id:
                 _err(errors, f'{where}.{side_key}.part', 'قطعهٔ ناشناخته')
-            elif not isinstance(hk, str) or hk not in holes_of.get(pid, set()):
-                _err(errors, f'{where}.{side_key}.hole',
-                     f'سوراخ «{hk}» در قطعهٔ «{pid}» نیست')
+            else:
+                part = by_id[pid]
+                # نمونهٔ هدف این سر اتصال (v2 — اصلاح حیاتی ۱):
+                # قطعهٔ دارای instances[] → inst الزامی و باید عضو همان
+                # قطعه باشد؛ قطعهٔ v1 → inst اختیاری با قالب pid یا pid#k
+                inst = s.get('inst')
+                if part.instances:
+                    if not isinstance(inst, str) \
+                            or inst not in {it.id for it in part.instances}:
+                        _err(errors, f'{where}.{side_key}.inst',
+                             f'قطعهٔ «{pid}» چند نمونهٔ صریح دارد؛ سر اتصال '
+                             'باید به نمونهٔ مشخص (inst) اشاره کند')
+                        inst = None
+                elif isinstance(part.qty, int) and part.qty != 1:
+                    if not isinstance(inst, str) \
+                            or not re.match(rf'^{re.escape(pid)}(#\d+)?$', inst) \
+                            or inst == pid:
+                        _err(errors, f'{where}.{side_key}.inst',
+                             f'قطعهٔ «{pid}» چند نمونه دارد (qty={part.qty})؛ '
+                             f'نمونه را مشخص کنید (مثل {pid}#2)')
+                        inst = None
+                elif inst is not None:
+                    if not isinstance(inst, str) \
+                            or not re.match(rf'^{re.escape(pid)}(#\d+)?$', inst):
+                        _err(errors, f'{where}.{side_key}.inst',
+                             f'نمونه باید «{pid}» یا «{pid}#k» باشد')
+                        inst = None
+                    elif inst == pid:
+                        inst = None    # تک‌نمونه: inst همان pid = بدون inst
+                if isinstance(inst, str):
+                    side['inst'] = inst
+                holes_here = set(holes_of.get(pid, set()))
+                if isinstance(inst, str):
+                    holes_here |= extras_of.get((pid, inst), set())
+                if not isinstance(hk, str) or hk not in holes_here:
+                    _err(errors, f'{where}.{side_key}.hole',
+                         f'سوراخ «{hk}» در قطعهٔ «{pid}» نیست')
             # r84 (ایراد ۳ بازبینی): فهرست کامل سوراخ‌های همان سر اتصال —
             # پیچ الیت = کانال + سر روی یک قطعه؛ drop شدن سوراخ دوم
             # (مثل _ja آرشیو) یعنی خروجی ماشین/مانیفست از هم می‌پاشد.
@@ -483,12 +707,16 @@ def _parse_joints(raw, parts, param_names, errors):
                      'سوراخ‌های سر اتصال باید آرایهٔ شناسه باشند')
                 side_holes = [hk]
             else:
+                holes_here = set(holes_of.get(pid, set()))
+                if isinstance(side.get('inst'), str):
+                    holes_here |= extras_of.get(
+                        (pid, side['inst']), set())
                 clean, seen_k = [], set()
                 for x in side_holes:
                     if x in seen_k:
                         continue
                     seen_k.add(x)
-                    if x not in holes_of.get(pid, set()):
+                    if x not in holes_here:
                         _err(errors, f'{where}.{side_key}.holes',
                              f'سوراخ «{x}» در قطعهٔ «{pid}» نیست')
                     else:
@@ -499,11 +727,14 @@ def _parse_joints(raw, parts, param_names, errors):
                     _err(errors, f'{where}.{side_key}.holes',
                          'سوراخ اصلی سر اتصال باید در فهرست سوراخ‌ها باشد')
                     side_holes = [hk] + side_holes
-            setattr(joint, side_key,
-                    {'part': pid, 'hole': hk, 'holes': side_holes})
+            side['holes'] = side_holes
+            setattr(joint, side_key, side)
         if (isinstance(joint.a.get('part'), str)
-                and joint.a.get('part') == joint.b.get('part')):
-            _err(errors, where, 'اتصال قطعه به خودش بی‌معناست')
+                and joint.a.get('part') == joint.b.get('part')
+                and joint.a.get('inst') == joint.b.get('inst')):
+            # v2: دو نمونهٔ متفاوتِ یک قطعه می‌توانند به هم وصل شوند؛
+            # «نمونه به خودش» (همان قطعهٔ تک‌نمونه یا همان inst) بی‌معناست
+            _err(errors, where, 'اتصال نمونه به خودش بی‌معناست')
         coord_raw = c.get('coord') if isinstance(c.get('coord'), dict) else {}
         expr = _num_or_expr(coord_raw.get('expr'), f'{where}.coord.expr', errors)
         if expr is not None:
@@ -540,20 +771,26 @@ def _parse_constraints(raw, parts, param_names, errors):
         _err(errors, 'constraints', 'قیود باید آرایه باشند')
         return []
     pids = {q.id for q in parts}
+    by_pid = {q.id: q for q in parts}
+    iids = {it.id: q.id for q in parts for it in q.instances}
 
     def part_ref(v, where, errors, allow_body=False):
-        """مرجع قطعه (یا صفحهٔ بدنه برای above/below) — یکتایی was checked."""
+        """مرجع قطعه یا نمونه (یا صفحهٔ بدنه برای above/below) — v2.
+
+        مقدار می‌تواند شناسهٔ قطعه (تک‌نمونه) یا شناسهٔ نمونهٔ صریح باشد؛
+        قطعهٔ چندنمونه بدون تعیین نمونه در قید خطاست (ابهام)."""
+        if isinstance(v, str) and v in iids:
+            return v
         if isinstance(v, str) and v in pids:
+            q = by_pid[v]
+            if q.instances or (isinstance(q.qty, int) and q.qty != 1):
+                _err(errors, where,
+                     f'قطعهٔ «{v}» چند نمونه دارد؛ در قید به شناسهٔ نمونهٔ '
+                     'مشخص اشاره کنید')
             return v
         if allow_body and v in ('floor', 'ceiling'):
             return v
-        _err(errors, where, 'قطعهٔ ناشناخته')
-
-    def qty_one(pid, where):
-        q = next((p for p in parts if p.id == pid), None)
-        if q is not None and isinstance(q.qty, int) and q.qty != 1:
-            _err(errors, where,
-                 'در v1 قید/اتصال/مرجع فقط به قطعهٔ تک‌نمونه می‌چسبد')
+        _err(errors, where, 'قطعه/نمونهٔ ناشناخته')
 
     out = []
     for j, c in enumerate(raw):
@@ -578,18 +815,19 @@ def _parse_constraints(raw, parts, param_names, errors):
                     if tail not in BODY_PLANES:
                         _err(errors, f'{where}.{f}', 'صفحهٔ بدنه ناشناخته')
                     data[f] = ref
+                elif head in iids:
+                    if tail not in FACES:
+                        _err(errors, f'{where}.{f}', 'صورت باید ۱ تا ۶ باشد')
+                    data[f] = ref
                 elif head in pids:
                     if tail not in FACES:
                         _err(errors, f'{where}.{f}', 'صورت باید ۱ تا ۶ باشد')
-                    qty_one(head, f'{where}.{f}')
+                    part_ref(head, f'{where}.{f}', errors)
                     data[f] = ref
                 else:
                     _err(errors, f'{where}.{f}', 'قطعهٔ ناشناخته')
         elif kind in ('edge_dist', 'floor_dist'):
-            pid = c.get('part')
-            part_ref(pid, f'{where}.part', errors)
-            if pid in pids:
-                qty_one(pid, f'{where}.part')
+            pid = part_ref(c.get('part'), f'{where}.part', errors)
             edge = 'floor' if kind == 'floor_dist' else c.get('edge')
             if edge not in BODY_PLANES:
                 _err(errors, f'{where}.edge', 'لبه باید یکی از صفحه‌های بدنه باشد')
@@ -609,10 +847,7 @@ def _parse_constraints(raw, parts, param_names, errors):
                         _err(errors, f'{where}.of', 'عضو تساوی باید رشته باشد')
                 data['of'] = items
         elif kind == 'between':
-            pid = c.get('part')
-            part_ref(pid, f'{where}.part', errors)
-            if pid in pids:
-                qty_one(pid, f'{where}.part')
+            pid = part_ref(c.get('part'), f'{where}.part', errors)
             above = c.get('above')
             below = c.get('below')
             part_ref(above, f'{where}.above', errors, allow_body=True)
@@ -626,8 +861,6 @@ def _parse_constraints(raw, parts, param_names, errors):
             else:
                 for o in of:
                     part_ref(o, f'{where}.of', errors)
-                    if o in pids:
-                        qty_one(o, f'{where}.of')
                 axis = c.get('axis')
                 if axis not in AXES:
                     _err(errors, f'{where}.axis', 'محور باید x یا y یا z باشد')
@@ -640,35 +873,84 @@ def _parse_constraints(raw, parts, param_names, errors):
 
 
 # ── ارجاع‌های متقاطع (بعد از پارس همهٔ بخش‌ها) ────────────────────────
+class _RuleView:
+    """نمایش dict قاعدهٔ نمونه با صفات k/rule/ref — برای بررسی مشترک."""
+
+    def __init__(self, k, r):
+        self.k = k
+        self.rule = r.get('rule', 'fixed')
+        self.ref = r.get('ref') if isinstance(r.get('ref'), dict) else {}
+
+
 def _cross_check(parts, joints, errors):
     joint_ids = {j.id for j in joints}
     parts_of = {j.id: {j.a.get('part'), j.b.get('part')} for j in joints}
     by_id = {p.id: p for p in parts}
+
+    def check_hole_rule(q, h, iid=''):
+        """برای سوراخ‌های مشترک و overrideهای نمونه — ref.joint/part_ref."""
+        where = (f'parts[{q.id}].holes[{h.k}].ref' if not iid else
+                 f'parts[{q.id}].instances[{iid}].hole_rules[{h.k}].ref')
+        if h.rule == 'joint':
+            jid = h.ref.get('joint')
+            if jid not in joint_ids:
+                _err(errors, f'{where}.joint',
+                     f'اتصال «{jid}» تعریف نشده است')
+            elif q.id not in parts_of.get(jid, set()):
+                _err(errors, f'{where}.joint',
+                     'این سوراخ به قطعه‌ای وصل نیست که در اتصال باشد')
+        elif h.rule == 'part_ref':
+            pid = h.ref.get('part')
+            known = {p.id for p in parts}
+            if pid not in known:
+                _err(errors, f'{where}.part',
+                     f'قطعهٔ «{pid}» تعریف نشده است')
+            elif pid == q.id and not (iid and h.ref.get('inst')
+                                      and h.ref.get('inst') != iid):
+                # ارجاع به قطعهٔ خودش مبهم است مگر نمونهٔ دیگری از همان قطعه
+                _err(errors, f'{where}.part', 'سوراخ به قطعهٔ خودش ارجاع کرده')
+            else:
+                ref = by_id[pid]
+                inst = h.ref.get('inst')
+                if ref.instances:
+                    if not isinstance(inst, str) \
+                            or inst not in {it.id for it in ref.instances}:
+                        _err(errors, f'{where}.inst',
+                             f'قطعهٔ «{pid}» چند نمونهٔ صریح دارد؛ '
+                             'نمونهٔ مرجع (inst) الزامی است')
+                elif isinstance(ref.qty, int) and ref.qty != 1:
+                    if not isinstance(inst, str) \
+                            or not re.match(
+                                rf'^{re.escape(pid)}(#\d+)?$', inst or '') \
+                            or inst == pid:
+                        _err(errors, f'{where}.inst',
+                             f'قطعهٔ «{pid}» چند نمونه دارد (qty={ref.qty})؛ '
+                             f'نمونهٔ مرجع را مشخص کنید (مثل {pid}#2)')
+
     for q in parts:
         for h in q.holes:
-            if h.rule == 'joint':
-                jid = h.ref.get('joint')
+            check_hole_rule(q, h)
+        # قواعد بازنویسی‌شده روی نمونه‌ها (v2)
+        for it in q.instances:
+            rules = it.hole_rules
+            for k, r in rules.items():
+                # هول ساختگی برای بررسی مشترک قواعد — ref از قاعدهٔ نمونه
+                check_hole_rule(q, _RuleView(k, r), iid=it.id)
+            for h in it.extra_holes:
+                check_hole_rule(q, h, iid=it.id)
+        # لنگر نمونه‌ها (v2): لنگر joint باید روی اتصالی بنشیند که قطعه در آن است
+        for it in q.instances:
+            jt = it.anchor.get('joint') if isinstance(it.anchor, dict) else None
+            if it.anchor.get('kind') == 'joint':
+                jid = (jt or {}).get('id')
                 if jid not in joint_ids:
-                    _err(errors, f'parts[{q.id}].holes[{h.k}].ref.joint',
+                    _err(errors,
+                         f'parts[{q.id}].instances[{it.id}].anchor.joint.id',
                          f'اتصال «{jid}» تعریف نشده است')
                 elif q.id not in parts_of.get(jid, set()):
-                    _err(errors, f'parts[{q.id}].holes[{h.k}].ref.joint',
-                         'این سوراخ به قطعه‌ای وصل نیست که در اتصال باشد')
-            elif h.rule == 'part_ref':
-                pid = h.ref.get('part')
-                known = {p.id for p in parts}
-                if pid not in known:
-                    _err(errors, f'parts[{q.id}].holes[{h.k}].ref.part',
-                         f'قطعهٔ «{pid}» تعریف نشده است')
-                elif pid == q.id:
-                    _err(errors, f'parts[{q.id}].holes[{h.k}].ref.part',
-                         'سوراخ به قطعهٔ خودش ارجاع کرده')
-                else:
-                    ref = by_id[pid]
-                    if isinstance(ref.qty, int) and ref.qty != 1:
-                        _err(errors,
-                             f'parts[{q.id}].holes[{h.k}].ref.part',
-                             'مرجع در v1 باید قطعهٔ تک‌نمونه باشد')
+                    _err(errors,
+                         f'parts[{q.id}].instances[{it.id}].anchor.joint.id',
+                         'قطعه باید یکی از دو سر همان اتصال باشد')
         jt = q.anchor.get('joint') if isinstance(q.anchor, dict) else None
         if q.anchor.get('kind') == 'joint':
             jid = (jt or {}).get('id')
@@ -678,34 +960,31 @@ def _cross_check(parts, joints, errors):
             elif q.id not in parts_of.get(jid, set()):
                 _err(errors, f'parts[{q.id}].anchor.joint.id',
                      'قطعه باید یکی از دو سر همان اتصال باشد')
-    # اتصال به قطعهٔ چندنمونهٔ عددی → در v1 خطا
-    for j in joints:
-        for side in ('a', 'b'):
-            ref = getattr(j, side)
-            q = by_id.get(ref.get('part'))
-            if q is not None and isinstance(q.qty, int) and q.qty != 1:
-                _err(errors, f'joints[{j.id}].{side}.part',
-                     'اتصال در v1 فقط به قطعهٔ تک‌نمونه می‌چسبد')
 
 
 # ── نقطهٔ ورود ────────────────────────────────────────────────────────
 def validate_blueprint(doc):
-    """اعتبارسنجی کامل → (Blueprint، فهرست خطاها). خطای صفر = سند سالم."""
+    """اعتبارسنجی کامل → (Blueprint، فهرست خطاها). خطای صفر = سند سالم.
+
+    اسناد v1 (بدون instances[]) و v2 (با نمونه‌های صریح) هر دو پذیرفته
+    می‌شوند؛ خروجی همیشه ساختار نرمال v2 است."""
     errors = []
     if not isinstance(doc, dict):
         return (Blueprint(),
                 [{'where': '', 'message': 'نقشه باید آبجکت JSON باشد'}])
     version = doc.get('schema_version', SCHEMA_VERSION)
-    if version != SCHEMA_VERSION:
-        _err(errors, 'schema_version',
-             f'نسخهٔ اسکیما باید {SCHEMA_VERSION} باشد')
+    if version not in (1, 2):
+        _err(errors, 'schema_version', 'نسخهٔ اسکیما باید ۱ یا ۲ باشد')
     params, param_names = _parse_params(doc.get('params'), errors)
-    parts = _parse_parts(doc.get('parts'), param_names, errors)
+    seen_iids = {p.get('id') for p in (doc.get('parts') or [])
+                 if isinstance(p, dict) and isinstance(p.get('id'), str)}
+    parts = _parse_parts(doc.get('parts'), param_names, errors, seen_iids)
     joints = _parse_joints(doc.get('joints'), parts, param_names, errors)
     constraints = _parse_constraints(doc.get('constraints'), parts,
                                      param_names, errors)
     _cross_check(parts, joints, errors)
     meta = doc.get('meta') if isinstance(doc.get('meta'), dict) else {}
-    return Blueprint(schema_version=SCHEMA_VERSION, params=params,
+    return Blueprint(schema_version=version if version in (1, 2)
+                     else SCHEMA_VERSION, params=params,
                      parts=parts, joints=joints, constraints=constraints,
                      meta=meta), errors

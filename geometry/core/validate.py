@@ -67,7 +67,14 @@ def _body_plane(name, bounds):
 
 
 def _find(instances, pid):
-    return next((it for it in instances if it['part'] == pid), None)
+    """مرجع قید → نمونه: اول شناسهٔ نمونه (v2)، بعد قطعهٔ تک‌نمونه (v1).
+
+    اسکیما ارجاع مبهم (قطعهٔ چندنمونه بدون inst) را رد می‌کند؛ این‌جا
+    فقط قطعهٔ تک‌نمونه fallback می‌شود."""
+    it = next((x for x in instances if x['id'] == pid), None)
+    if it is not None:
+        return it
+    return next((x for x in instances if x['part'] == pid), None)
 
 
 def _eval(expr, values, where, errors):

@@ -183,7 +183,7 @@ class SolveResizeTest(unittest.TestCase):
 
 class SolveFailureTest(unittest.TestCase):
     def test_invalid_document_fails_cleanly(self):
-        res = solve({'schema_version': 2, 'params': [], 'parts': []})
+        res = solve({'schema_version': 3, 'params': [], 'parts': []})
         self.assertFalse(res['ok'])
         self.assertTrue(res['errors'])
 

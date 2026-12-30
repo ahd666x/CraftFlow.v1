@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .blueprint import Blueprint, Part
+from .blueprint import Blueprint, Hole, Part
 from .expr import ExprError, eval_count, eval_expr
 from .fa import fa_num
 from .frame import Frame, box_size, hole_world, point_line_dist, PASS_TOL_MM
@@ -56,6 +56,8 @@ class SolvedHole:
     end_x: object = None
     end_y: object = None
     tag: str = ''
+    through: object = None        # عبوری/کور (None = از عمق استنباط می‌شود)
+    src: str = ''
 
 
 def _ev(expr, names, where, errors):
@@ -146,20 +148,50 @@ def _orient_of(part: Part, errors):
 
 
 def _single_instance(instances_by_part, pid, where, errors):
-    """نمونهٔ یکتای یک قطعه؛ چندنمونه/ناموجود در v1 برای مرجع خطاست."""
+    """نمونهٔ یکتای یک قطعه؛ چندنمونه/ناموجود برای مرجعِ بدون inst خطاست."""
     lst = instances_by_part.get(pid) or []
     if len(lst) != 1:
+        need = 'نمونهٔ مشخص (inst) را مشخص کنید' if len(lst) > 1 \
+            else 'قطعه در این اندازه نمونه‌ای ندارد'
         errors.append({'where': where,
-                       'message': f'قطعهٔ «{pid}» باید دقیقاً یک نمونه داشته باشد '
-                                  f'(مرجع‌ها در v1 فقط به قطعهٔ تک‌نمونه می‌چسبند)'})
+                       'message': f'قطعهٔ «{pid}» {len(lst)} نمونه دارد؛ '
+                                  f'مرجع بدون inst فقط به قطعهٔ تک‌نمونه '
+                                  f'می‌چسبد — {need}'})
         return None
     return lst[0]
 
 
+def _resolve_instance(instances_by_part, inst_by_id, part_id, inst_id,
+                      where, errors):
+    """نمونهٔ هدف یک ارجاع (joints[].inst / ref.inst — v2).
+
+    - inst خالی → نمونهٔ یکتای قطعه (v1)؛ چندنمونه = خطا.
+    - inst = شناسهٔ نمونهٔ صریح → همان نمونه (باید متعلق به قطعهٔ مرجع باشد).
+    - inst = «pid#k» روی قطعهٔ v1 → نمونهٔ kامِ مشتق‌شده از qty.
+    """
+    if not inst_id:
+        return _single_instance(instances_by_part, part_id, where, errors)
+    inst = inst_by_id.get(inst_id)
+    if inst is None:
+        errors.append({'where': where,
+                       'message': f'نمونهٔ «{inst_id}» در این اندازه وجود '
+                                  'ندارد (بازگشت تعداد یا تغییر نمونه‌ها؟)'})
+        return None
+    if inst['part'] != part_id:
+        errors.append({'where': where,
+                       'message': f'نمونهٔ «{inst_id}» متعلق به قطعهٔ '
+                                  f'«{inst["part"]}» است نه «{part_id}»'})
+        return None
+    return inst
+
+
 def _place(part, idx_i, n, L, Wd, T, size, orient, values, bounds,
-           joint_vals, loose_cursor, errors):
-    """مرکز قطعه در جهان — اولویت: pos > joint > side > مرکز بدنه (§۶-۳)."""
-    a = part.anchor
+           joint_vals, loose_cursor, errors, anchor=None):
+    """مرکز قطعه در جهان — اولویت: pos > joint > side > مرکز بدنه (§۶-۳).
+
+    v2: anchor = لنگر نمونه (برای قطعه‌های دارای instances[])؛ خالی =
+    لنگر خود قطعه (v1)."""
+    a = anchor if anchor is not None else part.anchor
     kind = a.get('kind')
     ns = {**values, 'i': float(idx_i), 'n': float(n), 'L': L, 'Wd': Wd, 'T': T}
     if kind == 'loose':
@@ -209,13 +241,25 @@ def _ev_opt(v, ns, where, errors):
     return _ev(v, ns, where, errors)
 
 
-def _solve_holes(part, i, n, L, Wd, T, frame, values, joint_vals,
-                 instances_by_part, errors):
-    """مختصات محلی هر سوراخ طبق وضعیتش (§۷-۲) + تبدیل به جهان."""
+def _solve_holes(part, hole_defs, inst_id, i, n, L, Wd, T, frame, values,
+                 joint_vals, instances_by_part, inst_by_id, errors):
+    """مختصات محلی هر سوراخ طبق وضعیتش (§۷-۲) + تبدیل به جهان.
+
+    hole_defs = تعاریف مؤثر همین نمونه: سوراخ‌های مشترک قطعه (با
+    بازنویسی rule/ref از hole_rules نمونه) + سوراخ‌های اختصاصی نمونه.
+    مختصات محلی مبناست؛ جهان فقط محاسبه می‌شود (هرگز جایگزین ذخیره نه)."""
     ns = {**values, 'i': float(i), 'n': float(n), 'L': L, 'Wd': Wd, 'T': T}
     out = []
-    for h in part.holes:
-        where = f'parts[{part.id}].holes[{h.k}]'
+    for h, level in hole_defs:
+        # مکان خطا: سوراخ مشترک / بازنویسی قاعده روی نمونه / سوراخ اختصاصی
+        if level == 'spec':
+            where = f'parts[{part.id}].holes[{h.k}]'
+        elif level == 'rule':
+            where = (f'parts[{part.id}].instances[{inst_id}]'
+                    f'.hole_rules[{h.k}]')
+        else:
+            where = (f'parts[{part.id}].instances[{inst_id}]'
+                     f'.extra_holes[{h.k}]')
         x = y = None
         if h.rule == 'fixed':
             x, y = float(h.x), float(h.y)
@@ -242,8 +286,9 @@ def _solve_holes(part, i, n, L, Wd, T, frame, values, joint_vals,
             if h.rule == 'joint':
                 target = joint_vals.get(h.ref.get('joint'))
             else:
-                ref = _single_instance(instances_by_part, h.ref.get('part'),
-                                       f'{where}.ref.part', errors)
+                ref = _resolve_instance(
+                    instances_by_part, inst_by_id, h.ref.get('part'),
+                    h.ref.get('inst'), f'{where}.ref.part', errors)
                 if ref is not None:
                     fr = ref['frame']
                     axi = AXIS_IDX[h.ref.get('axis')]
@@ -288,16 +333,23 @@ def _solve_holes(part, i, n, L, Wd, T, frame, values, joint_vals,
             end_x=_ev_opt(h.end_x, ns, f'{where}.end_x', errors),
             end_y=_ev_opt(h.end_y, ns, f'{where}.end_y', errors),
             tag=h.tag or (h.ref.get('joint') if h.rule == 'joint' else ''),
+            through=h.through,
+            src=h.src,
         )
         w = hole_world(frame, sh)
         w['k'] = h.k
         w['rule'] = h.rule
+        w['through'] = h.through
+        w['src'] = h.src
         out.append(w)
     return out
 
 
-def _solve_joints(bp: Blueprint, instances_by_part, errors):
+def _solve_joints(bp: Blueprint, instances_by_part, inst_by_id, errors):
     """فاصلهٔ جفت‌شدن هر اتصال: ورود پایه تا خط محور کانال (§۷-۱).
+
+    v2 (اصلاح حیاتی ۱): هر سر اتصال به «نمونهٔ مشخص» می‌چسبد —
+    joints[].a/b.inst؛ قطعهٔ چندنمونه دیگر اتصال‌پذیری‌اش مسدود نیست.
 
     r84 (ایراد ۳ بازبینی): همهٔ سوراخ‌های سرِ کانال (فهرست holes کنار
     hole اصلی) باید روی محور کانال باشند — جابه‌جایی/حذف سرِ پیچ هم
@@ -306,10 +358,12 @@ def _solve_joints(bp: Blueprint, instances_by_part, errors):
     out = []
     for j in bp.joints:
         where = f'joints[{j.id}]'
-        ia = _single_instance(instances_by_part, j.a.get('part'),
-                              f'{where}.a.part', errors)
-        ib = _single_instance(instances_by_part, j.b.get('part'),
-                              f'{where}.b.part', errors)
+        ia = _resolve_instance(instances_by_part, inst_by_id,
+                               j.a.get('part'), j.a.get('inst'),
+                               f'{where}.a.part', errors)
+        ib = _resolve_instance(instances_by_part, inst_by_id,
+                               j.b.get('part'), j.b.get('inst'),
+                               f'{where}.b.part', errors)
         if ia is None or ib is None:
             continue
         ha = next((h for h in ia['holes'] if h.get('k') == j.a.get('hole')), None)
@@ -373,6 +427,11 @@ def solve(doc, given=None) -> dict:
 
     doc: دیکشنری نقشه (اول اعتبارسنجی می‌شود) یا Blueprint از پیش معتبر.
     given: مقادیر پارامتر (مثلاً {"H": 2200}) — جای expr می‌نشیند و clamp می‌شود.
+
+    v2: قطعه‌های دارای instances[] نمونه‌های صریح خودشان را می‌گیرند
+    (لنگر/جهت‌گیری/قواعد سوراخ هر نمونه مستقل)؛ بقیه مثل v1 از qty
+    مشتق می‌شوند. ابعاد (size) مالِ قطعهٔ پایه است و عبارت‌های آن
+    می‌توانند از i/n نمونه استفاده کنند.
     """
     if isinstance(doc, Blueprint):
         bp, errors = doc, []
@@ -391,19 +450,29 @@ def solve(doc, given=None) -> dict:
 
     instances = []
     instances_by_part = {}
+    inst_by_id = {}
+    hole_defs_of = {}          # id نمونه → [(Hole, سطح), …]
     loose_cursor = {'x': (bounds['w'] or 0.0) + 40.0}
     for part in bp.parts:
         where = f'parts[{part.id}]'
-        try:
-            n = eval_count(part.qty, values, cap=MAX_QTY) \
-                if isinstance(part.qty, str) else int(part.qty)
-        except ExprError as e:
-            errors.append({'where': f'{where}.qty', 'message': str(e)})
-            continue
-        if n <= 0:
-            warnings.append(f'قطعهٔ «{part.id}» تعداد صفر دارد؛ در این اندازه نیست')
-            continue
-        for i in range(n):
+        if part.instances:
+            # ── v2: نمونه‌های صریح — هر نمونه لنگر و جهت‌گیری خودش را دارد
+            n = len(part.instances)
+            specs = list(enumerate(part.instances))
+        else:
+            # ── v1: نمونه‌ها از qty مشتق می‌شوند (رفتار قبلی عیناً)
+            try:
+                n = eval_count(part.qty, values, cap=MAX_QTY) \
+                    if isinstance(part.qty, str) else int(part.qty)
+            except ExprError as e:
+                errors.append({'where': f'{where}.qty', 'message': str(e)})
+                continue
+            if n <= 0:
+                warnings.append(
+                    f'قطعهٔ «{part.id}» تعداد صفر دارد؛ در این اندازه نیست')
+                continue
+            specs = [(i, None) for i in range(n)]
+        for i, inst_spec in specs:
             ns = {**values, 'i': float(i), 'n': float(n)}
             L = _ev(part.size.get('L'), ns, f'{where}.size.L', errors)
             Wd = _ev(part.size.get('Wd'), ns, f'{where}.size.Wd', errors)
@@ -412,15 +481,62 @@ def solve(doc, given=None) -> dict:
                 errors.append({'where': where,
                                'message': 'ابعاد قطعه حل نشد یا نامثبت است'})
                 continue
-            orient = _orient_of(part, errors)
+            if inst_spec is not None:
+                anchor = inst_spec.anchor
+                orient = inst_spec.orient
+                if orient is None:
+                    if anchor.get('kind') == 'side' and anchor.get('side') \
+                            in _SIDE_ORIENT:
+                        orient = _SIDE_ORIENT[anchor['side']]
+                    elif anchor.get('kind') == 'loose':
+                        orient = _LOOSE_ORIENT
+                    else:
+                        errors.append({'where': f'{where}.instances'
+                                           f'[{inst_spec.id}].orient',
+                                       'message': 'جهت‌گیری نمونه معلوم نیست'})
+                        continue
+            else:
+                orient = _orient_of(part, errors)
+                anchor = part.anchor
             if orient is None:
                 continue
             size = box_size(orient['u'], L, orient['v'], Wd, orient['n6'], T)
             pos, kind = _place(part, i, n, L, Wd, T, size, orient, values,
-                               bounds, joint_vals, loose_cursor, errors)
+                               bounds, joint_vals, loose_cursor, errors,
+                               anchor=anchor)
             if pos is None:
                 continue
-            inst_id = part.id if n == 1 else f'{part.id}#{i + 1}'
+            if inst_spec is not None:
+                inst_id = inst_spec.id
+                status = inst_spec.status or part.status
+                origin = inst_spec.origin
+                # تعاریف مؤثر سوراخ‌ها: مشترک (با بازنویسی قاعده) + اختصاصی
+                defs = []
+                for h in part.holes:
+                    r = inst_spec.hole_rules.get(h.k)
+                    if r:
+                        hh = Hole(
+                            k=h.k, kind=h.kind, face=h.face, x=h.x, y=h.y,
+                            dia=h.dia, depth=h.depth, z=h.z, width=h.width,
+                            end_x=h.end_x, end_y=h.end_y,
+                            rule=r.get('rule', h.rule),
+                            ref=r.get('ref') if isinstance(r.get('ref'), dict)
+                            else dict(h.ref),
+                            tag=r.get('tag', h.tag),
+                            status=r.get('status', h.status),
+                            origin=r.get('origin', h.origin),
+                            through=h.through, src=h.src)
+                        defs.append((hh, 'rule'))
+                    else:
+                        defs.append((h, 'spec'))
+                for h in inst_spec.extra_holes:
+                    defs.append((h, 'extra'))
+                hole_defs_of[inst_id] = defs
+            else:
+                inst_id = part.id if n == 1 else f'{part.id}#{i + 1}'
+                status = part.status
+                origin = part.origin
+                hole_defs_of[inst_id] = [(h, 'spec') for h in part.holes]
             # r71 (ایراد ممیزی ۶): نام نمایشی نمونه‌های چندتایی یکتا می‌شود
             # (شناسهٔ پایدار id است؛ نام فقط برچسب — نام تکراری مانیفست و
             # panelByName در JS را تصادم می‌داد و داده از دست می‌رفت)
@@ -428,12 +544,12 @@ def solve(doc, given=None) -> dict:
             inst = {
                 'id': inst_id, 'part': part.id, 'i': i, 'n': n,
                 'name': name, 'role': part.role,
-                'status': part.status, 'origin': part.origin,
+                'status': status, 'origin': origin,
                 'L': L, 'Wd': Wd, 'T': T,
                 'size': [round(v, 2) for v in size],
                 'pos': [round(v, 2) for v in pos],
                 'u_hat': orient['u'], 'v_hat': orient['v'], 'n6': orient['n6'],
-                'anchor': {k: v for k, v in part.anchor.items()},
+                'anchor': {k: v for k, v in anchor.items()},
                 'source': dict(part.source), 'barcode': part.barcode,
                 'bom_part_id': part.bom_part_id, 'bom_row_id': part.bom_row_id,
                 'frame': Frame(inst_id, pos, size,
@@ -442,16 +558,18 @@ def solve(doc, given=None) -> dict:
             }
             instances.append(inst)
             instances_by_part.setdefault(part.id, []).append(inst)
+            inst_by_id[inst_id] = inst
 
     # سوراخ‌ها پس از همهٔ فریم‌ها (part_ref فقط به جعبهٔ قطعهٔ مرجع نیاز دارد)
     for inst in instances:
         part = next(p for p in bp.parts if p.id == inst['part'])
-        inst['holes'] = _solve_holes(part, inst['i'], inst['n'],
+        inst['holes'] = _solve_holes(part, hole_defs_of.get(inst['id'], []),
+                                     inst['id'], inst['i'], inst['n'],
                                      inst['L'], inst['Wd'], inst['T'],
                                      inst['frame'], values, joint_vals,
-                                     instances_by_part, errors)
+                                     instances_by_part, inst_by_id, errors)
 
-    joints = _solve_joints(bp, instances_by_part, errors)
+    joints = _solve_joints(bp, instances_by_part, inst_by_id, errors)
     v_errors, v_warnings = validate_solved(instances, joints, bp, values,
                                            bounds, joint_vals)
     errors.extend(v_errors)
