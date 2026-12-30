@@ -11,6 +11,7 @@
   loose دست‌نخورده می‌ماند.
 """
 
+import json
 import shutil
 import tempfile
 from pathlib import Path
@@ -198,3 +199,62 @@ class IdenticalFilesGroupingTest(TestCase):
         self.assertEqual(len({i['id'] for i in insts}), 2)
         # گزارش: هیچ نمونهٔ مازادی ساخته نشد (فایل‌ها خودشان دو تا بودند)
         self.assertEqual(report.get('extra_instances'), [])
+
+
+class EditorRoundTripV2Test(TestCase):
+    """سند v2 (با instances[]) از API ویرایشگر بی‌راند‌تریک می‌شود.
+
+    ویرایشگر سند را می‌گیرد، هدفمند تغییر می‌دهد و همان را پس می‌دهد؛
+    کلیدهای ناشناخته (instances) باید زنده بمانند و ذخیره/پیش‌نمایش
+    بدون خطای اسکیما کار کند."""
+
+    def setUp(self):
+        self.tmp = _tmp_copy('dayan32')
+        with override_settings(DR_SOURCE_DIR=str(self.tmp)):
+            p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32')
+        ProductBOM.objects.filter(product=p, part__f3=SHELF_BC)\
+            .update(quantity=3)
+        with override_settings(DR_SOURCE_DIR=str(self.tmp)):
+            bootstrap_product_blueprint(p)
+        self.product = p
+        from django.contrib.auth.models import User
+        self.user = User.objects.create_superuser('rt', 'r@b.c', 'x')
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_get_preview_save_roundtrip(self):
+        from django.test import Client
+        from django.urls import reverse
+        c = Client()
+        c.force_login(self.user)
+        # GET سند ویرایش
+        r = c.get(reverse('product_geometry_edit', args=[self.product.pk]))
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertTrue(body['ok'])
+        doc = body['doc']
+        part = next(p for p in doc['parts'] if p.get('barcode') == SHELF_BC)
+        self.assertEqual(len(part['instances']), 3)
+        # پیش‌نمایش همان سند (دور کامل مثل ویرایشگر)
+        r = c.post(reverse('product_geometry_edit_preview',
+                           args=[self.product.pk]),
+                   data=json.dumps({'doc': doc, 'given': {}}),
+                   content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()['ok'], r.json().get('errors'))
+        # ذخیره همان سند با base_revision
+        r = c.post(reverse('product_geometry_edit_save',
+                           args=[self.product.pk]),
+                   data=json.dumps({'doc': doc, 'base_revision':
+                                    body['revision']}),
+                   content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        saved = r.json()
+        self.assertTrue(saved['ok'], saved.get('schema_errors'))
+        self.assertEqual(saved['schema_errors'], [])
+        # نمونه‌ها زنده‌اند
+        from geometry.services import draft_revision
+        doc2 = draft_revision(self.product).data
+        part2 = next(p for p in doc2['parts'] if p.get('barcode') == SHELF_BC)
+        self.assertEqual(len(part2['instances']), 3)
