@@ -813,6 +813,33 @@ def _parse_constraints(raw, parts, param_names, errors):
         if kind not in CONSTRAINT_KINDS:
             _err(errors, f'{where}.kind', 'نوع قید شناخته نمی‌شود')
             continue
+        # ── قید محرک (driving): هندسه را جابه‌جا می‌کند، نه فقط اعتبارسنجی ──
+        # پیش‌فرض غایب/false = فقط اعتبارسنج (رفتار اسناد v1 عیناً).
+        driving = c.get('driving', False)
+        drive_side = c.get('drive')
+        if driving not in (True, False):
+            _err(errors, f'{where}.driving', 'driving باید true/false باشد')
+            driving = False
+        if drive_side is not None and drive_side not in ('a', 'b'):
+            _err(errors, f'{where}.drive', 'drive باید a یا b باشد')
+            drive_side = None
+        if driving:
+            if kind in ('equal', 'between'):
+                _err(errors, f'{where}.driving',
+                     'این قید کم‌تعیین است (یک معادله، چند مجهول) و نمی‌تواند '
+                     'محرک باشد؛ فقط پس از حل اعتبارسنجی می‌شود')
+                driving = False
+            elif kind in ('flush', 'symmetry') and drive_side is None:
+                _err(errors, f'{where}.drive',
+                     'قید محرک باید بگوید کدام طرف جابه‌جا می‌شود (a یا b)')
+                driving = False
+            elif kind == 'equal_spacing':
+                of_ = c.get('of')
+                if not isinstance(of_, list) or len(of_) < 3:
+                    _err(errors, f'{where}.driving',
+                         'قید محرکِ فاصلهٔ مساوی دست‌کم سه نمونه می‌خواهد '
+                         '(دو لنگر بیرونی + دست‌کم یک نمونهٔ آزاد)')
+                    driving = False
         data = {}
         if kind == 'flush':
             for f in ('a', 'b'):
@@ -899,6 +926,10 @@ def _parse_constraints(raw, parts, param_names, errors):
                 if about is not None:
                     _check_names(about, param_names, f'{where}.about', errors)
                 data = {'of': of, 'axis': axis, 'about': about}
+        if driving:
+            data['driving'] = True
+            if drive_side is not None:
+                data['drive'] = drive_side
         out.append(Constraint(kind=kind, data=data))
     return out
 
