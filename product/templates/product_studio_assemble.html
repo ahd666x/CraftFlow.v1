@@ -66,9 +66,13 @@
       {% if not geometry_card.approved_number %}
         <span class="badge bg-warning text-dark">نقشه فقط پیش‌نویس است — هنوز تأیید نشده</span>
       {% elif geometry_card.published %}
-        <span class="badge bg-success">تأییدشده و منتشرشده در فروشگاه{% if geometry_card.approved_number %} · بازنگری {{ geometry_card.approved_number }}{% endif %}</span>
+        <span class="badge bg-success">منتشرشده در فروشگاه{% if geometry_card.published_number %} · بازنگری {{ geometry_card.published_number }}{% endif %}</span>
       {% else %}
         <span class="badge bg-info text-dark">تأییدشده اما منتشرنشده{% if geometry_card.approved_number %} · بازنگری {{ geometry_card.approved_number }}{% endif %}</span>
+      {% endif %}
+      {# r83 (ایراد ۱): تأیید نسخهٔ جدید نمایش فروشگاه را عوض نمی‌کند #}
+      {% if geometry_card.republish_hint %}
+        <span class="badge bg-warning text-dark">نسخهٔ تأییدشدهٔ جدید (بازنگری {{ geometry_card.approved_number }}) منتشر نشده — فروشگاه هنوز بازنگری {{ geometry_card.published_number }} را نشان می‌دهد</span>
       {% endif %}
       {% if geometry_card.draft_number %}
         <span class="badge bg-info text-dark">پیش‌نویس بازنگری {{ geometry_card.draft_number }} در حال نمایش</span>
@@ -145,6 +149,16 @@
                   onclick="return confirm('محصول از نمایش فروشگاه خارج شود؟ نقشه حذف نمی‌شود.');">
             خروج از فروشگاه</button>
         </form>
+          {# r83: تأیید نسخهٔ جدید، نمایش را عوض نمی‌کند — انتشار مجدد صریح #}
+          {% if geometry_card.republish_hint %}
+          <form method="post" action="{% url 'product_geometry_publish' product.id %}" class="d-inline">
+            {% csrf_token %}
+            <input type="hidden" name="on" value="1">
+            <button type="submit" class="btn btn-sm btn-success"
+                    onclick="return confirm('نسخهٔ تأییدشدهٔ جدید (بازنگری {{ geometry_card.approved_number }}) جای نسخهٔ منتشرشده فعلی در فروشگاه بگیرد؟');">
+              انتشار مجدد (نسخهٔ جدید)</button>
+          </form>
+          {% endif %}
         {% else %}
         <form method="post" action="{% url 'product_geometry_publish' product.id %}" class="d-inline">
           {% csrf_token %}
@@ -593,6 +607,7 @@ function geoApproveSubmit(form) {
   {% if geometry_mode %}
   window.__GEO_PUB_STATE__ = {{ geometry_card.published|yesno:'true,false,false' }};
   window.__GEO_PUB_APPROVED__ = {% if geometry_card.approved_number %}true{% else %}false{% endif %};
+  window.__GEO_PUB_REV__ = {{ geometry_card.published_number|default:'null' }};
   window.__GEO_EDIT_URL__ = "{% url 'product_geometry_edit' product.id %}";
   window.__GEO_PREVIEW_URL__ = "{% url 'product_geometry_edit_preview' product.id %}";
   window.__GEO_SAVE_URL__ = "{% url 'product_geometry_edit_save' product.id %}";

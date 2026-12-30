@@ -52,6 +52,13 @@ class ProductDefinition(models.Model):
         help_text='لایهٔ نگاشت مدل ظاهری (SketchUp/OBJ) به نمونه‌های نقشه — '
                   'گزارش پوشش و دریفت؛ حل‌کننده منبع حقیقت می‌ماند',
     )
+    published = models.ForeignKey(
+        'GeometryRevision', null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='+', verbose_name='نسخهٔ منتشرشده در فروشگاه',
+        help_text='انتشار، نسخهٔ تأییدشدهٔ زمان انتشار را پین می‌کند؛ '
+                  'تأیید نسخهٔ جدید، نمایش فروشگاه را بی‌اجازه عوض نمی‌کند — '
+                  'برای نمایش نسخهٔ جدید، انتشار مجدد لازم است',
+    )
     updated_at = models.DateTimeField(auto_now=True, verbose_name='به‌روزشده')
 
     class Meta:

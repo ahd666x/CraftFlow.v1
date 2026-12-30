@@ -9,6 +9,7 @@ import copy
 
 from django.test import TestCase
 
+from geometry.core.solve import solve
 from geometry.services import (RevisionError, approve_revision,
                                clear_draft, draft_revision,
                                approved_revision, get_definition,
@@ -89,8 +90,9 @@ class RevisionLifecycleTest(TestCase):
         self.assertEqual(r3.parent, r1)
         self.assertEqual(r3.number, 3)
         self.assertEqual(approved_revision(self.p), r3)
-        # دادهٔ هدف عیناً فعال شد
-        res = solve_approved(self.p)
+        # دادهٔ هدف عیناً فعال شد (نسخهٔ تأییدشدهٔ فعال)
+        from geometry.core.solve import solve as _solve
+        res = _solve(approved_revision(self.p).data)
         self.assertEqual(res['params']['shelf1_y'], 484.0)
         # تاریخچه دست‌نخورده
         self.assertEqual(len(revision_list(self.p)), 3)

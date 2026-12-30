@@ -103,8 +103,27 @@ def unapproved_items_of(product):
     from geometry.services import approved_revision, draft_revision, \
         unapproved_items
     rev = draft_revision(product) or approved_revision(product)
-    _errors, (parts, _joints) = unapproved_items(rev)
+    _errors, (parts, _joints, _holes) = unapproved_items(rev)
     return parts
+
+
+def approve_all_ambiguities(client, url, product):
+    """تأیید همهٔ قطعه‌ها و سوراخ‌های مبهم از مسیر API — مثل دکمهٔ
+    «تأیید همه» استودیو (r83: سوراخ‌ها هم جزو آیتم‌ها هستند)."""
+    from geometry.services import approved_revision, draft_revision, \
+        unapproved_items
+    rev = draft_revision(product) or approved_revision(product)
+    _e, (parts, _joints, holes) = unapproved_items(rev)
+    if parts:
+        r = client.post(url, data=json.dumps(
+            {'kind': 'part', 'ids': [pid for pid, _ in parts]}),
+            content_type='application/json')
+        assert _get_doc(r)['ok']
+    if holes:
+        r = client.post(url, data=json.dumps(
+            {'kind': 'hole', 'ids': [hid for hid, _ in holes]}),
+            content_type='application/json')
+        assert _get_doc(r)['ok']
 
 
 class ManualJointFixMandatoryTest(TestCase):
@@ -183,10 +202,16 @@ class ManualJointFixMandatoryTest(TestCase):
         self.assertTrue(all('proposed' in e['message'] for e in errors),
                         errors)
         # تأیید آیتم‌های مبهم باقی‌مانده (جریان ویرایشگر) + فعال‌سازی
+        # r83: سوراخ‌های مبهم هم تأیید می‌شوند (ایراد ۲ بازبینی)
         approve_blueprint_items(
             p2, 'part',
             [pid for pid, _ in
              unapproved_items_of(Product.objects.get(pk=self.p.pk))])
+        from geometry.services import unapproved_items as _ui
+        _e, (_ps, _js, _hs) = _ui(draft_revision(p2))
+        if _hs:
+            approve_blueprint_items(
+                p2, 'hole', [hid for hid, _ in _hs])
         p3 = Product.objects.get(pk=self.p.pk)
         approve_revision(p3, draft_revision(p3))
         files, manifest, errors = machine_files_for(
@@ -413,9 +438,24 @@ class ApproveItemTest(TestCase):
         self.assertEqual(self._n_rev(), 1)
 
     def test_full_approval_opens_production_gate(self):
-        """تأیید همهٔ آیتم‌های مبهم + تأیید بازنگری → خروجی ماشین آزاد."""
+        """تأیید همهٔ آیتم‌های مبهم + تأیید بازنگری → خروجی ماشین آزاد.
+
+        r83: سوراخ‌های مبهم هم جزو آیتم‌ها هستند (ایراد ۲ بازبینی) — تا
+        همهٔ قطعه/اتصال/سوراخ تأیید نشوند، گره باز نمی‌شود."""
         self._post('part', ['p_shelf2', 'p_shelf3', 'p_door', 'p_loose1'])
         self.assertEqual(self._n_rev(), 2)
+        # همهٔ اتصال‌ها و سوراخ‌های مبهم را هم تأیید می‌کنیم (مثل کاری که
+        # دکمهٔ «تأیید همه» استودیو می‌کند)
+        from geometry.services import unapproved_items
+        p_fresh = _fresh(self.p)
+        _e, (parts, joints, holes) = unapproved_items(
+            draft_revision(p_fresh))
+        self.assertTrue(holes)      # سوراخ مبهم هست و باید تأیید شود
+        r = self._post('hole', [hid for hid, _ in holes])
+        data = _get_doc(r)
+        self.assertTrue(data['ok'])
+        self.assertEqual(data['approved'], len(holes))
+        self.assertEqual(data['unapproved_holes'], [])
         p_fresh = _fresh(self.p)
         self.assertIsNone(approved_revision(p_fresh))   # هنوز تأییدنشده
         self.assertIsNone(machine_files_for(p_fresh))   # نسخهٔ تأییدشده نیست
@@ -427,3 +467,38 @@ class ApproveItemTest(TestCase):
         self.assertEqual(errors, [])
         self.assertTrue(files)   # گره باز شد — خروجی تولید می‌شود
         self.assertTrue(manifest['connections'])
+
+    def test_proposed_hole_blocks_approve_and_production(self):
+        """r83 (ایراد ۲ بازبینی): سوراخ مبهم گرهٔ تأیید و تولید را می‌بندد.
+
+        بدون تأیید صریح سوراخ: approve رد می‌شود؛ با اوررایدِ دارای دلیل
+        نسخه فعال می‌شود اما خروجی ماشین همچنان بسته می‌ماند تا سوراخ
+        صریحاً تأیید شود."""
+        from geometry.services import (RevisionError, approve_revision,
+                                       unapproved_items)
+        p_fresh = _fresh(self.p)
+        with self.assertRaises(RevisionError) as ctx:
+            approve_revision(p_fresh, draft_revision(p_fresh))
+        self.assertIn('سوراخ', str(ctx.exception))
+        self.assertIsNone(approved_revision(p_fresh))
+        # اورراید مدیریتی با دلیل صریح: نسخه فعال می‌شود (رد ممیزی ثبت
+        # می‌شود) اما خروجی ماشین بسته می‌ماند (r68 — گره مستقل)
+        approve_revision(p_fresh, draft_revision(p_fresh),
+                         override_reason='تأیید موقت برای تست اورراید')
+        self.assertIsNotNone(approved_revision(p_fresh))
+        outcome = machine_files_for(_fresh(self.p))
+        self.assertIsNone(outcome[0])       # فایلی تولید نشد
+        self.assertTrue(outcome[2])        # خطاهای گره (سوراخ مبهم)
+        where = [e['where'] for e in outcome[2]]
+        self.assertTrue(any('.holes[' in w for w in where), where)
+        # تأیید همهٔ سوراخ‌ها + قطعه‌ها → گره تولید باز می‌شود
+        self._post('part', ['p_shelf2', 'p_shelf3', 'p_door', 'p_loose1'])
+        p_fresh = _fresh(self.p)
+        _e, (parts, joints, holes) = unapproved_items(
+            draft_revision(p_fresh))
+        self._post('hole', [hid for hid, _ in holes])
+        p_fresh = _fresh(self.p)
+        approve_revision(p_fresh, draft_revision(p_fresh))
+        outcome = machine_files_for(_fresh(self.p))
+        self.assertIsNotNone(outcome[0])
+        self.assertEqual(outcome[2], [])

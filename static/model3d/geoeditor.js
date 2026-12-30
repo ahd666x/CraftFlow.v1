@@ -31,7 +31,7 @@ if (!window.__GEO_EDIT_URL__) {
 }
 
 /* ── وضعیت ─────────────────────────────────────────────────────────── */
-let state = null;          // {doc, shown, revision, unapproved_parts, unapproved_joints}
+let state = null;          // {doc, shown, revision, unapproved_parts, unapproved_joints, unapproved_holes}
 let payload = INITIAL_PAYLOAD;   // پیلود جاری صحنه (آرشیو/بازنگری یا پیش‌نمایش)
 let selPart = null;         // شناسهٔ قطعهٔ انتخاب‌شده (doc)
 let selJoint = null;        // شناسهٔ اتصال انتخاب‌شده (doc)
@@ -371,7 +371,8 @@ function updateCounts() {
   const dirtyB = document.getElementById('geo-dirty');
   dirtyB.hidden = !dirty;
   const nPend = (state?.unapproved_parts?.length || 0) +
-    (state?.unapproved_joints?.length || 0);
+    (state?.unapproved_joints?.length || 0) +
+    (state?.unapproved_holes?.length || 0);
   const pendB = document.getElementById('geo-tab-pend');
   if (pendB) { pendB.hidden = nPend === 0; pendB.textContent = toFa(nPend); }
   updateStatusBar();
@@ -418,11 +419,14 @@ function updateStatusBar() {
   set('geo-sb-params', nChanged ? `${toFa(nChanged)} پارامتر ویرایش‌شده` : null,
       'bg-warning text-dark');
   set('geo-sb-dirty', dirty ? 'تغییرات ذخیره‌نشده' : null, 'bg-info text-dark');
-  // وضعیت انتشار — از متغیر قالب
+  // وضعیت انتشار — نسخهٔ پین‌شده (r83): تأیید نسخهٔ جدید نمایش را عوض نمی‌کند
   const pub = window.__GEO_PUB_STATE__ === true;
-  const noApproved = window.__GEO_PUB_APPROVED__ === false;
-  set('geo-sb-pub', pub ? 'فروشگاه: نمایش فعال' : 'فروشگاه: خارج از نمایش',
-      pub ? 'bg-success' : (noApproved ? 'bg-secondary' : 'bg-warning text-dark'));
+  const pubRev = window.__GEO_PUB_REV__ || null;
+  set('geo-sb-pub',
+      pub && pubRev ? `فروشگاه: بازنگری #${toFa(pubRev)} منتشرشده`
+      : (pub ? 'فروشگاه: نمایش فعال (بدون نسخهٔ پین‌شده)'
+             : 'فروشگاه: خارج از نمایش'),
+      pub && pubRev ? 'bg-success' : 'bg-warning text-dark');
 }
 
 /* پارامترهای ویرایش‌شدهٔ ذخیره‌نشده (§۹: «کدام پارامتر تغییر کرده؟») */
@@ -630,7 +634,7 @@ async function approveItems(kind, ids) {
     rebuildScene();
     showErrors([{
       where: '', message: r.data.approved
-        ? `${toFa(r.data.approved)} آییم تأیید شد و بازنگری #${toFa(r.data.revision)} ساخته شد — تغییرات ذخیره‌نشدهٔ سند واگذار شد.`
+        ? `${toFa(r.data.approved)} آیتم تأیید شد و بازنگری #${toFa(r.data.revision)} ساخته شد — تغییرات ذخیره‌نشدهٔ سند واگذار شد.`
         : 'این شناسه‌ها در وضعیت مبهم نبودند؛ چیزی تغییر نکرد.',
     }], 'ok');
   } else {
@@ -840,6 +844,9 @@ function selectPart(id) {
 
 function _holeRowHtml(h, idx, pid) {
   const isGroove = h.kind === 'groove';
+  /* r83 (ایراد ۲ بازبینی): سوراخ proposed هم گرهٔ تأیید صریح دارد —
+     شناسهٔ سرور «part_id/k» است. */
+  const pend = unapprovedIds(state.unapproved_holes).has(`${pid}/${h.k}`);
   return `
   <div class="border rounded p-2 mb-2" data-geo-hole="${idx}">
     <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
@@ -847,6 +854,11 @@ function _holeRowHtml(h, idx, pid) {
              data-hf="__k" value="${h.k}" title="شناسهٔ پایدار سوراخ — تغییر کنترل‌شده با به‌روزرسانی ارجاع‌های اتصال"
              data-err-where="parts[${pid}].holes[${h.k}].k">
       <span class="badge bg-light text-dark">${RULE_FA[h.rule || 'fixed'] || h.rule}</span>
+      ${pend
+        ? '<span class="badge bg-warning text-dark">سوراخ پیشنهادی</span>' +
+          '<button type="button" class="btn btn-sm btn-outline-success" data-geo-hole-ok="1" ' +
+          'title="تأیید این سوراخ"><i class="bi bi-check2"></i> تأیید</button>'
+        : '<span class="badge bg-success">تأییدشده</span>'}
       <select class="form-select form-select-sm w-auto" data-hf="kind">
         ${HOLE_KIND_OPTS.map(([v, t]) =>
           `<option value="${v}"${h.kind === v ? ' selected' : ''}>${t}</option>`).join('')}
@@ -949,6 +961,15 @@ function _wireHoleInputs(host, p) {
       p.holes.splice(Number(b.dataset.geoHoleDel), 1);
       renderPartEditor();
       markDirty();
+    });
+  });
+  /* r83: تأیید تک‌سوراخ — همان مسیر approveItems با kind=hole و شناسهٔ
+     «part_id/k» (بازنگری item_ok؛ سند تغییرات ذخیره‌نشده واگذار می‌شود). */
+  host.querySelectorAll('[data-geo-hole-ok]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const idx = Number(b.closest('[data-geo-hole]')?.dataset.geoHole);
+      const h = holes[idx];
+      if (h) approveItems('hole', [`${p.id}/${h.k}`]);
     });
   });
 }
@@ -1105,6 +1126,7 @@ function renderPartEditor() {
     p.holes.push({
       k: `h_new_${n}`, kind: 'drill', face: '6', rule: 'fixed',
       x: 50, y: 50, dia: 8, depth: 12, origin: 'manual',
+      status: 'proposed',   // r83: سوراخ تازه تا تأیید صریح طراح مبهم است
     });
     renderPartEditor();
     markDirty();

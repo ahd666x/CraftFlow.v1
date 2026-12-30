@@ -39,6 +39,43 @@ def approved_revision(product) -> GeometryRevision | None:
     return defn.approved
 
 
+def published_revision(product) -> GeometryRevision | None:
+    """نسخهٔ منتشرشده در فروشگاه — پین‌شده در زمان انتشار.
+
+    بازبینی r83 (ایراد ۱ کاربر): فروشگاه نباید «نسخهٔ تأییدشدهٔ فعال» را
+    بخواند؛ وگرنه تأیید نسخهٔ جدید، نمایش فروشگاه را بی‌انتشارِ صریح عوض
+    می‌کند. انتشار، همان نسخهٔ تأییدشدهٔ لحظهٔ انتشار را پین می‌کند."""
+    defn = getattr(product, 'geometry_def', None)
+    if defn is None or defn.published_id is None:
+        return None
+    return defn.published
+
+
+def set_published(product, on: bool, user=None, repin=True) -> None:
+    """انتشار/خروج — فقط از نسخهٔ تأییدشده (§۲)؛ رویداد ثبت می‌شود.
+
+    انتشار (repin=True): published ← نسخهٔ تأییدشدهٔ فعلی (پین تازه).
+    فعال‌سازی مجدد (repin=False، مثل toggle بعد از خروج): همان نسخهٔ
+    پین‌شده قبلی نشان داده می‌شود — جابه‌جایی به نسخهٔ تازه فقط با
+    انتشار صریح. خروج: نمایش خاموش؛ پین نگه داشته می‌شود."""
+    defn = get_definition(product)
+    if on:
+        if defn.published_id is not None and not repin:
+            pass            # همان نسخهٔ پین‌شده دوباره نمایش می‌یابد
+        elif defn.approved_id is None:
+            raise RevisionError(
+                'انتشار ممکن نیست: نسخهٔ تأییدشده‌ای فعال نیست؛ ابتدا '
+                'پیش‌نویس را تأیید کنید.')
+        else:
+            defn.published = defn.approved
+            defn.save(update_fields=['published', 'updated_at'])
+    from product.models import Product
+    Product.objects.filter(pk=product.pk).update(model3d_enabled=on)
+    product.model3d_enabled = on      # نمونهٔ درون‌حافظه هم به‌روز شود
+    _log_event(defn, 'publish' if on else 'unpublish',
+               rev=defn.published if on else defn.approved, user=user)
+
+
 def draft_revision(product) -> GeometryRevision | None:
     defn = getattr(product, 'geometry_def', None)
     if defn is None or defn.draft_id is None:
@@ -115,12 +152,13 @@ def approve_revision(product, rev=None, user=None,
         raise RevisionError(
             'تأیید ممکن نیست؛ solve خطا دارد: '
             + '؛ '.join(e['message'] for e in res['errors'][:5]))
-    errors, (parts, joints) = unapproved_items(rev)
+    errors, (parts, joints, holes) = unapproved_items(rev)
     if errors and not override_reason:
         raise RevisionError(
             'تأیید ممکن نیست؛ این نسخه هنوز '
-            f'{len(parts)} قطعه و {len(joints)} اتصال تأییدنشده (proposed) '
-            'دارد. ابتدا از استودیو آیتم‌ها را تأیید کنید؛ برای تأیید با '
+            f'{len(parts)} قطعه، {len(joints)} اتصال و '
+            f'{len(holes)} سوراخ تأییدنشده (proposed) دارد. '
+            'ابتدا از استودیو آیتم‌ها را تأیید کنید؛ برای تأیید با '
             'این وضعیت، «دلیل اورراید» الزامی است. '
             + '؛ '.join(e['message'] for e in errors[:3]))
     defn.approved = rev
@@ -150,8 +188,8 @@ def rollback_revision(product, target: GeometryRevision,
     errors, _items = unapproved_items(target)
     if errors:
         raise RevisionError(
-            'بازگشت ممکن نیست؛ نسخهٔ هدف دارای قطعه/اتصال تأییدنشده '
-            '(proposed) است: '
+            'بازگشت ممکن نیست؛ نسخهٔ هدف دارای قطعه/اتصال/سوراخ '
+            'تأییدنشده (proposed) است: '
             + '؛ '.join(e['message'] for e in errors[:3]))
     doc = dict(target.data)
     number = _next_number(defn)
@@ -185,9 +223,11 @@ def revision_list(product):
 
 
 def solve_approved(product, given=None) -> dict | None:
-    """solve نسخهٔ تأییدشدهٔ فعال — این همان «منبع واحد» صفحات است (M3).
-    نسخهٔ تأییدشده نبود = None و صفحه به مسیر قدیمی برمی‌گردد."""
-    rev = approved_revision(product)
+    """solve نسخهٔ منتشرشدهٔ فروشگاه — «منبع واحد» نمایش مشتری (M3).
+
+    r83 (ایراد ۱): فروشگاه نسخهٔ «منتشرشده» را می‌خواند نه تأییدشدهٔ
+    فعال — تأیید نسخهٔ جدید نمایش را عوض نمی‌کند. منتشرشده نبود = None."""
+    rev = published_revision(product)
     if rev is None:
         return None
     return solve(rev.data, given)
@@ -283,11 +323,12 @@ def editor_state(product):
         return None
     rev, shown = base
     doc = copy.deepcopy(rev.data)
-    _errors, (parts, joints) = unapproved_items(rev)
+    _errors, (parts, joints, holes) = unapproved_items(rev)
     _, schema_errors = validate_blueprint(doc)
     return {
         'revision': rev, 'shown': shown, 'doc': doc,
         'unapproved_parts': parts, 'unapproved_joints': joints,
+        'unapproved_holes': holes,
         'schema_errors': schema_errors,
     }
 
@@ -341,18 +382,20 @@ def check_blueprint_extremes(doc, values):
 
 
 def approve_blueprint_items(product, kind, ids, user=None):
-    """تأیید آیتم‌به‌آیتم قطعه/اتصال مبهم (الزام ممیزی: تأیید صریح طراح).
+    """تأیید آیتم‌به‌آیتم قطعه/اتصال/سوراخ مبهم (الزام ممیزی: تأیید صریح طراح).
 
     مرز همان unapproved_items است: هر آیتمی که approved نیست (proposed یا
     بی‌وضعیت) با تأیید صریح طراح approved می‌شود؛ آیتم‌های تأییدشده لمس
     نمی‌شوند؛
+    سوراخ با شناسهٔ «part_id/k» تأیید می‌شود (r83 — ایراد ۲ بازبینی:
+    سوراخ تازهٔ ویرایشگر هم باید گرهٔ تأیید صریح داشته باشد)؛
     هر تغییر = بازنگری تازه با origin=item_ok و parent=مبنای ویرایش —
     اسنپ‌شات تغییرناپذیر و زنجیرهٔ ممیزی سالم. مبنای تغییر: پیش‌نویس اگر
     هست وگرنه نسخهٔ تأییدشده (حاصل، پیش‌نویس تازه می‌شود؛ نسخهٔ فعال
     هرگز لمس نمی‌شود).
     خروجی: (بازنگری، تعداد تأییدشده‌ها)."""
-    if kind not in ('part', 'joint'):
-        raise RevisionError('نوع آیتم فقط part یا joint است')
+    if kind not in ('part', 'joint', 'hole'):
+        raise RevisionError('نوع آیتم فقط part، joint یا hole است')
     base = editor_revision(product)
     if base is None:
         raise RevisionError('این محصول هنوز نقشهٔ هندسی ندارد')
@@ -362,15 +405,32 @@ def approve_blueprint_items(product, kind, ids, user=None):
     ids = {x for x in (ids or []) if isinstance(x, str)}
     if not ids:
         raise RevisionError('شناسه‌ای برای تأیید داده نشد')
-    key = 'parts' if kind == 'part' else 'joints'
     doc = copy.deepcopy(base_rev.data)
     changed = 0
-    for item in doc.get(key) or []:
-        # همان مرز unapproved_items: هر وضعیتی جز approved یعنی هنوز
-        # تأییدنشده (اسکیما وضعیت غایب را proposed می‌خواند)
-        if item.get('id') in ids and item.get('status') != 'approved':
-            item['status'] = 'approved'
-            changed += 1
+    if kind == 'hole':
+        # «part_id/k» → سوراخ k قطعهٔ part_id (همان قالبِ آیتم‌های
+        # unapproved_items)
+        wanted = {}
+        for x in ids:
+            if '/' not in x:
+                continue
+            pid, k = x.split('/', 1)
+            wanted.setdefault(pid, set()).add(k)
+        for p in doc.get('parts') or []:
+            for h in p.get('holes') or []:
+                if (p.get('id') in wanted
+                        and h.get('k') in wanted[p['id']]
+                        and h.get('status') != 'approved'):
+                    h['status'] = 'approved'
+                    changed += 1
+    else:
+        key = 'parts' if kind == 'part' else 'joints'
+        for item in doc.get(key) or []:
+            # همان مرز unapproved_items: هر وضعیتی جز approved یعنی هنوز
+            # تأییدنشده (اسکیما وضعیت غایب را proposed می‌خواند)
+            if item.get('id') in ids and item.get('status') != 'approved':
+                item['status'] = 'approved'
+                changed += 1
     if not changed:
         # هیچ‌کدام از شناسه‌ها proposed نبود — رکورد تازه یعنی اتلاف ممیزی
         return base_rev, 0
@@ -405,15 +465,22 @@ def blueprint_body_given(product, cm_values):
 
 
 def unapproved_items(rev):
-    """قطعه‌ها/اتصال‌های هنوز-تأییدنشدهٔ یک نقشه (الزام §۴ مأموریت).
+    """قطعه‌ها/اتصال‌ها/سوراخ‌های هنوز-تأییدنشدهٔ یک نقشه (الزام §۴ مأموریت).
 
-    خروجی: (خطاهای قابل‌نمایش، فهرست). قطعهٔ proposed یعنی تطبیقِ مبهم با BOM
-    (ابعادی/خانوادهٔ اشباع) — هویت قطعه در تولید قطعی نیست؛ اتصال proposed
-    یعنی تشخیص خودکارِ تأییدنشده. هیچ‌کدام حق ورود به خروجی ماشین را
-    ندارند (r68 — ایراد ممیزی ۳)."""
-    parts = [(p.get('id'), p.get('name') or p.get('id'))
-             for p in rev.data.get('parts') or []
-             if p.get('status') != 'approved']
+    خروجی: (خطاهای قابل‌نمایش، فهرست‌ها). قطعهٔ proposed یعنی تطبیقِ مبهم با
+    BOM؛ اتصال proposed یعنی تشخیص خودکارِ تأییدنشده؛ سوراخ proposed (مثل
+    سوراخ تازهٔ ویرایشگر) تا تأیید صریح طراح به خروجی ماشین راه نمی‌یابد
+    (r83 — ایراد ۲ بازبینی: پیش از این سوراخ‌ها از گره خارج بودند).
+    شناسهٔ سوراخ = «part_id/k»."""
+    parts, joints, holes = [], [], []
+    for p in rev.data.get('parts') or []:
+        pid = p.get('id')
+        if p.get('status') != 'approved':
+            parts.append((pid, p.get('name') or pid))
+        for h in p.get('holes') or []:
+            if h.get('status') != 'approved':
+                holes.append((f'{pid}/{h.get("k")}',
+                              f'{p.get("name") or pid} · سوراخ {h.get("k")}'))
     joints = [(j.get('id'), j.get('desc') or j.get('id'))
               for j in rev.data.get('joints') or []
               if j.get('status') != 'approved']
@@ -428,7 +495,13 @@ def unapproved_items(rev):
                        'message': f'اتصال {jid} «{desc}» هنوز تأیید نشده '
                                   '(proposed) — پیش از تولید فایل، از '
                                   'استودیو تأییدش کنید'})
-    return errors, (parts, joints)
+    for hid, name in holes:
+        pid, k = hid.split('/', 1)
+        errors.append({'where': f'parts[{pid}].holes[{k}]',
+                       'message': f'سوراخ {k} در «{name.rsplit(" · ", 1)[0]}» '
+                                  'هنوز تأیید نشده (proposed) — پیش از تولید '
+                                  'فایل، از استودیو تأییدش کنید'})
+    return errors, (parts, joints, holes)
 
 
 def machine_files_for(product, given=None):

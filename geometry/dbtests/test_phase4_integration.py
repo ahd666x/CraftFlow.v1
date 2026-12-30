@@ -311,6 +311,109 @@ class MachineFilesTest(TestCase):
         r = self.client.get(reverse('product_drillgen_manifest', args=[p2.pk]))
         self.assertEqual(r.json()['manifest']['family'], 'dayan32')
 
+    def test_proposed_hole_blocks_machine_output_mandatory(self):
+        """تست اجباری (r83 — ایراد ۲ بازبینی): سوراخ proposed از گره خارج نیست.
+
+        سوراخ تازهٔ ویرایشگر به‌طور پیش‌فرض proposed است؛ (۱) تأیید بازنگری
+        بدون اورراید رد می‌شود؛ (۲) خروجی ماشینِ نسخهٔ فعالِ دارای سوراخ
+        مبهم (تأییدشده با اوررایدِ دارای دلیل) بسته می‌ماند؛ (۳) تأیید
+        صریح همان سوراخ («part_id/k») گره را باز می‌کند. پیش از این فقط
+        قطعه/اتصال کنترل می‌شد و سوراخ مبهم به خروجی راه می‌یافت."""
+        import copy
+        from geometry.services import (RevisionError, approve_blueprint_items,
+                                       approve_revision, draft_revision,
+                                       save_revision, unapproved_items)
+        doc = copy.deepcopy(approved_revision(self.p).data)
+        part = doc['parts'][0]
+        part['holes'].append({
+            'k': 'h_new_1', 'kind': 'drill', 'face': '6', 'rule': 'fixed',
+            'x': 50, 'y': 50, 'dia': 8, 'depth': 12, 'origin': 'manual',
+            'status': 'proposed',
+        })
+        save_revision(self.p, doc, origin='manual')
+        # (۱) گرهٔ تأیید: بدون اورراید رد می‌شود و نسخهٔ فعال عوض نمی‌شود
+        with self.assertRaises(RevisionError) as ctx:
+            approve_revision(self.p, draft_revision(self.p))
+        self.assertIn('سوراخ', str(ctx.exception))
+        self.assertNotIn(
+            'h_new_1',
+            (approved_revision(self.p).data['parts'][0]['holes'][-1]
+             .get('k') or ''))
+        # نسخهٔ فعال سالم است → خروجی ماشین همچنان کار می‌کند (اثر پیش‌نویس
+        # مبهم بر تولید صفر است)
+        self._files_for()
+        # (۲) اوررایدِ دارای دلیل نسخه را فعال می‌کند اما گرهٔ تولید مستقل
+        # است (r68): سوراخ مبهم → بدون فایل
+        approve_revision(self.p, draft_revision(self.p),
+                         override_reason='تأیید موقت با سوراخ در بازبینی')
+        errors, (parts, joints, holes) = unapproved_items(
+            approved_revision(self.p))
+        self.assertEqual((len(parts), len(joints)), (0, 0))
+        self.assertEqual(len(holes), 1)
+        self.assertEqual(holes[0][0], f"{part['id']}/h_new_1")
+        self.assertIn('h_new_1', holes[0][1])
+        self.assertIn('parts[%s].holes[h_new_1]' % part['id'],
+                      [e['where'] for e in errors])
+        outcome = machine_files_for(self.p)
+        self.assertIsNone(outcome[0])
+        self.assertTrue(outcome[2])
+        # (۳) تأیید صریح همان سوراخ گره را باز می‌کند
+        rev, n = approve_blueprint_items(
+            self.p, 'hole', [f"{part['id']}/h_new_1"])
+        self.assertEqual(n, 1)
+        approve_revision(self.p, rev)
+        errors2, lists2 = unapproved_items(approved_revision(self.p))
+        self.assertEqual((errors2, lists2), ([], ([], [], [])))
+        files, manifest = self._files_for()
+        self.assertIn('melamin.CUT', files)
+
+    def test_approve_item_endpoint_accepts_hole_kind(self):
+        """API تأیید آیتم با kind=hole و شناسهٔ «part_id/k» (r83)."""
+        import copy
+        from geometry.services import approve_revision, draft_revision, \
+            save_revision
+        doc = copy.deepcopy(approved_revision(self.p).data)
+        part = doc['parts'][0]
+        part['holes'].append({
+            'k': 'h_door_pin', 'kind': 'drill', 'face': '6', 'rule': 'fixed',
+            'x': 60, 'y': 60, 'dia': 5, 'depth': 10, 'origin': 'manual',
+            'status': 'proposed',
+        })
+        save_revision(self.p, doc, origin='manual')
+        _admin(self.client)
+        # تأیید بازنگری با اورراید تا نسخهٔ فعالِ دارای سوراخ مبهم ساخته
+        # شود؛ گرهٔ تولید باید بسته بماند
+        approve_revision(self.p, draft_revision(self.p),
+                         override_reason='برای تست API سوراخ')
+        self.assertIsNone(machine_files_for(self.p)[0])
+        r = self.client.post(
+            reverse('product_geometry_approve_item', args=[self.p.pk]),
+            data=json.dumps({'kind': 'hole',
+                             'ids': [f"{part['id']}/h_door_pin"]}),
+            content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertTrue(body['ok'])
+        self.assertEqual(body['approved'], 1)
+        # بازنگری item_ok پیش‌نویس است؛ فهرست بازگشتی (از همان پیش‌نویس)
+        # باید دیگر سوراخ مبهمی نداشته باشد.
+        self.assertEqual(body['unapproved_holes'], [])
+        # تأیید پیش‌نویس → گره تولید باز می‌شود
+        # (نمونهٔ تازه: ویو با نمونهٔ خودش پیش‌نویس را عوض کرده)
+        p_fresh = Product.objects.get(pk=self.p.pk)
+        approve_revision(p_fresh, draft_revision(p_fresh))
+        outcome = machine_files_for(Product.objects.get(pk=self.p.pk))
+        self.assertIsNotNone(outcome)
+        files, manifest, errors = outcome
+        self.assertEqual(errors, [])
+        self.assertIn('melamin.CUT', files)
+        # kind نامعتبر → 400
+        r2 = self.client.post(
+            reverse('product_geometry_approve_item', args=[self.p.pk]),
+            data=json.dumps({'kind': 'bogus', 'ids': ['x']}),
+            content_type='application/json')
+        self.assertEqual(r2.status_code, 400)
+
 
 @override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
 class CustomerViewParityTest(TestCase):
@@ -323,10 +426,12 @@ class CustomerViewParityTest(TestCase):
         self.p.length, self.p.width, self.p.height = 32, 60, 200
         self.p.save()
         bootstrap_product_blueprint(self.p)
-        # جریان واقعی طراح: تأیید همهٔ آیتم‌ها سپس فعال‌سازی نسخه (§۱۲) —
-        # نسخهٔ تأییدشده با آیتم مبهم ممکن نیست (مگر با اورراید ثبت‌شده)
+        # جریان واقعی طراح: تأیید همهٔ آیتم‌ها سپس فعال‌سازی نسخه (§۱۲)
+        # و انتشار صریح (r83: فروشگاه فقط نسخهٔ پین‌شده را می‌خواند)
         from geometry.dbtests._helpers import approve_all_blueprint_items
+        from geometry.services import set_published
         approve_all_blueprint_items(self.p)
+        set_published(self.p, True)
 
     def _get(self, qs=''):
         return self.client.get(
@@ -439,16 +544,19 @@ class CustomerViewParityTest(TestCase):
                        'count': '1', 'size': ['w', 20, 200],
                        'pos': [0, 100, 0], 'rot': [0, 0, 0]}],
         }
-        # نسخهٔ تأییدشدهٔ فعال را بردار — فقط پیش‌نویس می‌ماند
+        # نسخهٔ تأییدشدهٔ فعال و انتشار را بردار — فقط پیش‌نویس می‌ماند
+        # (r83: pin هم باید نباشد، وگرنه فروشگاه همان منتشرشده را می‌خواند)
         defn = self.p.geometry_def
         defn.approved = None
+        defn.published = None
         defn.status = 'draft'
-        defn.save(update_fields=['approved', 'status', 'updated_at'])
+        defn.save(update_fields=['approved', 'published', 'status',
+                                 'updated_at'])
         r = self._get()
         self.assertEqual(r.status_code, 409)
         data = r.json()
         self.assertFalse(data['ok'])
-        self.assertEqual(data['error']['code'], 'no_approved_revision')
+        self.assertEqual(data['error']['code'], 'not_published')
         self.assertIsNone(data['revision']['approved'])
         self.assertIsNotNone(data['revision']['draft'])
         # پاسخ هندسهٔ موازی نمی‌دهد (نه parts و نه source قدیمی)
@@ -500,9 +608,11 @@ class StorefrontWidgetTest(TestCase):
         p.save()
         bootstrap_product_blueprint(p)
         if approve:
-            # جریان طراح (§۱۲): تأیید آیتم‌های مبهم و فعال‌سازی نسخه
+            # جریان طراح (§۱۲): تأیید آیتم‌های مبهم، فعال‌سازی و انتشار
             from geometry.dbtests._helpers import approve_all_blueprint_items
+            from geometry.services import set_published
             approve_all_blueprint_items(p)
+            set_published(p, True)
             # برای «بدون BOM»، ردیف‌های BOM حذف می‌شوند — نقشه مستقل است
             p.bom.all().delete()
         return p

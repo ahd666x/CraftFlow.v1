@@ -351,7 +351,7 @@ class PublishFlowTest(TestCase):
         self.client.post(reverse('product_geometry_publish',
                                  args=[self.p.pk]), {'on': '1'})
         html2 = self._studio_page().content.decode()
-        self.assertIn('تأییدشده و منتشرشده در فروشگاه', html2)
+        self.assertIn('منتشرشده در فروشگاه', html2)
         self.assertIn('خروج از فروشگاه', html2)
 
     def test_preview_reports_extreme_size_warnings(self):
@@ -370,6 +370,76 @@ class PublishFlowTest(TestCase):
     def _studio_page(self):
         return self.client.get(reverse('product_assemble_studio',
                                        args=[self.p.pk]))
+
+    def test_publish_pins_revision_until_republish(self):
+        """r83 (ایراد ۱ بازبینی): تأیید نسخهٔ جدید، نمایش فروشگاه را بی‌اجازه
+        عوض نمی‌کند — فروشگاه فقط نسخهٔ «منتشرشده» (پین‌شده) را می‌خواند؛
+        جابه‌جایی فقط با انتشار مجدد صریح."""
+        import copy as _copy
+        from geometry.dbtests._helpers import approve_all_blueprint_items
+        from geometry.services import (approved_revision, draft_revision,
+                                        published_revision, save_revision,
+                                        set_published)
+        approve_all_blueprint_items(self.p)
+        set_published(self.p, True)
+        pub1 = published_revision(self.p)
+        self.assertEqual(pub1.number, approved_revision(self.p).number)
+        self.assertEqual(self.p.model3d_enabled, True)
+        # نسخهٔ تأییدشدهٔ جدید (ویرایش H)
+        doc = _copy.deepcopy(draft_revision(self.p).data)
+        for prm in doc['params']:
+            if prm.get('body') == 'H':
+                prm['expr'] = 2400
+        save_revision(self.p, doc, origin='edit')
+        approve_all_blueprint_items(self.p)   # آیتم‌ها سالم‌اند؛ فعال‌سازی
+        self.assertGreater(approved_revision(self.p).number, pub1.number)
+        # فروشگاه همچنان نسخهٔ پین‌شدهٔ قبلی را می‌خواند
+        self.assertEqual(published_revision(self.p).pk, pub1.pk)
+        r = self.client.get(
+            reverse('product_model3d_json', args=[self.p.slug]))
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['revision'], pub1.number)
+        self.assertEqual(r.json()['bounds']['h'], 2000.0)
+        # انتشار مجدد صریح → نسخهٔ جدید در فروشگاه
+        self.client.post(reverse('product_geometry_publish',
+                                 args=[self.p.pk]), {'on': '1'})
+        r2 = self.client.get(
+            reverse('product_model3d_json', args=[self.p.slug]))
+        self.assertEqual(r2.json()['revision'],
+                         approved_revision(self.p).number)
+        self.assertEqual(r2.json()['bounds']['h'], 2400.0)
+
+    def test_publish_pins_survive_unpublish_reenable(self):
+        """خروج و فعال‌سازی مجدد (toggle): همان نسخهٔ پین‌شده نمایش می‌یابد،
+        نه بی‌اجازه نسخهٔ تأییدشدهٔ تازه."""
+        from geometry.dbtests._helpers import approve_all_blueprint_items
+        from geometry.services import (approved_revision,
+                                        published_revision, set_published)
+        approve_all_blueprint_items(self.p)
+        set_published(self.p, True)
+        pub1 = published_revision(self.p).pk
+        # خروج از فروشگاه
+        self.client.post(reverse('product_geometry_publish',
+                                 args=[self.p.pk]), {'on': '0'})
+        self.p.refresh_from_db()
+        self.assertFalse(self.p.model3d_enabled)
+        # تأیید نسخهٔ جدید در زمان خاموشی
+        from geometry.services import RevisionError, approve_revision, \
+            draft_revision, save_revision
+        import copy as _copy
+        doc = _copy.deepcopy(draft_revision(self.p).data)
+        for prm in doc['params']:
+            if prm.get('body') == 'H':
+                prm['expr'] = 2600
+        save_revision(self.p, doc, origin='edit')
+        approve_all_blueprint_items(self.p)
+        # فعال‌سازی مجدد از toggle (repin=False) → همان پین قبلی
+        self.client.post(reverse('product_model3d_toggle',
+                                 args=[self.p.pk]))
+        from product.models import Product
+        fresh = Product.objects.get(pk=self.p.pk)
+        self.assertTrue(fresh.model3d_enabled)
+        self.assertEqual(published_revision(fresh).pk, pub1)
 
     def test_unpublish_works_without_approval(self):
         """محصول منتشرشدهٔ بدون تأیید (وضعیت تاریخی): خروج آزاد است."""
@@ -536,9 +606,9 @@ class PublishFlowTest(TestCase):
         self.assertTrue(solved['ok'], solved['errors'])
         approve_revision(self.p, draft_revision(self.p),
                          override_reason='تست')
-        rev = self.p.geometry_def.approved
-        self.p.model3d_enabled = True
-        self.p.save(update_fields=['model3d_enabled'])
+        from geometry.services import published_revision, set_published
+        set_published(self.p, True)
+        rev = published_revision(self.p)
         payload = build_blueprint_payload(self.p, solve_approved(self.p), rev)
         hidden = {prm['key'] for prm in doc['params']
                   if prm.get('visible') is False}

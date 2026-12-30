@@ -19,7 +19,7 @@ from __future__ import annotations
 def cabinet(all_approved=False):
     """نقشهٔ سالم کامل — هر پنج وضعیت سوراخ و هر شش لنگر را می‌پوشاند.
 
-    all_approved=True: وضعیت همهٔ قطعه‌ها/اتصال‌ها «approved» می‌شود —
+    all_approved=True: وضعیت همهٔ قطعه‌ها/اتصال‌ها/سوراخ‌ها «approved» می‌شود —
     برای تست‌های چرخهٔ نسخه (§۱۲: تأیید با آیتم مبهم ممکن نیست). پیش‌فرض
     False تا ویرایشگر فهرست آیتم‌های مبهم را ببیند."""
     def side_holes(sides):
@@ -190,6 +190,8 @@ def cabinet(all_approved=False):
     if all_approved:
         for _p in doc.get('parts') or []:
             _p['status'] = 'approved'
+            for _h in _p.get('holes') or []:
+                _h['status'] = 'approved'
         for _j in doc.get('joints') or []:
             _j['status'] = 'approved'
     return doc
