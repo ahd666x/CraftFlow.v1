@@ -504,15 +504,20 @@ def unapproved_items(rev):
     return errors, (parts, joints, holes)
 
 
-def machine_files_for(product, given=None):
+def machine_files_for(product, given=None, rev=None):
     """فایل‌های scx/CUT/connections.json برای اندازهٔ خواسته‌شده.
 
     فقط از نسخهٔ تأییدشده (منبع واحد تولید)؛ بدون نقشه → None (مسیر قدیمی
     دایان۳۲ فعال می‌ماند). solve خطادار → فایل تولید نمی‌شود و خطاها
     برمی‌گردند — خروجیِ معیوبِ بی‌صدا ممنوع (الزام §۷ مأموریت).
     r68: قطعه/اتصالِ proposed هم خروجی را می‌بندد (ایراد ممیزی ۳) —
-    «محصول دارای قطعهٔ مبهم نباید خروجی تولیدی بگیرد»."""
-    rev = approved_revision(product)
+    «محصول دارای قطعهٔ مبهم نباید خروجی تولیدی بگیرد».
+    r85 (ایراد ۴ بازبینی): rev = بازنگری پین‌شدهٔ سفارش — خروجی سفارش
+    از همان نسخهٔ زمان سفارش می‌آید، نه نسخهٔ فعلی محصول."""
+    if rev is not None:
+        _check_rev(get_definition(product), rev)
+    else:
+        rev = approved_revision(product)
     if rev is None:
         return None
     errors, _items = unapproved_items(rev)

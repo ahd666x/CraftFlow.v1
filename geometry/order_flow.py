@@ -73,19 +73,27 @@ def _write_set(out: Path, files: dict, manifest: dict):
 
 
 def _body_given(order_item):
-    """ابعاد سفارشی آیتم (سانتی‌متر) → پارامترهای بدنهٔ نقشه (میلی‌متر).
+    """نسخهٔ تأییدشده + ابعاد سفارشی آیتم → پارامترهای بدنهٔ نقشه.
 
     فقط محورهایی که آیتم مقدار دارد؛ غایب = پیش‌فرض/قاعدهٔ نقشه.
     mapping عین dims_for: length→W، width→D، height→H."""
     rev = approved_revision(order_item.product)
     if rev is None:
         return None, None
+    return rev, _body_given_for_rev(order_item, rev)
+
+
+def _body_given_for_rev(order_item, rev):
+    """ابعاد سفارشی آیتم (سانتی‌متر) → پارامترهای بدنهٔ «نسخهٔ داده‌شده».
+
+    r85: برای بازنگری پین‌شدهٔ سفارش هم همین نگاشت اعمال می‌شود — ابعاد
+    سفارش مال خود آیتم است، نه محصول."""
     body_keys = {}
     for p in rev.data.get('params') or []:
         if p.get('body'):
             body_keys[p['body']] = p['key']
     if not body_keys:
-        return rev, {}
+        return {}
     mapping = {'W': order_item.length, 'D': order_item.width,
                'H': order_item.height}
     given = {}
@@ -97,7 +105,7 @@ def _body_given(order_item):
             given[key] = float(raw) * 10.0        # سانتی‌متر → میلی‌متر
         except (TypeError, ValueError):
             continue
-    return rev, given
+    return given
 
 
 def ensure_order_drill_files(order_item) -> dict:
@@ -107,17 +115,36 @@ def ensure_order_drill_files(order_item) -> dict:
     proposed و همهٔ اعتبارسنجی‌ها در همان یک نقطه اعمال می‌شود (پیش از این
     منطق تکراری بود و گره را دور می‌زد).
 
+    r85 (ایراد ۴ بازبینی): اولین تولید موفق، نسخهٔ تأییدشدهٔ آن زمان را
+    در OrderBlueprintPin پین می‌کند؛ تولید مجدد همین آیتم (مثلاً پس از
+    پاک‌شدن پوشه یا دانلود دوبارهٔ ZIP) همیشه از همان نسخهٔ پین‌شده
+    می‌آید — تغییر نقشهٔ محصول، فایل‌های سفارش قدیمی را با طراحی جدید
+    بازنویسی نمی‌کند.
+
     خروجی (گزارش):
       {'ok': False, 'reason': 'no_blueprint'}        محصول نقشهٔ تأییدشده ندارد
       {'ok': False, 'reason': 'errors', 'errors': [...]}
       {'ok': True, 'fid': …, 'n_files': …, 'dir': …, 'n_joints': …,
-       'n_bad_joints': …, 'params': {…}}
+       'n_bad_joints': …, 'params': {…}, 'revision': N, 'pinned': bool}
     """
-    rev, given = _body_given(order_item)
+    from .models import OrderBlueprintPin
+    pin = OrderBlueprintPin.objects.filter(order_item=order_item).first()
+    pinned_rev = pin.revision if pin else None
+    if pinned_rev is not None:
+        rev = pinned_rev
+        given = _body_given_for_rev(order_item, rev)
+    else:
+        rev, given = _body_given(order_item)
     if rev is None:
         return {'ok': False, 'reason': 'no_blueprint'}
     from .services import machine_files_for
-    outcome = machine_files_for(order_item.product, given)
+    try:
+        outcome = machine_files_for(order_item.product, given, rev=pinned_rev)
+    except Exception as exc:
+        # بازنگری پین‌شده به تعریف فعلی محصول نیست (ادغام/جابه‌جایی عجیب)
+        return {'ok': False, 'reason': 'errors', 'errors': [
+            {'where': '', 'message': f'نسخهٔ پین‌شدهٔ سفارش قابل استفاده '
+                                      f'نیست: {exc}'}]}
     if outcome is None:
         return {'ok': False, 'reason': 'no_blueprint'}
     files, manifest, errors = outcome
@@ -125,6 +152,11 @@ def ensure_order_drill_files(order_item) -> dict:
         return {'ok': False, 'reason': 'errors', 'errors': errors}
     out = order_drill_dir(order_item)
     _write_set(out, files, manifest)
+    if pinned_rev is None:
+        # پین فقط بعد از تولید موفق ساخته می‌شود (سفارشی که هنوز فایل
+        # نگرفته، تعهدی به نسخه‌ای ندارد)
+        OrderBlueprintPin.objects.get_or_create(
+            order_item=order_item, defaults={'revision': rev})
     return {
         'ok': True,
         'fid': manifest['fid'],
@@ -134,6 +166,8 @@ def ensure_order_drill_files(order_item) -> dict:
         'n_bad_joints': sum(1 for c in manifest['connections']
                             if not c['status']['ok']),
         'params': manifest.get('params', {}),
+        'revision': rev.number,
+        'pinned': pinned_rev is not None,
     }
 
 

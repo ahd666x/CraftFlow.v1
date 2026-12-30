@@ -156,6 +156,67 @@ class OrderDrillFlowTest(TestCase):
             encoding='utf-8')
         self.assertEqual(before, after)                # قطعی و تکرارپذیر
 
+    # ── r85 (ایراد ۴ بازبینی): پین نسخهٔ زمان سفارش ────────────────
+    def test_order_pins_revision_at_order_time_mandatory(self):
+        """تست اجباری: فایل سفارش از نسخهٔ زمان سفارش می‌آید، نه فعلی.
+
+        سناریو: سفارش با نسخهٔ #۱ تولید می‌شود؛ طراح نقشه را عوض و نسخهٔ
+        جدید را تأیید می‌کند؛ تولید مجدد همان آیتم (پاک‌شدن پوشه یا
+        دانلود دوباره) باید طراحی همان زمانِ سفارش را بدهد — پیش از این
+        ensure_order_drill_files نسخهٔ تأییدشدهٔ «فعلی» را می‌خواند و
+        سفارش قدیمی با طراحی جدید بازنویسی می‌شد."""
+        import copy
+        from geometry.models import OrderBlueprintPin
+        from geometry.services import (approved_revision, save_revision)
+        first_no = approved_revision(self.p).number
+        order, item, _ = self._gen()          # نسخهٔ تأییدشدهٔ فعلی → H=2200
+        rep1 = order_drill_report(item)
+        self.assertEqual(rep1['revision'], first_no)
+        pin = OrderBlueprintPin.objects.get(order_item=item)
+        self.assertEqual(pin.revision.number, first_no)
+        # طراح ارتفاع پیش‌فرض نقشه را عوض و نسخهٔ جدید را تأیید می‌کند
+        doc = copy.deepcopy(approved_revision(self.p).data)
+        doc['params'][1]['expr'] = 2600        # H پیش‌فرض: 2000 → 2600
+        save_revision(self.p, doc, origin='edit')
+        approve_revision(self.p, draft_revision(self.p))
+        self.assertEqual(approved_revision(self.p).number, first_no + 1)
+        # تولید مجدد همان آیتم: پوشه پاک شده و بازخوانی می‌شود
+        shutil.rmtree(order_drill_dir(item), ignore_errors=True)
+        rep = ensure_order_drill_files(item)
+        self.assertTrue(rep['ok'], rep)
+        self.assertTrue(rep['pinned'])
+        self.assertEqual(rep['revision'], first_no)
+        rep_again = order_drill_report(item)
+        self.assertEqual(rep_again['revision'], first_no)   # همان نسخه
+        # سفارش قدیمی ابعاد آیتم خودش را دارد؛ H از نسخهٔ پین‌شده است
+        self.assertEqual(rep_again['params']['H'], 2200.0)
+        # سفارش تازه بعد از تغییر → نسخهٔ جدید
+        order2, item2, _r2 = self._gen(length=32, width=60, height=240)
+        rep2 = order_drill_report(item2)
+        self.assertEqual(rep2['params']['H'], 2400.0)
+        pin2 = OrderBlueprintPin.objects.get(order_item=item2)
+        self.assertEqual(pin2.revision.number, first_no + 1)
+
+    def test_order_pin_protects_revision(self):
+        """پین PROTECT است: حذف بازنگری پین‌شده ممکن نیست (تاریخچه)."""
+        from django.db.models import ProtectedError
+        from geometry.models import OrderBlueprintPin
+        order, item, _ = self._gen()
+        pin = OrderBlueprintPin.objects.get(order_item=item)
+        with self.assertRaises(ProtectedError):
+            pin.revision.delete()
+
+    def test_pin_created_only_after_success(self):
+        """سفارشی که فایل نگرفته (خطای solve) پین ندارد — بار بعد با
+        نسخهٔ روز تولید می‌کند؛ تعهد فقط بعد از تولید موفق."""
+        from geometry.models import OrderBlueprintPin
+        # پهنای ۱۰ → solve شکست می‌خورد (پشت‌بند بیرون بدنه)
+        order, item, result = self._gen(length=10, width=60, height=200)
+        self.assertFalse(
+            OrderBlueprintPin.objects.filter(order_item=item).exists())
+        rep = ensure_order_drill_files(item)
+        self.assertFalse(rep['ok'])
+
     def test_zip_endpoint_serves_order_files(self):
         order, item, _ = self._gen()
         _admin(self.client)

@@ -160,3 +160,32 @@ class ApprovalEvent(models.Model):
     def __str__(self):
         rev = f'#{self.revision.number}' if self.revision_id else '—'
         return f'{self.get_action_display()} {rev} ({self.created_at:%H:%M %d-%m})'
+
+
+class OrderBlueprintPin(models.Model):
+    """پین نسخهٔ نقشهٔ زمان سفارش (r85 — ایراد ۴ بازبینی).
+
+    اولین تولید موفق فایل سوراخ‌کاری آیتم سفارش، نسخهٔ تأییدشدهٔ آن زمان
+    را پین می‌کند؛ تولید مجدد/بازخوانی همان آیتم همیشه از همین نسخه
+    می‌آید — تغییر نقشهٔ محصول بعدها، سفارش‌های قدیمی را بی‌اجازه با
+    طراحی جدید بازنویسی نمی‌کند. بازنگری PROTECT است: حذف تاریخچه
+    (که از پیش ممنوع است) پین را هم نمی‌شکند."""
+
+    order_item = models.OneToOneField(
+        'product.OrderItem', on_delete=models.CASCADE,
+        related_name='geometry_pin', verbose_name='آیتم سفارش',
+    )
+    revision = models.ForeignKey(
+        GeometryRevision, on_delete=models.PROTECT,
+        related_name='order_pins', verbose_name='نسخهٔ پین‌شده',
+    )
+    created_at = models.DateTimeField(auto_now_add=True,
+                                      verbose_name='زمان پین')
+
+    class Meta:
+        verbose_name = 'پین نسخهٔ سفارش'
+        verbose_name_plural = 'پین‌های نسخهٔ سفارش'
+
+    def __str__(self):
+        return (f'آیتم {self.order_item_id} → بازنگری '
+                f'#{self.revision.number}')
