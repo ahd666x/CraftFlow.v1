@@ -39,6 +39,7 @@ let dirty = false;
 let previewTimer = null;
 let baselineDoc = null;      // سند سرور (مبنای تشخیص پارامتر ویرایش‌شده — §۹)
 let lastPreview = null;     // آخرین نتیجهٔ solve (نوار وضعیت)
+let lastErrors = [];        // آخرین خطاهای اسکیما/solve — هایلایت فیلد (§۷)
 /* فیلتر پنل قطعات (§۹): جست‌وجو + نقش + وضعیت */
 const partsFilter = { q: '', role: '', status: '' };
 
@@ -117,6 +118,7 @@ function rebuildScene() {
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo), edgeMat);
     edges.position.copy(mesh.position);
     worldG.add(edges);
+    mesh.userData.edgeRef = edges;   // درگ §۸: لبه‌ها مش را دنبال می‌کنند
     (p.holes || []).forEach((h) => {
       if (!h.world) return;
       const m = new THREE.Mesh(
@@ -202,27 +204,138 @@ scene.add(sun);
 })();
 window.addEventListener('resize', resize);
 
-/* کلیک روی قطعه = انتخاب (درگ = چرخش، پس جابه‌جایی مختصر نادیده) */
+/* ── جابه‌جایی مستقیم قطعه در صحنه (§۸) ────────────────────────────────
+ * درگ روی قطعهٔ «انتخاب‌شده» = جابه‌جایی (نتیجه در سند هندسی ذخیره
+ * می‌شود)؛ درگ روی بقیهٔ صحنه = چرخش دوربین (OrbitControls).
+ * جابه‌جایی به‌محض رهاشدن روی anchor.pos عددی نوشته می‌شود و پیش‌نمایش
+ * solve همان اعتبارسنجی تأیید را می‌پاید — نمایش و تولید یک منبع.
+ * قواعد لنگر حفظ می‌شوند: محورِ هم‌راستا با اتصال/وادار فقط با تغییر
+ * قاعده جابه‌جا می‌شود (هشدار صادقانه در geo-alert). */
+const DRAG_AXES = {
+  absolute: ['x', 'y', 'z'],
+  plane: ['x', 'y', 'z'],
+  front: ['x', 'y', 'z'],
+  joint: ['x', 'z'],          // محورِ اتصال از coord می‌آید
+  side: [],                   // x از وادار می‌آید
+  loose: [],                   // کنار بدنه می‌نشیند
+};
 let downAt = null;
-renderer.domElement.addEventListener('pointerdown', (e) => {
-  downAt = [e.clientX, e.clientY];
-});
-renderer.domElement.addEventListener('pointerup', (e) => {
-  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) {
-    return;
-  }
+let dragPart = null;      // {pid, plane, startPt, startCenter, moved, axes, lockedAxes}
+
+function _rayFromEvent(e) {
   const rect = renderer.domElement.getBoundingClientRect();
   const ndc = new THREE.Vector2(
     ((e.clientX - rect.left) / rect.width) * 2 - 1,
     -((e.clientY - rect.top) / rect.height) * 2 + 1);
   const ray = new THREE.Raycaster();
   ray.setFromCamera(ndc, camera);
+  return { ray, rect };
+}
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  downAt = [e.clientX, e.clientY];
+  if (!state || !selPart) return;
+  const { ray } = _rayFromEvent(e);
+  const hit = ray.intersectObjects(panelMeshes, false)[0];
+  if (!hit) return;
+  const pid = (hit.object.userData.panel.bid || '').split('#')[0];
+  if (pid !== selPart) return;                       // فقط قطعهٔ انتخابی
+  const docP = docPart(pid);
+  if (!docP) return;
+  const kind = (docP.anchor || {}).kind;
+  const axes = DRAG_AXES[kind] || [];
+  if (!axes.length) {
+    alertEl.innerHTML = `<div class="small text-warning-emphasis">جابه‌جایی دستی این قطعه ممکن نیست — موقعیتش از قاعدهٔ لنگر «${kind}» می‌آید (side از وادار، loose کنار بدنه). برای جابه‌جایی آزاد، نوع لنگر را plane یا absolute کنید.</div>`;
+    return;
+  }
+  const multi = (payload.panels || []).filter(
+    (pn) => (pn.bid || '').split('#')[0] === pid).length > 1;
+  if (multi) {
+    alertEl.innerHTML = '<div class="small text-warning-emphasis">این قطعه چند نمونه دارد؛ نمونه‌ها از عبارتِ لنگر (با i/n) جابه‌جا می‌شوند — ویرایش عبارتی از فرم قطعه.</div>';
+    return;
+  }
+  const center = new THREE.Vector3(
+    hit.object.position.x, hit.object.position.y, hit.object.position.z);
+  const camDir = new THREE.Vector3();
+  camera.getWorldDirection(camDir);
+  const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camDir, center);
+  dragPart = {
+    pid, plane, startPt: hit.point.clone(), startCenter: center,
+    moved: false, axes,
+    lockedAxes: ['x', 'y', 'z'].filter((a) => !axes.includes(a)),
+  };
+  controls.enabled = false;                       // درگ قطعه ≠ چرخش صحنه
+  renderer.domElement.style.cursor = 'move';
+});
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!dragPart) return;
+  const { ray } = _rayFromEvent(e);
+  const pt = new THREE.Vector3();
+  if (!ray.ray.intersectPlane(dragPart.plane, pt)) return;
+  const delta = pt.sub(dragPart.startPt);
+  const nc = dragPart.startCenter.clone().add(delta);
+  nc.set(Math.round(nc.x), Math.round(nc.y), Math.round(nc.z));   // گام ۱mm
+  dragPart.newCenter = nc;
+  // بازخورد بصری زنده: مش و لبه‌های همان قطعه (پیش‌نمایش solve پس از رها)
+  panelMeshes.forEach((mesh) => {
+    const pn = mesh.userData.panel;
+    if (!pn || (pn.bid || '').split('#')[0] !== dragPart.pid) return;
+    mesh.position.set(u(nc.x), u(nc.y), u(nc.z));
+    if (mesh.userData.edgeRef) mesh.userData.edgeRef.position.copy(mesh.position);
+  });
+  dragPart.moved = true;
+});
+
+renderer.domElement.addEventListener('pointerup', (e) => {
+  const wasDragging = !!dragPart;
+  const dp = dragPart;
+  dragPart = null;
+  renderer.domElement.style.cursor = '';
+  if (wasDragging) {
+    controls.enabled = true;
+    if (dp?.moved && dp.newCenter && dp.pid) {
+      _writeDragToDoc(dp);
+    }
+    return;                       // درگِ جابه‌جایی = انتخاب جدید نیست
+  }
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 5) {
+    return;
+  }
+  const { ray } = _rayFromEvent(e);
   const hit = ray.intersectObjects(panelMeshes, false)[0];
   if (hit) {
     const bid = hit.object.userData.panel.bid || '';
     selectPart(bid.split('#')[0]);
   }
 });
+
+/* نتیجهٔ درگ روی سند هندسی نوشته می‌شود (§۸: «نه صرفاً مدل نمایشی») —
+   محورهای قاعده‌مند (اتصال/وادار) دست‌نخورده می‌مانند و هشدار می‌گیرند. */
+function _writeDragToDoc(dp) {
+  const docP = docPart(dp.pid);
+  if (!docP) return;
+  docP.anchor = docP.anchor || {};
+  docP.anchor.pos = docP.anchor.pos || {};
+  const lockedMoved = [];
+  for (const ax of ['x', 'y', 'z']) {
+    if (dp.axes.includes(ax)) {
+      docP.anchor.pos[ax] = dp.newCenter.getComponent('xyz'.indexOf(ax));
+    } else {
+      const d = Math.abs(dp.newCenter.getComponent('xyz'.indexOf(ax))
+        - dp.startCenter.getComponent('xyz'.indexOf(ax)));
+      if (d > 1) lockedMoved.push(ax);
+    }
+  }
+  const c = dp.newCenter;
+  alertEl.innerHTML = `<div class="text-success small">قطعهٔ «${docP.name || docP.id}» به
+    (${toFa(c.x)}، ${toFa(c.y)}، ${toFa(c.z)}) جابه‌جا شد — پیش‌نمایش solve در حال اجراست؛
+    ذخیره فقط با «ذخیره به‌عنوان بازنگری».</div>`
+    + (lockedMoved.length
+      ? `<div class="small text-warning-emphasis">محور ${lockedMoved.join('، ')} از قاعدهٔ لنگر می‌آید و جابه‌جایی‌اش اعمال نشد.</div>`
+      : '');
+  markDirty();
+}
 
 /* ── درخواست‌ها ─────────────────────────────────────────────────────── */
 async function api(url, body) {
@@ -337,6 +450,7 @@ async function refreshEditState() {
   }
   state = r.data;
   baselineDoc = JSON.parse(JSON.stringify(state.doc));   // مبنای مقایسه
+  lastErrors = state.schema_errors || [];
   const revB = document.getElementById('geo-rev');
   revB.textContent = `${state.shown === 'draft' ? 'پیش‌نویس' : 'تأییدشده'} #${toFa(state.revision)}`;
   _syncRoleFilterOptions();
@@ -344,6 +458,33 @@ async function refreshEditState() {
   renderJoints();
   renderParams();
   updateCounts();
+}
+
+/* هایلایت خطای فیلد (§۷): «نمایش خطا در همان پارامتر یا قطعه» —
+   خطاهای اسکیما/solve با where روی همان فیلد (data-err-where) می‌نشینند؛
+   بدون رندر مجدد (تمرکز تایپ نمی‌پرد). */
+function applyErrorHighlights() {
+  const byWhere = new Map();
+  for (const e of lastErrors) {
+    const w = (e?.where || '').trim();
+    if (!w) continue;
+    byWhere.set(w, [...(byWhere.get(w) || []), e.message || '']);
+  }
+  document.querySelectorAll('[data-err-where]').forEach((el) => {
+    const w = el.dataset.errWhere;
+    const msgs = byWhere.get(w) || byWhere.get(w.replace(/\.\w+$/, '')) || [];
+    el.classList.toggle('is-invalid', msgs.length > 0);
+    if (msgs.length) el.title = msgs.join('؛ ');
+    else if (el.dataset.hf === '__k') {
+      el.title = 'شناسهٔ پایدار سوراخ — تغییر کنترل‌شده با به‌روزرسانی ارجاع‌های اتصال';
+    } else el.removeAttribute('title');
+  });
+  // ردیف پارامتر دارای خطا هم کهربایی می‌شود
+  document.querySelectorAll('tr[data-geo-param]').forEach((tr) => {
+    const hasErr = !!tr.querySelector('.is-invalid');
+    tr.classList.toggle('geo-param-changed', hasErr
+      || tr.classList.contains('geo-param-changed'));
+  });
 }
 
 async function preview() {
@@ -365,9 +506,13 @@ async function preview() {
       (warns.length ? '<div class="small text-warning-emphasis">هشدارها:' +
         warns.map((w) => `<div>• ${w}</div>`).join('') + '</div>' : '');
     renderJoints();   // نشانگر سالم/خراب اتصال‌ها از پیش‌نمایش تازه
+    lastErrors = [];              // حل سالم — هایلایت خطاها پاک می‌شود
+    applyErrorHighlights();
   } else {
     lastPreview = { ok: false, errors: r.data?.errors || [] };
-    showErrors(r.data?.errors || [{ where: '', message: 'پیش‌نمایش نشد' }]);
+    lastErrors = r.data?.errors || [];
+    showErrors(lastErrors);
+    applyErrorHighlights();     // §۷: خطا روی همان فیلد
     updateCounts();
   }
 }
@@ -382,6 +527,11 @@ function markDirty() {
 /* ── ابزار رندر فرم ─────────────────────────────────────────────────── */
 function fieldRow(label, inputHtml) {
   return `<div class="mb-2"><div class="small text-muted mb-1">${label}</div>${inputHtml}</div>`;
+}
+/* ورودی مختصات لنگر با شناسهٔ خطا (§۷) */
+function _posInput(axis, val, pid) {
+  return `<input id="geo-p-${axis}" class="form-control form-control-sm" dir="ltr"
+          value="${val ?? ''}" data-err-where="parts[${pid}].anchor.pos.${axis}">`;
 }
 function exprInput(id, val, ph) {
   return `<input id="${id}" class="form-control form-control-sm" dir="ltr" value="${val ?? ''}" placeholder="${ph || ''}">`;
@@ -576,15 +726,19 @@ function renderParams() {
       <td>${changed.has(p.key)
         ? '<span class="geo-param-changed-mark" title="ویرایش‌شدهٔ ذخیره‌نشده">● </span>' : ''
         }<input class="form-control form-control-sm" dir="ltr" style="min-width:86px"
-                 data-pf="key" value="${p.key ?? ''}"></td>
+                 data-pf="key" value="${p.key ?? ''}"
+                 data-err-where="params[${p.key}].key"></td>
       <td><input class="form-control form-control-sm" style="min-width:96px"
                  data-pf="label" value="${p.label ?? ''}"></td>
       <td><input class="form-control form-control-sm" dir="ltr" style="min-width:92px"
-                 data-pf="expr" value="${p.expr ?? ''}"></td>
+                 data-pf="expr" value="${p.expr ?? ''}"
+                 data-err-where="params[${p.key}].expr"></td>
       <td><input class="form-control form-control-sm" dir="ltr" style="min-width:80px"
-                 data-pf="min" value="${p.min ?? ''}"></td>
+                 data-pf="min" value="${p.min ?? ''}"
+                 data-err-where="params[${p.key}].min"></td>
       <td><input class="form-control form-control-sm" dir="ltr" style="min-width:80px"
-                 data-pf="max" value="${p.max ?? ''}"></td>
+                 data-pf="max" value="${p.max ?? ''}"
+                 data-err-where="params[${p.key}].max"></td>
       <td><input class="form-control form-control-sm" dir="ltr" style="min-width:58px"
                  data-pf="step" value="${p.step ?? 1}"></td>
       <td>${selectHtml(`geo-param-unit-${i}`, UNITS, p.unit || '')}</td>
@@ -652,6 +806,7 @@ function renderParams() {
       markDirty();
     });
   }
+  applyErrorHighlights();      // §۷: خطای پارامتر روی همان فیلد
 }
 
 /* ── ویرایش قطعه (§۸) + سوراخ‌ها (§۹) ──────────────────────────────── */
@@ -683,12 +838,14 @@ function selectPart(id) {
   updateStatusBar();      // §۹: «چه چیزی انتخاب شده است؟»
 }
 
-function _holeRowHtml(h, idx) {
+function _holeRowHtml(h, idx, pid) {
   const isGroove = h.kind === 'groove';
   return `
   <div class="border rounded p-2 mb-2" data-geo-hole="${idx}">
     <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
-      <span class="badge bg-secondary" dir="ltr">${h.k}</span>
+      <input class="form-control form-control-sm" dir="ltr" style="max-width: 130px"
+             data-hf="__k" value="${h.k}" title="شناسهٔ پایدار سوراخ — تغییر کنترل‌شده با به‌روزرسانی ارجاع‌های اتصال"
+             data-err-where="parts[${pid}].holes[${h.k}].k">
       <span class="badge bg-light text-dark">${RULE_FA[h.rule || 'fixed'] || h.rule}</span>
       <select class="form-select form-select-sm w-auto" data-hf="kind">
         ${HOLE_KIND_OPTS.map(([v, t]) =>
@@ -704,22 +861,62 @@ function _holeRowHtml(h, idx) {
     </div>
     <div class="row g-2">
       <div class="col-6 col-lg-3"><label class="small text-muted">x (محلی/عبارت)</label>
-        <input class="form-control form-control-sm" dir="ltr" data-hf="x" value="${h.x ?? ''}"></div>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="x" value="${h.x ?? ''}"
+               data-err-where="parts[${pid}].holes[${h.k}].x"></div>
       <div class="col-6 col-lg-3"><label class="small text-muted">y (محلی/عبارت)</label>
-        <input class="form-control form-control-sm" dir="ltr" data-hf="y" value="${h.y ?? ''}"></div>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="y" value="${h.y ?? ''}"
+               data-err-where="parts[${pid}].holes[${h.k}].y"></div>
       <div class="col-6 col-lg-3"><label class="small text-muted">قطر (dia)</label>
-        <input class="form-control form-control-sm" dir="ltr" data-hf="dia" value="${h.dia ?? ''}"></div>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="dia" value="${h.dia ?? ''}"
+               data-err-where="parts[${pid}].holes[${h.k}].dia"></div>
       <div class="col-6 col-lg-3"><label class="small text-muted">عمق (depth)</label>
-        <input class="form-control form-control-sm" dir="ltr" data-hf="depth" value="${h.depth ?? ''}"></div>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="depth" value="${h.depth ?? ''}"
+               data-err-where="parts[${pid}].holes[${h.k}].depth"></div>
       ${isGroove ? `
       <div class="col-6 col-lg-3"><label class="small text-muted">پهنای شیار</label>
-        <input class="form-control form-control-sm" dir="ltr" data-hf="width" value="${h.width ?? ''}"></div>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="width" value="${h.width ?? ''}"
+               data-err-where="parts[${pid}].holes[${h.k}].width"></div>
       <div class="col-6 col-lg-3"><label class="small text-muted">پایان x</label>
-        <input class="form-control form-control-sm" dir="ltr" data-hf="end_x" value="${h.end_x ?? ''}"></div>
+        <input class="form-control form-control-sm" dir="ltr" data-hf="end_x" value="${h.end_x ?? ''}"
+               data-err-where="parts[${pid}].holes[${h.k}].end_x"></div>
       <div class="col-6 col-lg-3"><label class="small text-muted">پایان y</label>
-        <input class="form-control form-control-sm" dir="ltr" data-hf="end_y" value="${h.end_y ?? ''}"></div>` : ''}
+        <input class="form-control form-control-sm" dir="ltr" data-hf="end_y" value="${h.end_y ?? ''}"
+               data-err-where="parts[${pid}].holes[${h.k}].end_y"></div>` : ''}
     </div>
   </div>`;
+}
+
+/* تغییر کنترل‌شدهٔ شناسهٔ سوراخ (§۹): اعتبارسنجی قالب و یکتایی + به‌روزرسانی
+   ارجاع‌های اتصال (j.a.hole / j.b.hole روی همان قطعه) — هیچ اتصالی به‌اشتباه
+   به سوراخ دیگری نمی‌افتد. */
+function _renameHole(p, oldK, newK) {
+  newK = (newK || '').trim();
+  const kRe = /^[a-z][a-z0-9_]{0,31}$/;
+  if (newK === oldK) return true;
+  if (!kRe.test(newK)) {
+    alert('شناسهٔ سوراخ باید با حرف لاتین کوچک شروع شود و فقط حرف/رقم/_ باشد.');
+    return false;
+  }
+  if ((p.holes || []).some((h) => h.k === newK)) {
+    alert(`شناسهٔ «${newK}» در این قطعه تکراری است.`);
+    return false;
+  }
+  let nRefs = 0;
+  for (const j of state.doc.joints || []) {
+    for (const side of ['a', 'b']) {
+      if (j[side]?.part === p.id && j[side]?.hole === oldK) {
+        j[side].hole = newK;
+        nRefs++;
+      }
+    }
+  }
+  const h = (p.holes || []).find((x) => x.k === oldK);
+  if (h) h.k = newK;
+  if (nRefs) {
+    alert(`شناسهٔ سوراخ به «${newK}» تغییر کرد و ${nRefs} ارجاع اتصال به‌روز شد.`);
+  }
+  renderJoints();
+  return true;
 }
 
 function _wireHoleInputs(host, p) {
@@ -730,6 +927,14 @@ function _wireHoleInputs(host, p) {
     if (!h) return;
     row.querySelectorAll('[data-hf]').forEach((inp) => {
       const f = inp.dataset.hf;
+      if (f === '__k') {
+        inp.addEventListener('change', () => {
+          if (!_renameHole(p, h.k, inp.value)) { inp.value = h.k; return; }
+          renderPartEditor();      // data-err-where های تازه با شناسهٔ جدید
+          markDirty();
+        });
+        return;
+      }
       inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', () => {
         if (f === 'kind' || f === 'face') { h[f] = inp.value; renderPartEditor(); }
         else if (['x', 'y', 'dia', 'depth', 'width', 'end_x', 'end_y'].includes(f)) {
@@ -777,14 +982,14 @@ function renderPartEditor() {
     </div>
     ${fieldRow('نام نمایشی', `<input id="geo-p-name" class="form-control form-control-sm" value="${p.name || ''}">`)}
     ${fieldRow('نقش قطعه', selectHtml('geo-p-role', ROLE_OPTS, p.role))}
-    ${fieldRow('تعداد نمونه (qty)', `<input id="geo-p-qty" type="number" min="1" max="300" class="form-control form-control-sm" dir="ltr" value="${p.qty || 1}">`)}
+    ${fieldRow('تعداد نمونه (qty)', `<input id="geo-p-qty" type="number" min="1" max="300" class="form-control form-control-sm" dir="ltr" value="${p.qty || 1}" data-err-where="parts[${p.id}].qty">`)}
     <div class="row g-2 mb-2">
       <div class="col-4"><label class="small text-muted">طول L (عبارت)</label>
-        <input id="geo-p-L" class="form-control form-control-sm" dir="ltr" value="${sz.L ?? ''}"></div>
+        <input id="geo-p-L" class="form-control form-control-sm" dir="ltr" value="${sz.L ?? ''}" data-err-where="parts[${p.id}].size.L"></div>
       <div class="col-4"><label class="small text-muted">عرض Wd (عبارت)</label>
-        <input id="geo-p-Wd" class="form-control form-control-sm" dir="ltr" value="${sz.Wd ?? ''}"></div>
+        <input id="geo-p-Wd" class="form-control form-control-sm" dir="ltr" value="${sz.Wd ?? ''}" data-err-where="parts[${p.id}].size.Wd"></div>
       <div class="col-4"><label class="small text-muted">ضخامت T (عبارت)</label>
-        <input id="geo-p-T" class="form-control form-control-sm" dir="ltr" value="${sz.T ?? ''}"></div>
+        <input id="geo-p-T" class="form-control form-control-sm" dir="ltr" value="${sz.T ?? ''}" data-err-where="parts[${p.id}].size.T"></div>
     </div>
     ${fieldRow('نوع لنگر', selectHtml('geo-p-kind',
       [['side', 'side — چسبیده به وادار'], ['plane', 'plane — صفحهٔ آزاد'],
@@ -802,7 +1007,7 @@ function renderPartEditor() {
       <span class="small text-muted">مختصات محلی روی همان قطعه — میلی‌متر</span>
       <button type="button" id="geo-hole-add" class="btn btn-sm btn-outline-primary ms-auto">+ سوراخ ثابت</button>
     </div>
-    <div id="geo-holes">${(p.holes || []).map((h, i) => _holeRowHtml(h, i)).join('')
+    <div id="geo-holes">${(p.holes || []).map((h, i) => _holeRowHtml(h, i, p.id)).join('')
       || '<div class="small text-muted">سوراخی ندارد</div>'}</div>`;
 
   const extra = partEdEl.querySelector('#geo-p-anchor-extra');
@@ -814,16 +1019,16 @@ function renderPartEditor() {
       html = fieldRow('سمت', selectHtml('geo-p-side',
         [['left', 'وادار چپ'], ['right', 'وادار راست']], a.side));
     } else if (['plane', 'front', 'absolute'].includes(kind)) {
-      html = fieldRow('مکان x (عبارت)', exprInput('geo-p-x', pos.x))
-        + fieldRow('مکان y (عبارت)', exprInput('geo-p-y', pos.y))
-        + fieldRow('مکان z (عبارت)', exprInput('geo-p-z', pos.z));
+      html = fieldRow('مکان x (عبارت)', _posInput('x', pos.x, p.id))
+        + fieldRow('مکان y (عبارت)', _posInput('y', pos.y, p.id))
+        + fieldRow('مکان z (عبارت)', _posInput('z', pos.z, p.id));
     } else if (kind === 'joint') {
       html = fieldRow('اتصال مرجع', selectHtml('geo-p-jid',
         (state.doc.joints || []).map((j) => [j.id, j.id]), a.joint?.id))
         + fieldRow('محور از اتصال', selectHtml('geo-p-jaxis',
           [['x', 'x'], ['y', 'y'], ['z', 'z']], a.joint?.axis))
-        + fieldRow('مکان x (عبارت)', exprInput('geo-p-x', pos.x))
-        + fieldRow('مکان z (عبارت)', exprInput('geo-p-z', pos.z));
+        + fieldRow('مکان x (عبارت)', _posInput('x', pos.x, p.id))
+        + fieldRow('مکان z (عبارت)', _posInput('z', pos.z, p.id));
     }
     extra.innerHTML = html;
     wireAnchorInputs();
@@ -907,6 +1112,7 @@ function renderPartEditor() {
   const okBtn = document.getElementById('geo-part-ok');
   if (okBtn) okBtn.addEventListener('click', () => approveItems('part', [p.id]));
   checkOrtho(p);
+  applyErrorHighlights();      // §۷: خطای سند روی فیلد همین قطعه
 }
 
 function checkOrtho(p) {
@@ -1080,7 +1286,14 @@ document.getElementById('geo-reset-btn').addEventListener('click', async () => {
 });
 
 /* ── شروع ──────────────────────────────────────────────────────────── */
-window.__geoEditor = { state: () => state, visualCount: () => visualG.children.length };
+window.__geoEditor = {
+  state: () => state,
+  visualCount: () => visualG.children.length,
+  // برای راستی‌آزمایی E2E و اشکال‌زدایی: پروژهٔ مرکز قطعه به مختصات صفحه
+  camera: () => camera,
+  meshOf: (pid) => panelMeshes.find((m) =>
+    m.userData.panel && (m.userData.panel.bid || '').split('#')[0] === pid) || null,
+};
 (async () => {
   rebuildScene();
   frameCamera();

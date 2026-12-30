@@ -185,11 +185,11 @@
           <span class="badge bg-warning text-dark">{{ vm.report.n_weak_name_match }} تطبیق فقط-نامی</span>
           {% endif %}
           {% else %}
-          <span class="text-muted">مدل ظاهری نگاشت نشده — خروجی OBJ از SketchUp (میلی‌متر، مبدأ گوشهٔ عقب) با گروه‌های
+          <span class="text-muted">مدل ظاهری نگاشت نشده — خروجی OBJ یا GLB از SketchUp (میلی‌متر، مبدأ گوشهٔ عقب، بدون چرخش/مقیاس) با گروه‌های
             <code dir="ltr">cf__inst__&lt;شناسهٔ نمونه&gt;</code> بارگذاری کنید.</span>
           {% endif %}
-          <input type="file" id="geo-visual-file" accept=".obj,text/plain" class="form-control form-control-sm" style="max-width: 260px;">
-          <button type="button" id="geo-visual-import" class="btn btn-sm btn-outline-primary">نگاشت فایل OBJ</button>
+          <input type="file" id="geo-visual-file" accept=".obj,.glb,text/plain,application/octet-stream" class="form-control form-control-sm" style="max-width: 260px;">
+          <button type="button" id="geo-visual-import" class="btn btn-sm btn-outline-primary">نگاشت فایل OBJ/GLB</button>
         </div>
         {% if vm and vm.unmatched %}
         <div class="text-warning-emphasis mt-1">گروه‌های بی‌تطبیق:
@@ -383,7 +383,7 @@
             <div id="geo-canvas" style="height: 520px; border-radius: 8px; overflow: hidden;"></div>
           </div>
           <div class="card-footer small text-muted">
-            کلیک روی قطعه = انتخاب برای ویرایش · درگ = چرخش · اسکرول = بزرگ‌نمایی
+            کلیک روی قطعه = انتخاب برای ویرایش · درگ روی قطعهٔ انتخاب‌شده = جابه‌جایی (در سند هندسی ذخیره می‌شود) · درگ صحنه = چرخش · اسکرول = بزرگ‌نمایی
           </div>
         </div>
         <div class="card card-modern mb-3">
@@ -603,7 +603,7 @@ function geoApproveSubmit(form) {
 </script>
 <script type="module" src="{% static 'model3d/drillstudio.js' %}?v=10"></script>
 {% if geometry_mode %}
-<script type="module" src="{% static 'model3d/geoeditor.js' %}?v=7"></script>
+<script type="module" src="{% static 'model3d/geoeditor.js' %}?v=8"></script>
 <script>
 (function () {
   'use strict';
@@ -616,17 +616,31 @@ function geoApproveSubmit(form) {
       .split('=')[1];
   btn.addEventListener('click', async () => {
     const f = fileEl.files[0];
-    if (!f) { alert('ابتدا فایل OBJ را انتخاب کنید.'); return; }
+    if (!f) { alert('ابتدا فایل OBJ یا GLB را انتخاب کنید.'); return; }
     btn.disabled = true;
     try {
-      const text = await f.text();
+      // OBJ متنی؛ GLB باینری → base64 در فیلد glb (§۸ فرمت تبادلی)
+      const isGlb = /\.glb$/i.test(f.name)
+        || f.type === 'model/gltf-binary';
+      let body;
+      if (isGlb) {
+        const buf = new Uint8Array(await f.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < buf.length; i += 0x8000) {
+          bin += String.fromCharCode.apply(
+            null, buf.subarray(i, i + 0x8000));
+        }
+        body = JSON.stringify({ glb: btoa(bin) });
+      } else {
+        body = JSON.stringify({ obj: await f.text() });
+      }
       const res = await fetch(window.__GEO_VISUAL_URL__, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json', 'X-CSRFToken': csrf,
           'X-Requested-With': 'XMLHttpRequest',
         },
-        body: JSON.stringify({ obj: text }),
+        body,
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok) {

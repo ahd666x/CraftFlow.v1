@@ -109,6 +109,106 @@ def _bbox(vertices) -> dict | None:
     }
 
 
+# ── تجزیهٔ GLB (فرمت تبادلی glTF باینری — الزام §۸ «در صورت امکان») ────
+# برای «نگاشت» فقط باکس مرزی هر مؤلفه لازم است — نه مش کامل. در glTF
+# هر accessor دارای min/max صریح است؛ بدون رمزگشایی بافر، باکس هر mesh
+# از همان فهرست‌ها ساخته می‌شود (سریع و کم‌حافظه). تبدیل مختصات همان
+# قرارداد OBJ است: میلی‌متر، مبدأ گوشهٔ پایین-چپ-عقب (x راست، y بالا،
+# z جلو) — خروجی SketchUp باید به همین قرارداد Export شود.
+
+import json as _json
+import struct as _struct
+
+GLB_MAGIC = 0x46546C67       # b'glTF'
+CHUNK_JSON = 0x4E4F534A     # b'JSON'
+CHUNK_BIN = 0x004E4942      # b'BIN'
+MAX_GLB_BYTES = 2 * 1024 * 1024
+
+
+def parse_glb_groups(data: bytes) -> list[dict]:
+    """GLB → فهرست مؤلفه‌ها: [{name, vertices: [(min), (max)] …}] —
+
+    ساختار خروجی عین parse_obj_groups است ولی هر مؤلفه فقط دو نقطهٔ
+    کمینه/بیشینه دارد (برای _bbox کافی است؛ نگاشت است نه رندر).
+    محدودیت‌های صریح: فقط node.translation (نه rotation/scale/matrix)؛
+    مؤلفهٔ بدون نام/مش گزارش می‌شود نه حذف."""
+    if not isinstance(data, (bytes, bytearray)) or len(data) < 12:
+        raise VisualMapError('فایل GLB خالی یا ناقص است')
+    if len(data) > MAX_GLB_BYTES:
+        raise VisualMapError(
+            f'فایل GLB بزرگ‌تر از سقف {MAX_GLB_BYTES // 1024}KB است')
+    magic, version, length = _struct.unpack_from('<III', data, 0)
+    if magic != GLB_MAGIC:
+        raise VisualMapError('این فایل GLB نیست (امضای glTF ندارد)')
+    if length > len(data):
+        raise VisualMapError('فایل GLB ناقص است (طول اعلامی > حجم فایل)')
+
+    chunks, off = {}, 12
+    while off + 8 <= len(data):
+        clen, ctype = _struct.unpack_from('<II', data, off)
+        off += 8
+        if off + clen > len(data):
+            raise VisualMapError('فایل GLB ناقص است (قطعهٔ ناتمام)')
+        if ctype == CHUNK_JSON and 'json' not in chunks:
+            chunks['json'] = data[off:off + clen]
+        elif ctype == CHUNK_BIN and 'bin' not in chunks:
+            chunks['bin'] = data[off:off + clen]
+        off += clen
+    if 'json' not in chunks:
+        raise VisualMapError('در GLB قطعهٔ JSON نیست')
+    try:
+        gltf = _json.loads(chunks['json'].decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
+        raise VisualMapError('قطعهٔ JSON فایل GLB معتبر نیست')
+
+    meshes_def = gltf.get('meshes') or []
+    accessors = gltf.get('accessors') or []
+    nodes = gltf.get('nodes') or []
+
+    def _mesh_bounds(mesh_idx):
+        lo = hi = None
+        for prim in (meshes_def[mesh_idx].get('primitives') or []):
+            acc_idx = (prim.get('attributes') or {}).get('POSITION')
+            if acc_idx is None or acc_idx >= len(accessors):
+                continue
+            acc = accessors[acc_idx]
+            mn, mx = acc.get('min'), acc.get('max')
+            if not mn or not mx or len(mn) < 3 or len(mx) < 3:
+                continue
+            lo = mn if lo is None else [min(lo[i], mn[i]) for i in range(3)]
+            hi = mx if hi is None else [max(hi[i], mx[i]) for i in range(3)]
+        return lo, hi
+
+    groups, n_meshed = [], 0
+    for node in nodes:
+        if 'mesh' not in node:
+            continue
+        lo, hi = _mesh_bounds(node['mesh'])
+        if lo is None:
+            continue
+        n_meshed += 1
+        # فقط جابه‌جایی (translation) اعمال می‌شود؛ چرخش/مقیاس/ماتریس =
+        # محدودیت صریح (گزارش می‌شود تا Export با جابه‌جایی صادر شود)
+        tr = node.get('translation') or [0.0, 0.0, 0.0]
+        if len(tr) != 3:
+            tr = [0.0, 0.0, 0.0]
+        if node.get('rotation') or node.get('scale') or node.get('matrix'):
+            raise VisualMapError(
+                'مؤلفهٔ GLB دارای چرخش/مقیاس/ماتریس است — خروجی SketchUp '
+                'باید با جابه‌جایی خالص (بدون transform) صادر شود')
+        groups.append({
+            'name': node.get('name') or None,
+            # دو گوشهٔ کمینه/بیشینه (برای _bbox کافی است)
+            'vertices': [
+                (lo[0] + tr[0], lo[1] + tr[1], lo[2] + tr[2]),
+                (hi[0] + tr[0], hi[1] + tr[1], hi[2] + tr[2]),
+            ],
+        })
+    if not n_meshed:
+        raise VisualMapError('در فایل GLB مؤلفهٔ مش‌داری نیست')
+    return groups
+
+
 # ── نگاشت گروه → نمونه ────────────────────────────────────────────────
 
 def _match_group(name: str, instances: list[dict]):
@@ -137,18 +237,28 @@ def _match_group(name: str, instances: list[dict]):
     return None, None
 
 
-def import_visual_map(product, obj_text: str, user=None) -> dict:
-    """OBJ صادره از SketchUp → نگاشت روی نمونه‌های نقشه + گزارش پوشش.
+def import_visual_map(product, obj_text: str = '', glb_data: bytes = b'',
+                      user=None) -> dict:
+    """خروجی ظاهری SketchUp (OBJ یا GLB) → نگاشت روی نمونه‌های نقشه + گزارش.
 
+    فرمت‌ها: obj_text (متن OBJ) یا glb_data (GLB باینری) — دقیقاً یکی.
     مبنای نمونه‌ها: بازنگری در حال نمایش (پیش‌نویس اگر هست وگرنه
     تأییدشده) با پارامترهای پیش‌فرض. خروجی در ProductDefinition.visual_map
     ذخیره می‌شود؛ نقشه/بازنگری هرگز تغییر نمی‌کند.
     """
-    if not isinstance(obj_text, str) or not obj_text.strip():
-        raise VisualMapError('متن فایل OBJ خالی است')
-    if len(obj_text.encode('utf-8')) > MAX_OBJ_BYTES:
-        raise VisualMapError(
-            f'فایل OBJ بزرگ‌تر از سقف {MAX_OBJ_BYTES // 1024}KB است')
+    if bool(obj_text and obj_text.strip()) == bool(glb_data):
+        raise VisualMapError('دقیقاً یکی از فایل OBJ یا GLB لازم است')
+    if glb_data:
+        fmt = 'glb'
+        groups = parse_glb_groups(glb_data)
+    else:
+        if not isinstance(obj_text, str) or not obj_text.strip():
+            raise VisualMapError('متن فایل OBJ خالی است')
+        if len(obj_text.encode('utf-8')) > MAX_OBJ_BYTES:
+            raise VisualMapError(
+                f'فایل OBJ بزرگ‌تر از سقف {MAX_OBJ_BYTES // 1024}KB است')
+        fmt = 'obj'
+        groups = parse_obj_groups(obj_text)
     rev = draft_revision(product) or approved_revision(product)
     if rev is None:
         raise VisualMapError('این محصول هنوز نقشهٔ هندسی ندارد')
@@ -160,7 +270,6 @@ def import_visual_map(product, obj_text: str, user=None) -> dict:
     instances = solved['instances']
     inst_by_id = {i['id']: i for i in instances}
 
-    groups = parse_obj_groups(obj_text)
     meshes, unmatched = [], []
     matched_ids = set()
     for g in groups:
@@ -203,7 +312,7 @@ def import_visual_map(product, obj_text: str, user=None) -> dict:
     bad_drift = [c for c in chain
                  if (c.get('drift') or {}).get('worst_mm', 0) > DRIFT_BAD_MM]
     report = {
-        'format': 'obj', 'version': 1,
+        'format': fmt, 'version': 1,
         'revision': rev.number,
         'n_groups': len(groups),
         'n_matched': len(meshes),
@@ -220,7 +329,7 @@ def import_visual_map(product, obj_text: str, user=None) -> dict:
             + (f'؛ {len(bad_drift)} دریفت بزرگ' if bad_drift else '')),
     }
     stored = {
-        'format': 'obj', 'version': 1,
+        'format': fmt, 'version': 1,
         'revision': rev.number,
         'imported_by': getattr(user, 'username', None),
         'report': report,

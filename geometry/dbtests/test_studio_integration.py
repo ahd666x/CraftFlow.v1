@@ -405,6 +405,61 @@ class PublishFlowTest(TestCase):
         self.assertIsNone(approved_revision(self.p))
 
 
+    def test_geoeditor_rename_highlight_drag_present(self):
+        """§۹ rename سوراخ + §۷ هایلایت خطای فیلد + §۸ درگ سه‌بعدی —
+        ساختار ویرایشگر (geoeditor.js v8)."""
+        js = Path('static/model3d/geoeditor.js').read_text(encoding='utf-8')
+        # §۹: تغییر کنترل‌شدهٔ شناسهٔ سوراخ + به‌روزرسانی ارجاع اتصال
+        self.assertIn('function _renameHole', js)
+        self.assertIn('j[side]?.hole === oldK', js)      # ارجاع اتصال
+        self.assertIn("kRe = /^[a-z][a-z0-9_]{0,31}$/", js)  # قالب شناسه
+        self.assertIn('تکراری است', js)                  # یکتایی
+        # §۷: هایلایت خطای فیلد — data-err-where + is-invalid
+        self.assertIn('function applyErrorHighlights', js)
+        self.assertIn("data-err-where", js)
+        self.assertIn("'is-invalid'", js)
+        self.assertIn('lastErrors = state.schema_errors', js)
+        # §۸: درگ سه‌بعدی — نوشتن روی سند هندسی، نه فقط مدل نمایشی
+        self.assertIn('function _writeDragToDoc', js)
+        self.assertIn('setFromNormalAndCoplanarPoint', js)
+        self.assertIn('controls.enabled = false', js)
+        self.assertIn('anchor.pos', js)
+        # قواعد لنگر در درگ: side/loose جابه‌جایی دستی ندارند
+        self.assertIn('side: [],', js)
+        self.assertIn('loose: [],', js)
+        self.assertIn('joint: [\'x\', \'z\']', js)
+
+    def test_rename_hole_via_revision_api(self):
+        """رفتار §۹ در سطح موتور: تغییر شناسهٔ سوراخ با به‌روزرسانی ارجاع
+        اتصال، در solve سالم می‌ماند و به‌عنوان بازنگری ذخیره می‌شود."""
+        from geometry.services import (approved_revision, draft_revision,
+                                       save_revision)
+        from geometry.tests._fixtures import cabinet_approved
+        from product.models import Product, ProductCategory
+        cat, _ = ProductCategory.objects.get_or_create(name='هندسه-بازنویسی')
+        p2 = Product.objects.create(name='بازنویسی', category=cat,
+                                    slug='geo-rename-hole')
+        save_revision(p2, cabinet_approved(), 'bootstrap')
+        doc = draft_revision(p2).data
+        # سوراخ h1 از وادار چپ در اتصال j1 ارجاع شده — تغییر کنترل‌شده:
+        j1 = next(j for j in doc['joints'] if j['id'] == 'j1')
+        old_hole = j1['a']['hole']
+        side = next(q for q in doc['parts'] if q['id'] == j1['a']['part'])
+        self.assertIn(old_hole, [h['k'] for h in side['holes']])
+        for h in side['holes']:
+            if h['k'] == old_hole:
+                h['k'] = 'h_karxane'
+        j1['a']['hole'] = 'h_karxane'      # ارجاع هم‌زمان به‌روز شد
+        rev, errs = save_revision(p2, doc, 'edit')
+        self.assertEqual(errs, [])
+        from geometry.core.solve import solve
+        res = solve(doc)
+        self.assertTrue(res['ok'], res['errors'])
+        self.assertTrue(all(j['ok'] for j in res['joints']),
+                        'بازنویسی ارجاع اتصال، جفت‌شدن را حفظ نکرد')
+        # نسخهٔ تأییدشده‌ای وجود ندارد — فقط پیش‌نویس تازه ساختیم
+        self.assertEqual(approved_revision(p2), None)
+
     def test_geoeditor_ui_panels_present(self):
         """§۹ مأموریت — ساختار رابط ویرایشگر:
         جست‌وجو/فیلتر قطعه‌ها، گروه‌بندی و هایلایت پارامترها، نوار وضعیت."""

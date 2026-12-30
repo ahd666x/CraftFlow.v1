@@ -7882,12 +7882,14 @@ def product_geometry_approve_item(request, product_id):
 @login_required
 @admin_required
 def product_geometry_visual(request, product_id):
-    """لایهٔ نگاشت هندسهٔ ظاهری (مرحلهٔ سوم ممیزی — r74).
+    """لایهٔ نگاشت هندسهٔ ظاهری (مرحلهٔ سوم ممیزی — r74؛ GLB در r82).
 
     GET  → گزارش نگاشت ذخیره‌شده (VisualMap یا 404 اگر نقشه نیست)
-    POST → ایمپورت متن OBJ صادره از SketchUp با قرارداد نام‌گذاری
-    (cf__inst__<شناسه> / cf__part__<شناسهٔ قطعه> / نام نمایشی)؛ نگاشت روی
-    نمونه‌های نقشه + گزارش پوشش و دریفت؛ نقشه هرگز تغییر نمی‌کند."""
+    POST → ایمپورت خروجی ظاهری SketchUp با قرارداد نام‌گذاری
+    (cf__inst__<شناسه> / cf__part__<شناسهٔ قطعه> / نام نمایشی):
+      - OBJ: بدنهٔ JSON با فیلد obj یا بدنهٔ text/plain
+      - GLB: بدنهٔ JSON با فیلد glb (base64) یا بدنهٔ application/octet-stream
+    نگاشت روی نمونه‌های نقشه + گزارش پوشش و دریفت؛ نقشه هرگز تغییر نمی‌کند."""
     from geometry.visual import VisualMapError, import_visual_map
     product = get_object_or_404(Product, pk=product_id)
     defn = getattr(product, 'geometry_def', None)
@@ -7902,20 +7904,34 @@ def product_geometry_visual(request, product_id):
         return JsonResponse({'ok': False, 'errors': [
             {'where': '', 'message': 'فقط GET یا POST مجاز است'}]}, status=405)
     obj_text = None
-    if request.content_type and 'json' in request.content_type:
+    glb_data = b''
+    ctype = (request.content_type or '').lower()
+    if 'json' in ctype:
         body, err = _geometry_json_body(request)
         if err:
             return err
-        obj_text = body.get('obj') if isinstance(body, dict) else None
-    else:
-        obj_text = request.body.decode('utf-8', errors='strict') \
-            if request.content_type == 'text/plain' else None
-    if not isinstance(obj_text, str) or not obj_text.strip():
+        if isinstance(body, dict):
+            obj_text = body.get('obj')
+            glb_b64 = body.get('glb')
+            if isinstance(glb_b64, str) and glb_b64:
+                import base64
+                try:
+                    glb_data = base64.b64decode(glb_b64, validate=True)
+                except (ValueError, TypeError):
+                    return JsonResponse({'ok': False, 'errors': [
+                        {'where': '', 'message': 'فیلد glb باید base64 '
+                         'معتبر باشد'}]}, status=400)
+    elif ctype == 'text/plain':
+        obj_text = request.body.decode('utf-8', errors='strict')
+    elif 'octet-stream' in ctype or 'gltf-binary' in ctype:
+        glb_data = request.body
+    if (not isinstance(obj_text, str) or not obj_text.strip()) and not glb_data:
         return JsonResponse({'ok': False, 'errors': [
-            {'where': '', 'message': 'متن OBJ لازم است — بدنهٔ JSON با فیلد '
-             'obj یا بدنهٔ text/plain'}]}, status=400)
+            {'where': '', 'message': 'فایل لازم است — OBJ (فیلد obj یا '
+             'text/plain) یا GLB (فیلد glb یا octet-stream)'}]}, status=400)
     try:
-        stored = import_visual_map(product, obj_text, user=request.user)
+        stored = import_visual_map(product, obj_text=obj_text or '',
+                                   glb_data=glb_data, user=request.user)
     except VisualMapError as e:
         return JsonResponse({'ok': False, 'errors': [
             {'where': '', 'message': str(e)}]}, status=400)

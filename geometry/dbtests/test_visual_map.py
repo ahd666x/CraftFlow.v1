@@ -229,6 +229,7 @@ class VisualEndpointTest(TestCase):
             reverse('product_geometry_visual', args=[p2.pk]))
         self.assertEqual(r.status_code, 404)
 
+
     def test_studio_card_shows_report_and_import_door(self):
         """کارت موتور در استودیو: گزارش نگاشت + درِ ایمپورت OBJ."""
         from geometry.services import get_definition
@@ -254,3 +255,129 @@ class VisualEndpointTest(TestCase):
         r = c.get(self.url)
         # کاربر عادی → ریدایرکت (admin_required)
         self.assertEqual(r.status_code, 302)
+
+
+# ── GLB (فرمت تبادلی §۸ — r82) ──────────────────────────────────────
+import base64
+import struct
+
+
+def _glb_from_solve(doc, tweak_groups=None, shift=None):
+    """GLB صوری از solve — هر نمونه یک node با نام قراردادی؛ باکس از
+    min/max دو رأس ساخته می‌شود (تجزیه‌گر فقط به همین دو نقطه نیاز دارد)."""
+    solved = solve(doc)
+    assert solved['ok'], solved['errors']
+    nodes = []
+    for inst in solved['instances']:
+        px, py, pz = inst['pos']
+        sx, sy, sz = [s / 2 for s in inst['size']]
+        if shift and shift(inst):
+            px += 100
+        nodes.append({
+            'name': f'cf__inst__{inst["id"]}',
+            'mesh': len(nodes),
+            'translation': [0.0, 0.0, 0.0],
+        })
+        # مش در فایل واقعی bufferView دارد؛ این‌جا فقط عین ساختار glTF
+        nodes[-1]['_bounds'] = (
+            (px - sx, py - sy, pz - sz), (px + sx, py + sy, pz + sz))
+    if tweak_groups:
+        nodes = tweak_groups(nodes)
+    meshes, accessors = [], []
+    for n in nodes:
+        lo, hi = n.pop('_bounds')
+        accessors.append({
+            'bufferView': 0, 'componentType': 5126,
+            'count': 8, 'type': 'VEC3',
+            'min': list(lo), 'max': list(hi),
+        })
+        meshes.append({'primitives': [
+            {'attributes': {'POSITION': len(accessors) - 1}}]})
+    gltf = {
+        'asset': {'version': '2.0'},
+        'scene': 0, 'scenes': [{'nodes': list(range(len(nodes)))}],
+        'nodes': nodes, 'meshes': meshes, 'accessors': accessors,
+        'bufferViews': [{'buffer': 0, 'byteOffset': 0, 'byteLength': 96}],
+        'buffers': [{'byteLength': 96}],
+    }
+    js = json.dumps(gltf).encode('utf-8')
+    js += b' ' * ((4 - len(js) % 4) % 4)
+    bin_chunk = b'\x00' * 96 + b'\x00' * ((4 - 96 % 4) % 4)
+    out = struct.pack('<III', 0x46546C67, 2,
+                      12 + 8 + len(js) + 8 + len(bin_chunk))
+    out += struct.pack('<II', len(js), 0x4E4F534A) + js
+    out += struct.pack('<II', len(bin_chunk), 0x004E4942) + bin_chunk
+    return out
+
+
+class GlbVisualMapTest(TestCase):
+    """فرمت تبادلی GLB — همان قرارداد نام‌گذاری، همان گزارش پوشش."""
+
+    def setUp(self):
+        self.p = _product('GLB')
+        save_revision(self.p, cabinet(), 'bootstrap')
+
+    def test_parse_glb_groups_bounds(self):
+        from geometry.visual import parse_glb_groups
+        data = _glb_from_solve(cabinet())
+        groups = parse_glb_groups(data)
+        self.assertEqual(len(groups), 9)          # cabinet = ۹ نمونه (قطعه‌ای qty=۲ دارد)
+        g0 = groups[0]
+        self.assertTrue(g0['name'].startswith('cf__inst__'))
+        lo, hi = g0['vertices']
+        self.assertTrue(all(lo[i] <= hi[i] for i in range(3)))
+
+    def test_import_glb_full_chain(self):
+        stored = import_visual_map(self.p, glb_data=_glb_from_solve(
+            cabinet()))
+        self.assertEqual(stored['format'], 'glb')
+        rep = stored['report']
+        self.assertEqual(rep['n_matched'], rep['n_instances'])
+        self.assertEqual(rep['n_unmatched'], 0)
+        self.assertEqual(rep['n_missing'], 0)
+        self.assertEqual(rep['n_bad_drift'], 0)
+        # زنجیرهٔ کامل هر نمونه
+        c = stored['chain'][0]
+        for key in ('inst', 'part', 'bom_part_id', 'scx', 'holes'):
+            self.assertIn(key, c)
+
+    def test_glb_rejects_transformed_nodes(self):
+        from geometry.visual import parse_glb_groups
+        data = _glb_from_solve(
+            cabinet(), tweak_groups=lambda ns: [
+                {**ns[0], 'scale': [2, 2, 2]}] + ns[1:])
+        with self.assertRaises(VisualMapError) as ctx:
+            parse_glb_groups(data)
+        self.assertIn('چرخش/مقیاس', str(ctx.exception))
+
+    def test_endpoint_base64_json(self):
+        from django.urls import reverse
+        from django.contrib.auth.models import User
+        self.client.force_login(
+            User.objects.create_superuser('glb_admin', 'g@b.c', 'x'))
+        url = reverse('product_geometry_visual', args=[self.p.pk])
+        data = _glb_from_solve(cabinet())
+        r = self.client.post(
+            url,
+            data=json.dumps({'glb': base64.b64encode(data).decode()}),
+            content_type='application/json')
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.json()['ok'])
+        self.assertEqual(r.json()['visual_map']['format'], 'glb')
+
+    def test_endpoint_octet_stream(self):
+        from django.urls import reverse
+        from django.contrib.auth.models import User
+        self.client.force_login(
+            User.objects.create_superuser('glb_admin2', 'g2@b.c', 'x'))
+        url = reverse('product_geometry_visual', args=[self.p.pk])
+        data = _glb_from_solve(cabinet())
+        r = self.client.post(url, data=data,
+                             content_type='application/octet-stream')
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()['visual_map']['report']['n_matched'], 9)
+
+    def test_both_formats_rejected(self):
+        with self.assertRaises(VisualMapError):
+            import_visual_map(self.p, obj_text='g a\nv 1 2 3\n',
+                              glb_data=b'\x00' * 16)
