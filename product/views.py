@@ -2430,8 +2430,13 @@ def _order_drill_files_for_part(order_item, part):
 
     مانیفست هر نمونه bom_part_id دارد؛ قطعهٔ هم‌بارکدِ چندنمونه‌ای همهٔ
     فایل‌هایش را برمی‌گرداند تا اسکن‌ها یکی‌یکی جلو بروند. تسک‌های
-    سفارش به «قطعهٔ داینامیک» (base_part) وصل‌اند — تطبیق روی هر دو."""
+    سفارش به «قطعهٔ داینامیک» (base_part) وصل‌اند — تطبیق روی هر دو.
+
+    P0 (اختلاط — §۱۱): اگر نسخهٔ پین‌شدهٔ سفارش قطعه‌ای با فایلِ محصول
+    دیگر داشته باشد، فایل ارائه نمی‌شود (خطای مالکیت مسدودکننده است)."""
     from geometry.order_flow import order_drill_report
+    if _order_ownership_blocked(order_item):
+        return []
     rep = order_drill_report(order_item)
     if not rep or rep.get('family') != 'blueprint':
         return []
@@ -2443,15 +2448,44 @@ def _order_drill_files_for_part(order_item, part):
                   if p.get('bom_part_id') in ids)
 
 
+def _order_ownership_blocked(order_item):
+    """خطاهای مالکیتِ نسخهٔ پین‌شدهٔ این آیتم — None یعنی سالم.
+
+    فایل‌های ذخیره‌شدهٔ قدیمی (تولیدشده پیش از گرهٔ مالکیت) هم
+    بازبینی می‌شوند: اگر از نسخهٔ آلوده تولید شده باشند، سوراخ‌کاری
+    قطعهٔ محصول دیگر از راه دانلود قدیمی هم بیرون نمی‌آید."""
+    from geometry.models import OrderBlueprintPin
+    from geometry.services import approved_revision
+    from product.ownership import ownership_errors
+    pin = (OrderBlueprintPin.objects
+           .filter(order_item=order_item).select_related('revision').first())
+    rev = pin.revision if pin is not None else approved_revision(
+        order_item.product)
+    if rev is None:
+        return None
+    return ownership_errors(order_item.product, rev.data) or None
+
+
 @login_required
 @internal_required
 def download_order_dr_file(request, item_id, filename):
     """دانلود فایل DR سفارش (موتور هندسی) — از مجموعهٔ همان آیتم.
 
     امنیت: نام فایل باید عین یکی از فایل‌های ذخیره‌شدهٔ آیتم باشد (بدون
-    پیمایش مسیر)؛ دسترسی = همکار داخلی، همان صفحهٔ اسکن."""
+    پیمایش مسیر)؛ دسترسی = همکار داخلی، همان صفحهٔ اسکن.
+    P0 (اختلاط — §۱۱): مجموعهٔ تولیدشده از نسخهٔ آلوده (قطعهٔ محصول
+    دیگر) سرو نمی‌شود — خطای مالکیت مسدودکننده است."""
     from geometry.order_flow import order_drill_dir, stored_order_files
     item = get_object_or_404(OrderItem, pk=item_id)
+    blocked = _order_ownership_blocked(item)
+    if blocked:
+        return JsonResponse({
+            'success': False,
+            'error': 'این مجموعهٔ سوراخ‌کاری از نسخه‌ای تولید شده که '
+                     'قطعه‌ای متعلق به محصول دیگر دارد: '
+                     + '؛ '.join(e['message'] for e in blocked[:2])
+                     + ' — تا تأیید نسخهٔ سالم، فایلی ارائه نمی‌شود.',
+        }, status=403)
     names = stored_order_files(item)
     if filename not in names or not filename.lower().endswith(('.scx', '.cut')):
         raise Http404(f"فایل '{filename}' در مجموعهٔ سوراخ‌کاری این سفارش نیست.")

@@ -273,34 +273,37 @@ class BootstrapAmbiguityTest(TestCase):
     """سناریوی ۲: ابعاد یکسان، بارکد متفاوت — فقط پیشنهاد، هرگز قطعی."""
 
     @override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
-    def test_size_match_is_proposed_with_candidates(self):
+    def test_unowned_size_match_file_stays_out_of_geometry(self):
+        """P0 اختلاط — فایلِ بی‌رابطهٔ بارکدی، هم‌اندازه هم که باشد،
+        وارد هندسه نمی‌شود (Fail Closed)؛ ابهام با کاندیدها گزارش می‌شود.
+
+        بارکد یکی از طبقه‌های ۵۸۱×۲۸۸ را پاک می‌کنیم → فایلش دیگر هیچ
+        رابطهٔ بارکدی ندارد؛ پیش از این با تطبیق ابعادی به همان ردیف
+        می‌چسبید (و می‌توانست فایل محصول دیگری با ابعاد مشابه باشد!)."""
         p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32')
-        # بارکد یکی از چهار طبقهٔ ۵۸۱×۲۸۸ را پاک می‌کنیم → فایلش فقط با
-        # ابعاد به یکی از ردیف‌های هم‌اندازه می‌خورد (سه ردیف دیگر مانع)
-        # طبقهٔ ثابت (دارای کانال دو سر) را مبهم می‌کنیم — نه شناورِ بی‌سوراخ
         shelf = ProductBOM.objects.get(
             product=p, part__f3='32.60.200.581.0x288.0.7')
         shelf.part.f3 = ''
         shelf.part.save(update_fields=['f3'])
         report, _errors = bootstrap_product_blueprint(p)
         doc = draft_revision(p).data
-        # دو ابهام: وادار راست (خانوادهٔ اشباع — همیشه) + طبقهٔ بدون بارکد (size)
-        size_ambs = [a for a in report['ambiguity'] if a['kind'] == 'size']
-        self.assertEqual(len(size_ambs), 1)
-        amb = size_ambs[0]
-        prop = next(q for q in doc['parts'] if q['id'] == amb['part'])
-        self.assertEqual(prop['status'], 'proposed')
-        self.assertTrue(prop.get('needs_confirmation'))
-        # کاندیداهای هم‌اندازه (به‌جز خودش) در گزارش‌اند
+        # فایل مبهم: در گزارش مالکیت با کاندیدهای هم‌اندازه، بدون گره خوردن
+        ambs = report['ownership']['ambiguous']
+        amb = next(a for a in ambs
+                   if a['file'] == '32.60.200.581.0x288.0.7')
         self.assertGreaterEqual(len(amb['candidates']), 1)
-        names = [c['name'] for c in amb['candidates']]
-        self.assertNotIn(prop['name'], names)
-        # سوراخ‌های قطعهٔ مبهم هم پیشنهادی‌اند — نه تأییدشده
-        self.assertTrue(all(h['status'] == 'proposed' for h in prop['holes']))
+        # هیچ قطعه‌ای در سند به این فایل ارجاع ندارد
+        self.assertFalse(any(
+            (q.get('source') or {}).get('file')
+            == '32.60.200.581.0x288.0.7' for q in doc['parts']))
+        # اتصالی که فایلش را گم کرده کمتر از ۴۲ است (طبقهٔ بی‌فایل حذف شد)
+        self.assertLess(len(doc['joints']), 42)
 
     @override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
     def test_misaligned_or_size_joint_is_not_approved(self):
-        """اتصالی که یکی از طرفینش تطبیق‌ابعادی است → proposed (هرچند سالم)."""
+        """P0 اختلاط: فایلِ بی‌بارکد (اتصالش سالم هم که بود) به‌کلی بیرون
+        می‌ماند — پیش از این با تطبیق ابعادی می‌چسبید و اتصال proposed
+        می‌گرفت؛ حالا اصلاً وارد هندسه نمی‌شود تا گره‌ای سالم جا بگذارد."""
         p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32')
         shelf = ProductBOM.objects.get(
             product=p, part__f3='32.60.200.581.0x288.0.7')
@@ -308,12 +311,20 @@ class BootstrapAmbiguityTest(TestCase):
         shelf.part.save(update_fields=['f3'])
         report, _ = bootstrap_product_blueprint(p)
         doc = draft_revision(p).data
-        amb_pid = [a for a in report['ambiguity'] if a['kind'] == 'size'][0]['part']
+        fid = '32.60.200.581.0x288.0.7'
+        # نه فایل در سند است، نه اتصالی از آن ساخته شد
+        self.assertFalse(any((q.get('source') or {}).get('file') == fid
+                             for q in doc['parts']))
+        part_ids = {q['id'] for q in doc['parts']}
         related = [j for j in doc['joints']
-                   if amb_pid in (j['a']['part'], j['b']['part'])]
-        self.assertTrue(related)
-        self.assertTrue(all(j['status'] == 'proposed' for j in related))
-        self.assertLess(report['n_approved_joints'], 42)
+                  if j['a']['part'] not in part_ids
+                  or j['b']['part'] not in part_ids]
+        self.assertEqual(related, [])
+        # و کمبود فایل صادقانه گزارش شد
+        amb = next((a for a in report['ownership']['ambiguous']
+                    if a['file'] == fid), None)
+        self.assertIsNotNone(amb)
+        self.assertLess(len(doc['joints']), 42)
 
     @override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
     def test_duplicate_bom_rows_reported_no_wrong_row_id_mandatory(self):

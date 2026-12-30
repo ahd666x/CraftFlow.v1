@@ -175,6 +175,13 @@ def apply_legacy_override(an, override):
     پیش از این بوت‌استرپ اورراید ذخیره‌شدهٔ طراح را نادیده می‌گرفت — نسخهٔ
     ویرایش‌شده در پیش‌نویس گم می‌شد (گزارشِ archive_override_ignored).
 
+    P0 (اختلاط محصولات): اورراید فقط روی «مجموعهٔ مجاز» همین محصول اعمال
+    می‌شود — دو سر هر اتصال باید قطعه‌ای مالکِ همین محصول باشند. قطعهٔ
+    اورراید که در مجموعهٔ مجاز نیست (مثلاً نامِ قطعهٔ محصول دیگر) صریحاً
+    رد می‌شود (rejected) و هرگز بی‌صدا با اتصال خودکار دیگری جایگزین
+    نمی‌شود. تطبیق اولویت دارد با شناسهٔ پایدار «فایل» (اگر اورراید
+    داشته باشد) و بعد با نامِ یکتا — نام تکراری = رد، نه انتخاب شانسی.
+
     قرارداد: هر سوراخِ هر سمتِ اتصالِ اورراید باید روی سوراخِ واقعیِ همان
     قطعه بنشیند (تطبیق مختصات جهانی با تلورانس ۰٫۲میلی)؛ چون اوررایدِ
     قدیمی فقط جابه‌جایی «کدام سوراخ‌ها به هم وصل‌اند» را ذخیره می‌کند، نه
@@ -184,21 +191,59 @@ def apply_legacy_override(an, override):
     خروجی: (فهرست اتصال‌های بازساخته با _ia/_ja/_ib، گزارش)."""
     from product.drill_archive import (PASS_TOL_MM, _point_line_dist,
                                         hole_world)
-    panels = [pn for pn in an['panels'] if pn.role != 'alt']
-    by_name = {pn.name: pn for pn in panels}
+    panels = [pn for pn in an['panels']
+              if pn.role != 'alt'
+              and getattr(pn, 'ownership_status', 'included') == 'included']
+    by_name = {}
+    dup_names = set()
+    for pn in panels:
+        if pn.name in by_name:
+            dup_names.add(pn.name)      # نام مبهم — هیچ اتصالی با آن گره نمی‌خورد
+        else:
+            by_name[pn.name] = pn
+    by_file = {pn.file_id: pn for pn in panels if pn.file_id}
     world_of = {id(pn): [hole_world(pn.frame, h) for h in pn.holes]
                 for pn in panels}
     unmapped, out = [], []
     if not isinstance(override, list):
         return None, {'error': 'connections باید آرایه باشد'}
+
+    def _find_side(side):
+        """قطعهٔ سمت اورراید در مجموعهٔ مجاز — اول شناسهٔ فایل، بعد نام یکتا.
+
+        خروجی: (پنل | None، دلیل رد | None)"""
+        s = (c.get(side) or {})
+        fid = str(s.get('file') or '').strip()
+        if fid:
+            pn = by_file.get(fid)
+            if pn is None:
+                return None, (f'فایل «{fid}» در مجموعهٔ مجاز این محصول '
+                              'نیست (مالکیت ثابت نیست)')
+            return pn, None
+        name = str(s.get('name') or '')
+        if name in dup_names:
+            return None, (f'نام قطعهٔ «{name}» در مجموعهٔ مجاز یکتا '
+                          'نیست — اتصال رد شد تا انتخاب شانسی نشود')
+        pn = by_name.get(name)
+        if pn is None:
+            return None, ('قطعهٔ اورراید در مجموعهٔ مجاز این محصول نیست — '
+                          'فایل مالک این محصول نیست یا ابهام مالکیت دارد')
+        return pn, None
+
     for pos, c in enumerate(override, 1):
         if not isinstance(c, dict):
             unmapped.append({'pos': pos, 'reason': 'اتصال آبجکت نیست'})
             continue
         cid = str(c.get('id') or pos)
-        pa = by_name.get(str((c.get('part_a') or {}).get('name') or ''))
-        pb = by_name.get(str((c.get('part_b') or {}).get('name') or ''))
-        if pa is None or pb is None or not pa.frame or not pb.frame:
+        pa, err_a = _find_side('part_a')
+        pb = None
+        if err_a is None:
+            pb, err_b = _find_side('part_b')
+            err_a = err_b
+        if err_a is not None:
+            unmapped.append({'id': cid, 'reason': err_a})
+            continue
+        if not pa.frame or not pb.frame:
             unmapped.append({'id': cid, 'reason': 'قطعهٔ اورراید در آرشیو نیست'})
             continue
 

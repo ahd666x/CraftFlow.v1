@@ -74,6 +74,17 @@ def set_published(product, on: bool, user=None, repin=True) -> None:
                 'انتشار ممکن نیست: نسخهٔ تأییدشده‌ای فعال نیست؛ ابتدا '
                 'پیش‌نویس را تأیید کنید.')
         else:
+            # P0 (اختلاط — §۱۱): انتشارِ نسخهٔ آلوده به قطعهٔ محصول دیگر
+            # مسدود است — نسخهٔ قدیمیِ تأییدشدهٔ پیش از اصلاح هم نمی‌تواند
+            # بی‌بررسی دوباره فعال شود.
+            from product.ownership import ownership_errors
+            own_errs = ownership_errors(product, defn.approved.data)
+            if own_errs:
+                raise RevisionError(
+                    'انتشار ممکن نیست؛ نسخهٔ تأییدشدهٔ فعلی قطعه‌ای دارد '
+                    'که به فایلِ متعلق به محصول دیگر ارجاع می‌دهد: '
+                    + '؛ '.join(e['message'] for e in own_errs[:5])
+                    + ' — نسخهٔ پاک را بوت‌استرپ/تأیید و بعد منتشر کنید')
             defn.published = defn.approved
             defn.save(update_fields=['published', 'updated_at'])
     from product.models import Product
@@ -183,7 +194,11 @@ def approve_revision(product, rev=None, user=None,
       تولید نمی‌رسد.
 
     اورراید مدیریتی فقط با دلیل صریح؛ کاربر، دلیل و زمان در ApprovalEvent
-    ثبت می‌شود (نادیده‌گرفتن هشدار بدون ردی ممنوع است)."""
+    ثبت می‌شود (نادیده‌گرفتن هشدار بدون ردی ممنوع است).
+
+    P0 (اختلاط — §۱۱): خطای مالکیت مسدودکننده است، نه هشدار — نسخه‌ای که
+    قطعه‌اش به فایل خارج از مجموعهٔ مجازِ این محصول ارجاع دارد هرگز
+    تأیید نمی‌شود (اگر فایل مال دیگری است، دلیلش در پیام می‌آید)."""
     defn = get_definition(product)
     if rev is None:
         rev = defn.draft
@@ -193,6 +208,14 @@ def approve_revision(product, rev=None, user=None,
         raise RevisionError(
             'تأیید ممکن نیست؛ solve خطا دارد: '
             + '؛ '.join(e['message'] for e in res['errors'][:5]))
+    from product.ownership import ownership_errors
+    own_errs = ownership_errors(product, rev.data)
+    if own_errs:
+        # گرهٔ مالکیت — بدون اورراید؛ فایلِ محصول دیگر به تولید نمی‌رسد
+        raise RevisionError(
+            'تأیید ممکن نیست؛ این نسخه قطعه‌ای دارد که به فایلِ متعلق به '
+            'محصول دیگر ارجاع می‌دهد: '
+            + '؛ '.join(e['message'] for e in own_errs[:5]))
     errors, (parts, joints, holes) = unapproved_items(rev)
     extremes = check_blueprint_extremes(rev.data, values=res['params'])
     if (errors or extremes) and not override_reason:
@@ -226,7 +249,9 @@ def rollback_revision(product, target: GeometryRevision,
     قطعه/اتصال proposed بدون اورراید رد می‌شود.
     r87: گرهٔ حالت‌های مرزی عمداً این‌جا نیست — بازگرداندنِ نسخهٔ
     قبلاً-تأییدشده (با پذیرشِ ثبت‌شدهٔ بازه) نباید پذیرش تازه بخواهد؛
-    مرز، شرط «تأیید تازه» است نه «بازگرداندن»."""
+    مرز، شرط «تأیید تازه» است نه «بازگرداندن».
+    P0 (اختلاط): گرهٔ مالکیت این‌جا هم هست — بازگشت به نسخهٔ آلوده به
+    قطعهٔ محصول دیگر، آن نسخه را دوباره فعال می‌کرد؛ مسدود است."""
     defn = get_definition(product)
     _check_rev(defn, target)
     res = solve(target.data)
@@ -234,6 +259,13 @@ def rollback_revision(product, target: GeometryRevision,
         raise RevisionError(
             'بازگشت ممکن نیست؛ نسخهٔ هدف در solve خطا دارد: '
             + '؛ '.join(e['message'] for e in res['errors'][:5]))
+    from product.ownership import ownership_errors
+    own_errs = ownership_errors(product, target.data)
+    if own_errs:
+        raise RevisionError(
+            'بازگشت ممکن نیست؛ نسخهٔ هدف قطعه‌ای دارد که به فایل متعلق '
+            'به محصول دیگر ارجاع می‌دهد: '
+            + '؛ '.join(e['message'] for e in own_errs[:5]))
     errors, _items = unapproved_items(target)
     if errors:
         raise RevisionError(
@@ -302,7 +334,7 @@ def _joint_identity(j):
     return (side(j.get('a') or {}), side(j.get('b') or {}))
 
 
-def _merge_manual_edits(new_doc, old_doc):
+def _merge_manual_edits(new_doc, old_doc, product=None, allowed_files=None):
     """انتقال امن اصلاحات دستی/تأییدها از مبنای قبلی به سند تازه.
 
     مبنای «دست» طراح هرگز با تحلیل تازه بی‌صدا بازنویسی نمی‌شود:
@@ -310,15 +342,29 @@ def _merge_manual_edits(new_doc, old_doc):
       می‌شوند — طراح ساخته‌شان کرده و تحلیل آرشیو مالک آن‌ها نیست.
     - تأییدها (status=approved روی آیتم‌های خودکار) فقط با تطابق
       هویت منتقل می‌شوند؛ محتوای عوض‌شده = تعارض، نه انتقال.
+
+    P0 (اختلاط — §۱۰): انتقال هم مالکیت را چک می‌کند. قطعهٔ دستی که به
+    فایلِ خارج از مجموعهٔ مجازِ این محصول اشاره کند منتقل نمی‌شود —
+    کارِ دستی روی فایل محصول دیگر نباید وارد هندسهٔ این محصول شود
+    (گزارش conflict، نه انتقال). اتصال دستی هم فقط وقتی منتقل می‌شود
+    که هر دو سرش بعد از انتقال در سند وجود داشته باشند.
     خروجی: (carried, conflicts) — بدون تغییر new_doc اگر خالی."""
     carried = {'parts': [], 'joints': [], 'holes': [], 'instances': []}
     conflicts = []
     old_parts = {p.get('id'): p for p in old_doc.get('parts') or []}
     new_parts = {p.get('id'): p for p in new_doc.get('parts') or []}
 
-    # ۱) قطعه‌های دستی: جایگزین هم‌شناسه یا افزودن
+    # ۱) قطعه‌های دستی: جایگزین هم‌شناسه یا افزودن — با چک مالکیت فایل
     for pid, op in old_parts.items():
         if op.get('origin') != 'manual':
+            continue
+        f = ((op.get('source') or {}).get('file') or '').strip()
+        if allowed_files is not None and f and f not in allowed_files:
+            conflicts.append({
+                'item': f'parts[{pid}]', 'kind': 'part',
+                'reason': f'قطعهٔ دستی به فایل «{f}» اشاره دارد که در '
+                          'مجموعهٔ مجاز این محصول نیست — ویرایشِ روی '
+                          'فایل محصول دیگر منتقل نشد'})
             continue
         if pid in new_parts:
             new_doc['parts'][next(i for i, q in enumerate(new_doc['parts'])
@@ -359,11 +405,23 @@ def _merge_manual_edits(new_doc, old_doc):
                     carried['holes'].append(
                         f'{pid}/{h.get("k")}@{it["id"]}')
 
-    # ۳) اتصال‌های دستی: جایگزین/افزودن با ارجاع‌های معتبر
+    # ۳) اتصال‌های دستی: جایگزین/افزودن با ارجاع‌های معتبر — هر دو سر
+    # باید بعد از انتقال قطعه‌ها در سند تازه وجود داشته باشند (P0:
+    # اتصال به قطعهٔ حذف‌شده/خارجی منتقل نمی‌شود، گزارش می‌شود)
     old_joints = {j.get('id'): j for j in old_doc.get('joints') or []}
     new_joints = {j.get('id'): j for j in new_doc.get('joints') or []}
+    live_ids = {p.get('id') for p in new_doc.get('parts') or []}
     for jid, oj in old_joints.items():
         if oj.get('origin') != 'manual':
+            continue
+        a = (oj.get('a') or {}).get('part')
+        b = (oj.get('b') or {}).get('part')
+        if a not in live_ids or b not in live_ids:
+            conflicts.append({
+                'item': f'joints[{jid}]', 'kind': 'joint',
+                'reason': 'دو سر اتصال دستی در تحلیل تازه وجود ندارد '
+                          '(قطعهٔ حذف‌شده یا خارج از مجموعهٔ مجاز)؛ '
+                          'اتصال منتقل نشد'})
             continue
         if jid in new_joints:
             new_doc['joints'][next(i for i, q in
@@ -534,6 +592,18 @@ def bootstrap_product_blueprint(product, user=None,
     analysis = analyze(product)
     if analysis is None:
         raise RevisionError('فایل scx در آرشیو سوراخکاری نیست')
+    own = analysis.get('ownership') or {}
+    if not analysis['panels']:
+        # فایل هست ولی هیچ فایلی مالکیتِ ثابتِ این محصول را ندارد —
+        # بوت‌استرپِ «از فایل‌های هر محصول دیگر» ممنوع (Fail Closed)
+        s = own.get('summary') or {}
+        raise RevisionError(
+            'هیچ فایل scx در آرشیو به این محصول تعلق ندارد '
+            f"({s.get('total', 0)} فایل بررسی شد: "
+            f"{s.get('ambiguous', 0)} مبهم، "
+            f"{s.get('out_of_scope', 0)} خارج از محدوده، "
+            f"{s.get('corrupt', 0)} خراب) — مالکیت فایل‌ها را با "
+            'مانیفست آرشیو تعیین تکلیف کنید')
     sha_map = _archive_sha_map(analysis)
     row_map = _bom_row_map(product)
     panel_map = {}          # id(پنل) → (شناسهٔ Part، شناسهٔ Instance|None)
@@ -541,16 +611,28 @@ def bootstrap_product_blueprint(product, user=None,
     # پیش از تبدیل اعمال می‌شود — پیش از این نسخهٔ ویرایش‌شده در پیش‌نویس
     # گم می‌شد. سوراخِ اورراید که روی سوراخ واقعی قطعه ننشیند گزارش
     # می‌شود (override_unmapped)؛ حدس زدن ممنوع.
+    # P0 (اختلاط): اورراید فقط روی مجموعهٔ مجاز همین محصول اعمال می‌شود؛
+    # اتصالِ ردشده (قطعهٔ بی‌مالکیت) هرگز بی‌صدا با اتصال خودکار دیگری
+    # جایگزین نمی‌شود — اگر هیچ اتصالِ اورراید قابل اعتبارسنجی نبود،
+    # اسمبل خودکار دست‌نخورده می‌مانَد و همه ردّها گزارش می‌شوند.
     legacy = (product.drill_connections
               if isinstance(product.drill_connections, list) else None)
     if legacy:
         from .core.assemble import apply_legacy_override
         conns, orep = apply_legacy_override(analysis, legacy)
-        if conns is not None:
+        if conns and conns is not None:
             analysis = dict(analysis, conns=conns)
             report_override = {'applied': True, **orep}
-        else:
+        elif conns is None:
             report_override = {'applied': False, **orep}
+        else:
+            # هیچ اتصال معتبری از اورراید نماند — اسمبل خودکار نگه داشته
+            # می‌شود؛ جایگزینیِ بی‌صدای کل اتصال‌ها با تهی ممنوع است.
+            report_override = {
+                'applied': False, **orep,
+                'reason': 'هیچ اتصال اورراید قابل اعتبارسنجی نبود — '
+                          'اسمبل خودکار دست‌نخورده ماند',
+            }
     else:
         report_override = None
     doc, report = blueprint_from_analysis(analysis, sha256_map=sha_map,
@@ -558,6 +640,14 @@ def bootstrap_product_blueprint(product, user=None,
                                           panel_map=panel_map)
     if report_override is not None:
         report['legacy_override'] = report_override
+    if own:
+        report['ownership'] = {
+            'summary': own.get('summary') or {},
+            'ambiguous': own.get('ambiguous') or [],
+            'out_of_scope': own.get('out_of_scope') or [],
+            'corrupt': own.get('corrupt') or [],
+            'parts_without_file': own.get('parts_without_file') or [],
+        }
     amb_rows = _bom_row_ambiguity(product)
     if amb_rows:
         report['bom_row_ambiguity'] = amb_rows
@@ -586,7 +676,9 @@ def bootstrap_product_blueprint(product, user=None,
     if base is not None:
         base_rev, base_kind = base
         merged = copy.deepcopy(doc)
-        carried, conflicts = _merge_manual_edits(merged, base_rev.data)
+        carried, conflicts = _merge_manual_edits(
+            merged, base_rev.data, product=product,
+            allowed_files=(own.get('allowed') if own else None))
         _, merr = validate_blueprint(merged)
         if not merr:
             doc = merged
@@ -919,7 +1011,10 @@ def machine_files_for(product, given=None, rev=None, rev_source=None):
     r85 (ایراد ۴ بازبینی): rev = بازنگری پین‌شدهٔ سفارش — خروجی سفارش
     از همان نسخهٔ زمان سفارش می‌آید، نه نسخهٔ فعلی محصول.
     P0 (§۳-۴ قاعدهٔ ۶): rev_source در مانیفست ثبت می‌شود تا تولید مستقیم
-    مدیریتی (approved_direct) با تولید سفارش (order_pin) اشتباه نشود."""
+    مدیریتی (approved_direct) با تولید سفارش (order_pin) اشتباه نشود.
+    P0 (اختلاط — §۱۱): گرهٔ مالکیت — نسخه‌ای که قطعه‌اش به فایل خارج از
+    مجموعهٔ مجازِ این محصول ارجاع دارد فایل تولیدی نمی‌گیرد؛ مسیر CNC
+    (scx/CUT/ZIP) و فایل سفارش از همین یک نقطه بسته می‌شود."""
     if rev is not None:
         _check_rev(get_definition(product), rev)
     else:
@@ -929,6 +1024,10 @@ def machine_files_for(product, given=None, rev=None, rev_source=None):
     errors, _items = unapproved_items(rev)
     if errors:
         return None, None, errors
+    from product.ownership import ownership_errors
+    own_errs = ownership_errors(product, rev.data)
+    if own_errs:
+        return None, None, own_errs
     solved = solve(rev.data, given)
     if not solved['ok']:
         return None, None, solved['errors']

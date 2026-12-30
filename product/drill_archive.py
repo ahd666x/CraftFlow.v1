@@ -101,8 +101,11 @@ class ArcPanel:
     sub: str = ''                # زیرنقش کلاف کشو: side/back
     anchor: str = ''             # لنگر اسمبل: row/pin/hinge/slide/stack/structural
     alt_of: str = ''             # نسخهٔ جایگزینِ چه فایلی
-    matched_by: str = ''         # مسیر تطبیق BOM: barcode / size / bom (r61:
-                                 # موتور هندسی با همین تصمین قطعی/پیشنهادی می‌کند)
+    matched_by: str = ''         # مسیر تطبیق BOM: barcode / barcode_family /
+                                 # family / bom — ابعاد دیگر مسیر تطبیق نیست
+    ownership_status: str = 'included'   # مالکیت فایل نسبت به محصول:
+                                 # included / ambiguous / out_of_scope /
+                                 # corrupt — ملاک ورود به مراحل هندسی
 
 
 # ── ۱) تجزیهٔ scx ─────────────────────────────────────────────────────
@@ -172,19 +175,28 @@ def _part_thick(part) -> float:
         return 16.0
 
 
-def match_bom(panels: list[ArcPanel], product):
-    """گره‌زدن فایل‌های scx به قطعه‌های BOM (اصلاح حیاتی ۲ — مأموریت §۶).
+def match_bom(panels: list[ArcPanel], product, ownership=None):
+    """گره‌زدن فایل‌های scx به قطعه‌های BOM — مالکیت پیش از تطبیق (P0).
 
-    فقط تطبیق «بارکدِ دقیق» تأیید قطعی است (matched_by='barcode')؛
-    پیشوند/پسوند بارکد و تطبیق ابعادی «پیشنهاد» تولید می‌کنند — انتخاب
-    نهایی با طراح است، نه موتور:
+    Fail Closed: فقط فایل‌های با مالکیت ثابت (Included از
+    resolve_product_archive_files — بارکد دقیق، نسخهٔ معتبر یا مانیفست)
+    وارد تطبیق می‌شوند. تشابه ابعادی هرگز مالکیت نیست: فایل بدون رابطهٔ
+    بارکدی/مانیفستی حتی اگر عیناً هم‌اندازهٔ ردیف BOM باشد به هیچ قطعه‌ای
+    نمی‌چسبد — در گزارش مالکیت «ambiguous» ثبت می‌شود و تصمیم با طراح
+    (مانیفست آرشیو) است، نه انتخاب شانسی موتور.
+
+    مسیرهای تطبیقِ فایل مالک:
       barcode         file_id == Part.f3 (دقیق) — تنها مسیر تأیید خودکار
-      barcode_family  پیشوند/پسوند بارکد (نسخه‌ها: …x600.0.2.L.NEW) — پیشنهاد
-      size            ابعاد ±۱میلی‌متر در هر دو جهت — پیشنهاد
-      family          خانوادهٔ بارکدِ اشباع‌شده — پیشنهاد
+      barcode_family  نسخهٔ معتبر بارکد (پیشوند f3 + توکن نسخه / پسوند
+                      f3 — مثل …0.2.L.NEW) — پیشنهاد
+      family          نسخهٔ اضافهٔ بارکدِ مصرف‌شده — پیشنهاد (بدون قطعه)
     چند فایل می‌توانند به یک قطعهٔ BOM وصل شوند (نسخه‌ها)؛ انتخاب نسخهٔ
     فیزیکی در _select_versions انجام می‌شود.
     خروجی: (خروجی‌های match، فایل‌های بدون قطعه، قطعه‌های بدون فایل)"""
+    from .ownership import resolve_product_archive_files, is_valid_version_of
+    if ownership is None:
+        ownership = resolve_product_archive_files(product, panels=panels)
+    allowed = ownership['allowed']
     entries = []  # (اندیس، قطعه) — تعداد = quantity در BOM
     for pb in product.bom.select_related('part', 'part__material'):
         for _ in range(int(pb.quantity or 1)):
@@ -196,6 +208,13 @@ def match_bom(panels: list[ArcPanel], product):
         pn.part = None
         pn.bom_index = -1
         pn.matched_by = ''
+        # فایلِ بی‌مالکیت هرگز گره نمی‌خورد — حتی هم‌اندازه (Fail Closed)
+        if pn.file_id not in allowed:
+            pn.ownership_status = next(
+                (f['status'] for f in ownership['files']
+                 if f['file'] == pn.file_id), 'out_of_scope')
+            continue
+        pn.ownership_status = 'included'
         hit = None
         via = ''
         # ۱) بارکدِ دقیق — تنها مسیری که به تأیید خودکار می‌رسد
@@ -207,30 +226,19 @@ def match_bom(panels: list[ArcPanel], product):
                 hit = (i, part)
                 via = 'barcode'
                 break
-        # ۲) خانوادهٔ بارکد (پیشوند/پسوند نسخه‌ها) — فقط پیشنهاد
+        # ۲) نسخهٔ معتبر بارکد (پیشوند/پسوندِ دارای توکن مجاز) — پیشنهاد
         if hit is None:
             for i, part in entries:
                 if i in used:
                     continue
                 f3 = (getattr(part, 'f3', '') or '').strip()
-                if f3 and (pn.file_id.startswith(f3 + '.')
-                           or f3.endswith(pn.file_id)):
+                if f3 and is_valid_version_of(pn.file_id, f3):
                     hit = (i, part)
                     via = 'barcode_family'
                     break
-        # ۳) ابعاد (±۱میلی‌متر در هر دو جهت) — پیشنهاد (r61: matched_by='size')
-        if hit is None:
-            for i, part in entries:
-                if i in used:
-                    continue
-                L, W = _part_dims(part)
-                if not L or not W:
-                    continue
-                if ((abs(L - pn.length) <= 1 and abs(W - pn.width) <= 1)
-                        or (abs(L - pn.width) <= 1 and abs(W - pn.length) <= 1)):
-                    hit = (i, part)
-                    via = 'size'
-                    break
+        # (پیش از این: تطبیق ابعادی ±۱میلی‌متر فایل‌های بی‌بارکد را
+        #  می‌چسباند — علت ریشه‌ای اختلاط محصولات؛ حذف شد. کاندید ابعادی
+        #  فقط در گزارش مالکیت می‌آید: ambiguous.)
         if hit is not None:
             i, part = hit
             used.add(i)
@@ -240,13 +248,14 @@ def match_bom(panels: list[ArcPanel], product):
             pn.bom_index = i
             pn.matched_by = via
     # نسخهٔ جایگزین: فایل با پیشوند بارکدِ قطعه‌ای که قبلاً مصرف شده
+    # (فقط نسخه‌های معتبر بارکدهای مجاز — رابطهٔ بارکدی، نه ابعادی)
     used_barcodes = {(getattr(part, 'f3', '') or '').strip()
                      for i, part in entries if i in used}
     for pn in panels:
-        if pn.part is not None:
+        if pn.part is not None or pn.file_id not in allowed:
             continue
         for bc in used_barcodes:
-            if bc and (pn.file_id.startswith(bc + '.') or pn.file_id == bc):
+            if bc and is_valid_version_of(pn.file_id, bc):
                 pn.barcode = bc
                 pn.alt_of = bc
                 pn.matched_by = 'family'
@@ -1390,6 +1399,18 @@ def _apply_archive_override(panels: list[ArcPanel], conns, override):
     for cid, c in keep.items():
         pn = by_name.get(c['part_a']['name'])
         qb = by_name.get(c['part_b']['name'])
+        # P0 (اختلاط): هر دو سر اتصال باید قطعه‌ای از مجموعهٔ مجازِ همین
+        # محصول باشند — نامِ قطعهٔ محصول دیگر رد می‌شود، نه نمایشِ بی‌سوراخِ
+        # «سالم». جابه‌جایی بی‌صدای اتصال هم ممنوع: اتصال ردشده حذف و
+        # گزارش می‌شود؛ بقیهٔ اتصال‌های خودکار دست‌نخورده می‌مانند.
+        if pn is None or qb is None or not pn.frame or not qb.frame:
+            missing = c['part_a']['name'] if pn is None else \
+                c['part_b']['name'] if qb is None else \
+                f'{c["part_a"]["name"]} / {c["part_b"]["name"]}'
+            errors.append(
+                f'اتصال {cid}: قطعهٔ «{missing}» در مجموعهٔ مجاز این '
+                'محصول نیست (مالکیت فایل ثابت نیست) — اتصال رد شد')
+            continue
         holes_a = [hole_world(pn.frame, h) for h in c['part_a']['holes'] if pn and pn.frame]
         holes_b = [hole_world(qb.frame, h) for h in c['part_b']['holes'] if qb and qb.frame]
         cc = dict(c)
@@ -1403,6 +1424,10 @@ def _apply_archive_override(panels: list[ArcPanel], conns, override):
                 st = {'dist_mm': round(d, 2), 'ok': d <= PASS_TOL_MM}
         cc['status'] = st
         out.append(cc)
+    if errors:
+        # اتصال‌های ردشده (خارج از محدوده) گزارش می‌شوند؛ اتصال‌های معتبرِ
+        # خودِ طراه اعمال شد — اسمبل خودکار جای آن‌ها را بی‌صدا نمی‌گیرد.
+        return out, errors
     out.sort(key=lambda c: int(c['id']) if str(c['id']).isdigit() else 9999)
     for i, c in enumerate(out, 1):
         c['id'] = str(i)
@@ -1443,13 +1468,21 @@ def _select_versions(panels, entries=()):
 
 
 def analyze(product):
-    """کل خط تولید تحلیل آرشیو (r61): تجزیه → تطبیق → نقش → نسخه‌ها →
-    پشت‌کارهای BOM → نام‌گذاری → اسمبل → اتصال‌ها.
+    """کل خط تولید تحلیل آرشیو — مالکیت پیش از هندسه (P0 اختلاط).
+
+    ۰) مالکیت: تعلق تک‌تک فایل‌ها به «این» محصول تعیین می‌شود
+       (resolve_product_archive_files). فقط فایل‌های Included وارد
+       مراحل هندسی می‌شوند — فایل مبهم (کاندید ابعادی بدون رابطهٔ
+       بارکدی) و خارج از محدوده (بدون هیچ رابطه) و خراب، از تشخیص
+       نقش، ابعاد بدنه، فریم‌ها و اتصال‌ها بیرون می‌مانند و در گزارش
+       مالکیت با دلیل آورده می‌شوند. تشابه ابعادی هرگز مالکیت نیست.
+    ۱) تجزیه → تطبیق → نقش → نسخه‌ها → پشت‌کارهای BOM → نام‌گذاری →
+       اسمبل → اتصال‌ها (روی مجموعهٔ مجاز).
 
     خروجی قطعه‌های خام برای دو مصرف‌کننده:
       - archive_payload: همان رفتار r55 (بعد از این تابع فقط اورراید/گزارش اضافه می‌کند)
       - geometry.core.assemble.blueprint_from_analysis: سند پیش‌نویس موتور هندسی
-    بدون فایل/پنل → None."""
+    بدون فایل → None."""
     files = list_scx()
     if not files:
         return None
@@ -1458,10 +1491,12 @@ def analyze(product):
         try:
             panels.append(parse_scx(f))
         except (ValueError, ET.ParseError):
-            continue
-    if not panels:
-        return None
-    entries, left_files, left_parts = match_bom(panels, product)
+            continue          # فایل خراب — در گزارش مالکیت می‌آید
+    from .ownership import resolve_product_archive_files
+    own = resolve_product_archive_files(product, panels=panels, files=files)
+    # فقط مجموعهٔ مجاز وارد مراحل هندسی می‌شود (Fail Closed)
+    panels = [pn for pn in panels if pn.file_id in own['allowed']]
+    entries, left_files, left_parts = match_bom(panels, product, ownership=own)
     detect_roles(panels)
     version_notes = _select_versions(panels, entries)
     # پشت‌کارهای ۳میل فقط در BOM هستند (فایل scx ندارند)
@@ -1494,6 +1529,7 @@ def analyze(product):
         'files': files, 'panels': panels, 'entries': entries,
         'left_files': left_files, 'left_parts': left_parts,
         'thin_parts': thin_parts, 'version_notes': version_notes,
+        'ownership': own,
         'W': W, 'H': H, 'D': D, 'T': T, 'IW': IW,
         'openings': openings, 'conns': conns,
         'open_channels': open_channels, 'lonely_rows': lonely_rows,
@@ -1526,11 +1562,30 @@ def archive_payload(product):
 
     # گزارش تحلیل
     warnings = list(version_notes)
+    own = an.get('ownership') or {}
     for fid in left_files:
         warnings.append(f'فایل «{fid}» به هیچ قطعهٔ BOM نخورد (بارکد/ابعاد)')
     for p in left_parts:
         if _part_thick(p) > 6:
             warnings.append(f'قطعهٔ BOM «{p.f2 or p.name}» فایل scx ندارد')
+    # مالکیت فایل‌ها — دلیلِ درنیامدن هر فایل از هندسه (P0 اختلاط)
+    if own:
+        for f in own.get('ambiguous') or []:
+            cands = '، '.join(
+                c.get('name') or c.get('barcode') or ''
+                for c in (f.get('candidates') or [])[:3])
+            warnings.append(
+                f'فایل «{f["file"]}» مبهم است — هم‌اندازهٔ '
+                f'{"«" + cands + "»" if cands else "ردیف‌های BOM"} ولی '
+                f'رابطهٔ بارکدی/مانیفستی ندارد؛ وارد هندسه نشد. '
+                f'{f.get("reason") or ""}')
+        for f in own.get('out_of_scope') or []:
+            warnings.append(
+                f'فایل «{f["file"]}» خارج از محدودهٔ این محصول است — '
+                f'وارد هندسه نشد. {f.get("reason") or ""}')
+        for f in own.get('corrupt') or []:
+            warnings.append(
+                f'فایل «{f["file"]}» خراب است — {f.get("reason") or ""}')
     role_warn = []
     for pn in panels:
         hint = _role_of_name(pn.part_name)
@@ -1576,6 +1631,13 @@ def archive_payload(product):
     report = {
         'source': 'archive',
         'files_found': len(files),
+        'ownership': {
+            'summary': (own.get('summary') or {}),
+            'ambiguous': (own.get('ambiguous') or []),
+            'out_of_scope': (own.get('out_of_scope') or []),
+            'corrupt': (own.get('corrupt') or []),
+            'parts_without_file': (own.get('parts_without_file') or []),
+        } if own else {},
         'matched': [{'file': pn.file_id, 'part': pn.part_name,
                      'barcode': pn.barcode, 'role': pn.role_fa,
                      'role_code': pn.role, 'confidence': pn.confidence,

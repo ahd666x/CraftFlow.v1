@@ -1,9 +1,12 @@
 # -*- coding: utf-8 -*-
 """تست‌های تطبیق بارکد — اصلاح حیاتی ۲ (مأموریت §۶، تست‌های ۱ تا ۶).
 
-فقط تطبیق «بارکدِ دقیق» تأیید خودکار است؛ پیشوند/پسوند/ابعاد فقط
-پیشنهاد تولید می‌کنند و چند فایل برای یک خانوادهٔ بارکد ابهام گزارش
-می‌شود — انتخاب با طراح است، نه موتور.
+فقط تطبیق «بارکدِ دقیق» تأیید خودکار است؛ نسخه‌های معتبر بارکد
+(پیشوند/پسوند دارای توکن مجاز) پیشنهاد می‌مانند و چند فایل برای یک
+خانوادهٔ بارکد ابهام گزارش می‌شود — انتخاب با طراح است، نه موتور.
+
+P0 (اختلاط): تطبیق ابعادی به‌کلی حذف شد — تشابه ابعادی هرگز مالکیت
+نیست؛ فایل بی‌رابطهٔ بارکدی هرگز به قطعه‌ای نمی‌چسبد.
 """
 
 from django.test import TestCase, override_settings
@@ -54,9 +57,10 @@ class ExactBarcodeTest(_Base):
         p = self._product([('', 600, 288, 1, 'طبقه')])
         panels = [_panel('X.10')]
         _, left_files, _ = match_bom(panels, p)
-        # تطبیق ابعادی ممکن است رخ دهد ولی هرگز barcode نیست
-        self.assertIn(panels[0].matched_by, ('', 'size'))
+        # تطبیق ابعادی هرگز رخ نمی‌دهد (P0)؛ ابهام مالکیت ثبت می‌شود
+        self.assertEqual(panels[0].matched_by, '')
         self.assertNotEqual(panels[0].matched_by, 'barcode')
+        self.assertEqual(panels[0].ownership_status, 'ambiguous')
 
 
 @override_settings(DR_SOURCE_DIR=str(FIX / 'empty'))
@@ -118,9 +122,13 @@ class PrefixSuffixTest(_Base):
 
 @override_settings(DR_SOURCE_DIR=str(FIX / 'empty'))
 class DimensionFallbackTest(_Base):
-    """تست ۴: ابعاد یکسان و بارکد متفاوت → فقط پیشنهاد ابعادی."""
+    """تست ۴ + P0 اختلاط: ابعاد یکسان و بارکد متفاوت → هرگز تطبیق.
 
-    def test_same_dims_different_barcode_is_size_proposal(self):
+    تشابه ابعادی مالکیت نیست: فایل بی‌رابطهٔ بارکدی حتی اگر عیناً
+    هم‌اندازهٔ ردیف BOM باشد به هیچ قطعه‌ای نمی‌چسبد (Fail Closed) —
+    مالکیتش ambiguous ثبت می‌شود و تصمیم با طراح است."""
+
+    def test_same_dims_different_barcode_never_attaches(self):
         p = self._product([('X.10', 600, 288, 1, 'طبقه'),
                            ('Y.20', 600, 288, 1, 'پشت‌بند')])
         panels = [_panel('X.10', 600, 288), _panel('Z.99', 600, 288)]
@@ -128,8 +136,10 @@ class DimensionFallbackTest(_Base):
         by_file = {pn.file_id: pn for pn in panels}
         # دقیق
         self.assertEqual(by_file['X.10'].matched_by, 'barcode')
-        # هم‌اندازه با بارکد متفاوت → فقط size (پیشنهاد)
-        self.assertEqual(by_file['Z.99'].matched_by, 'size')
+        # هم‌اندازه با بارکد متفاوت → هیچ گره‌ای؛ ابهام مالکیت ثبت شد
+        self.assertEqual(by_file['Z.99'].matched_by, '')
+        self.assertIsNone(by_file['Z.99'].part)
+        self.assertEqual(by_file['Z.99'].ownership_status, 'ambiguous')
 
     def test_saturated_family_is_only_proposal(self):
         """خانوادهٔ اشباع: فایل با پیشوند بارکدِ مصرف‌شده → family."""

@@ -590,6 +590,14 @@ class Product(models.Model):
     drill_connections = models.JSONField(
         null=True, blank=True, verbose_name="ویرایش اتصال‌های سوراخ‌کاری",
     )
+    # مانیفست مالکیت فایل‌های آرشیو (P0 اختلاط): اعلام صریح طراح که
+    # فایل scx مبهم متعلق به کدام ردیف BOM همین محصول است — تنها راه
+    # حل ابهامِ «کاندید ابعادی» (تشابه ابعادی هرگز مالکیت نیست).
+    # ساختار: {"files": {"<file_id>": {"part_id": <pk>} یا {"barcode": "<f3>"},
+    #           "note": "..."}}
+    archive_manifest = models.JSONField(
+        null=True, blank=True, verbose_name="مانیفست مالکیت آرشیو",
+    )
 
     # ---- ابعاد سفارشی و قیمت‌گذاری فروشگاه ----
     # r44: قیمت‌گذاری ابعاد «دو اهرم» دارد و هر دو با هم کار می‌کنند:
