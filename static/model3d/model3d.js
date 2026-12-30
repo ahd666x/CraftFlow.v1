@@ -101,7 +101,7 @@ function modelFromRecipe(data) {
     x: p.pos[0], y: p.pos[1], z: p.pos[2],
     dx: p.size[0], dy: p.size[1], dz: p.size[2],
     rot: p.rot || [0, 0, 0],
-    role: p.kind, name: p.name,
+    role: p.kind, name: p.name, mat: p.mat,
   }));
   return { W: data.bounds.w, H: data.bounds.h, D: data.bounds.d, boxes };
 }

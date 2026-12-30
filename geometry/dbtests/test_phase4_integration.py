@@ -595,6 +595,52 @@ class CustomerViewParityTest(TestCase):
         r = self._get()
         self.assertEqual(r.json()['source'], 'blueprint')
 
+    def test_payload_carries_material_texture(self):
+        """§۱۱ مأموریت — متریال و بافت سطح در نمای مشتری موتور هندسی:
+        هر قطعه «mat» = نام متریال می‌برد و «tex» نگاشتی با همان کلید
+        است (قرارداد model3d.js: data.tex[mat])؛ متریال بی‌عکس = None
+        یعنی بافت پیش‌فرض چوب — همان مسیر قدیم، این‌بار از نقشه."""
+        import shutil
+        import tempfile
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from product.models import Material
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        with override_settings(MEDIA_ROOT=tmp):
+            mats = list(Material.objects.order_by('pk'))
+            self.assertGreaterEqual(len(mats), 2,
+                                    'دایان۳۲ باید دو متریال داشته باشد')
+            with_tex, plain = mats[0], mats[1]
+            with_tex.texture = SimpleUploadedFile(
+                'walnut.jpg', b'\xff\xd8\xff\xe0' + b'\x00' * 64,
+                content_type='image/jpeg')
+            with_tex.save(update_fields=['texture'])
+            r = self._get()
+        self.assertEqual(r.status_code, 200)
+        data = r.json()
+        mats_used = {p['mat'] for p in data['parts'] if p['mat']}
+        self.assertIn(with_tex.name, mats_used)
+        self.assertIn(plain.name, mats_used)
+        for m in mats_used:
+            self.assertIn(m, data['tex'], f'متریال {m} در tex نیست')
+        # آدرس عکسِ واقعیِ آپلودشده — نه مقدار جعلی
+        self.assertEqual(data['tex'][with_tex.name],
+                         with_tex.texture.url)
+        self.assertIsNone(data['tex'][plain.name])   # بی‌عکس = چوب
+
+    def test_model3d_recipe_mode_copies_mat(self):
+        """رفع شکاف رندر: modelFromRecipe باید mat را به باکس‌ها کپی کند
+        (مثل modelFromBoxes) وگرنه data.tex هرگز در فروشگاه نقشه دیده
+        نمی‌شود و همه‌چیز با چوب پیش‌فرض رندر می‌شود."""
+        js = Path('static/model3d/model3d.js').read_text(encoding='utf-8')
+        start = js.index('function modelFromRecipe')
+        body = js[start:js.index('function', start + 10)]
+        self.assertIn('mat: p.mat', body)
+        # متریال‌ساز هم باید mat قطعه را بخواند (قرارداد tex)
+        self.assertIn('materialFor(b.role, b.mat)', js)
+
     def test_model3d_disabled_404(self):
         """غیرفعال = خطای ساختاریافتهٔ not_published (مأموریت §۴) —
         پاسخ ۴۰۴ مبهم جای خود را به کد خطای قابل‌تفکیک داده است."""

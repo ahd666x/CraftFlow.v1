@@ -2373,23 +2373,94 @@ def scan_part_dr(request):
         'item_tasks': get_item_task_progress_for_station(task.order_item_id, 'dr'),
     }
 
-    if is_first_scan:
-        source_dir = getattr(settings, 'DR_SOURCE_DIR', '')
-        extension = getattr(settings, 'DR_FILE_EXTENSION', '.scx')
-        file_barcode = re.sub(r'\.item\d+$', '', part.f3)
-        filename = f"{file_barcode}{extension}"
-        file_path = os.path.join(source_dir, filename)
-        if part.base_part_id and part.base_part and part.length != part.base_part.length:
-            response_data['message'] = (
-                f"✅  سوراخکاری ثبت شد، اما برای قطعهٔ تغییراندازه‌یافته فایل DR مستقل تولید نشده است؛ "
-                f"فایل '{filename}' ممکن است با طول پایه ناسازگار باشد."
-            )
-        if os.path.exists(file_path):
-            response_data['download_url'] = reverse('download_dr_file', args=[file_barcode])
-        elif 'message' not in response_data:
-            response_data['message'] = f"✅  سوراخکاری تکمیل شد، اما فایل '{filename}' در سرور یافت نشد."
+    # ── فایل سوراخ‌کاری ایستگاه (فاز ۴ موتور هندسی) ──
+    # سفارشِ نقشه‌دار: فایلِ همان اندازه از مجموعهٔ تولیدشدهٔ خودِ آیتم — نه
+    # آرشیو خام اندازهٔ پیش‌فرض (مأموریت §۴: خروجی ماشین‌کاری فقط از هندسهٔ
+    # نهایی تأییدشده). قطعهٔ چندنمونه‌ای (مثلاً سه طبقهٔ هم‌بارکد): هر اسکن
+    # فایلِ بعدی همان قطعه را می‌دهد و فهرست همهٔ فایل‌ها در پیام هست —
+    # هیچ انتخاب تصادفی‌ای در کار نیست (مأموریت §۴: ابهام نمایش داده می‌شود).
+    order_files = _order_drill_files_for_part(task.order_item, part) \
+        if task.order_item_id else []
+    if order_files:
+        k = min(task.completed_quantity, len(order_files)) - 1
+        if k < 0:
+            k = 0
+        note = (f"✅  فایل سوراخ‌کاری سفارش ({order_files[k]}) از هندسهٔ "
+                f"تأییدشدهٔ نقشهٔ همین اندازه است.")
+        if len(order_files) > 1:
+            note += (f" — این بارکد {len(order_files)} نمونهٔ هم‌بارکد دارد: "
+                     + '، '.join(order_files)
+                     + f"؛ این اسکن: {order_files[k]}.")
+        response_data['download_url'] = reverse(
+            'download_order_dr_file', args=[task.order_item_id, order_files[k]])
+        response_data['message'] = f"{response_data['message']}\n{note}"
+    else:
+        # سفارشِ موتورِ هندسی که فایل همین اندازه را ندارد: هیچ فایل آرشیوی
+        # جای آن داده نمی‌شود — fallback بی‌صدا ممنوع (مأموریت §۱۵)؛ سوراخ
+        # اشتباه بدتر از سوراخ دیر است.
+        from geometry.models import ProductDefinition
+        engine = task.order_item_id and ProductDefinition.objects.filter(
+            product_id=task.order_item.product_id).exists()
+        if engine:
+            response_data['message'] += (
+                ' — ⚠️ این سفارش نقشهٔ هندسی دارد ولی مجموعهٔ سوراخ‌کاری همان '
+                'اندازه تولید نشده (خطای حل یا نبود تأیید)؛ تا رفع آن فایلی '
+                'ارائه نمی‌شود — با دفتر فنی بررسی کنید.')
+        elif is_first_scan:
+            source_dir = getattr(settings, 'DR_SOURCE_DIR', '')
+            extension = getattr(settings, 'DR_FILE_EXTENSION', '.scx')
+            file_barcode = re.sub(r'\.item\d+$', '', part.f3)
+            filename = f"{file_barcode}{extension}"
+            file_path = os.path.join(source_dir, filename)
+            if part.base_part_id and part.base_part and part.length != part.base_part.length:
+                response_data['message'] = (
+                    f"✅  سوراخکاری ثبت شد، اما برای قطعهٔ تغییراندازه‌یافته فایل DR مستقل تولید نشده است؛ "
+                    f"فایل '{filename}' ممکن است با طول پایه ناسازگار باشد."
+                )
+            if os.path.exists(file_path):
+                response_data['download_url'] = reverse('download_dr_file', args=[file_barcode])
+            elif 'message' not in response_data:
+                response_data['message'] = f"✅  سوراخکاری تکمیل شد، اما فایل '{filename}' در سرور یافت نشد."
 
     return JsonResponse(response_data)
+
+
+def _order_drill_files_for_part(order_item, part):
+    """فایل‌های scx این قطعه در مجموعهٔ سوراخ‌کاری سفارش — خالی = هیچ.
+
+    مانیفست هر نمونه bom_part_id دارد؛ قطعهٔ هم‌بارکدِ چندنمونه‌ای همهٔ
+    فایل‌هایش را برمی‌گرداند تا اسکن‌ها یکی‌یکی جلو بروند. تسک‌های
+    سفارش به «قطعهٔ داینامیک» (base_part) وصل‌اند — تطبیق روی هر دو."""
+    from geometry.order_flow import order_drill_report
+    rep = order_drill_report(order_item)
+    if not rep or rep.get('family') != 'blueprint':
+        return []
+    ids = {part.pk}
+    if part.base_part_id:
+        ids.add(part.base_part_id)
+    return sorted(f"{p['file']}.scx"
+                  for p in (rep.get('panels') or {}).values()
+                  if p.get('bom_part_id') in ids)
+
+
+@login_required
+@internal_required
+def download_order_dr_file(request, item_id, filename):
+    """دانلود فایل DR سفارش (موتور هندسی) — از مجموعهٔ همان آیتم.
+
+    امنیت: نام فایل باید عین یکی از فایل‌های ذخیره‌شدهٔ آیتم باشد (بدون
+    پیمایش مسیر)؛ دسترسی = همکار داخلی، همان صفحهٔ اسکن."""
+    from geometry.order_flow import order_drill_dir, stored_order_files
+    item = get_object_or_404(OrderItem, pk=item_id)
+    names = stored_order_files(item)
+    if filename not in names or not filename.lower().endswith(('.scx', '.cut')):
+        raise Http404(f"فایل '{filename}' در مجموعهٔ سوراخ‌کاری این سفارش نیست.")
+    path = order_drill_dir(item) / filename
+    with open(path, 'rb') as f:
+        data = f.read()
+    response = HttpResponse(data, content_type='application/xml')
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
 
 
 @login_required

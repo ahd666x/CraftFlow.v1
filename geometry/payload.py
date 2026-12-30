@@ -32,7 +32,7 @@ def build_blueprint_payload(product, solved: dict, revision,
     آینده (سوراخ/درب واقعی) هم ارسال می‌شود."""
     if not solved or not solved.get('instances'):
         return None
-    mat_map = _materials_map(solved)
+    mat_map, tex_map = _materials_map(solved)
     parts = []
     legend = {}
     area_mm2 = 0.0
@@ -104,6 +104,10 @@ def build_blueprint_payload(product, solved: dict, revision,
         'params': solved['params'],
         'param_defs': params_def,
         'parts': parts,
+        # بافت متریال‌ها (فاز ۴ §۱۱): نام متریال → آدرس عکس آپلودی.
+        # کلید همان مقداری است که هر قطعه در «mat» می‌برد — model3d.js
+        # با data.tex[mat] آن را برمی‌دارد؛ مقدار None = بافت پیش‌فرض چوب.
+        'tex': tex_map,
         'legend': [
             {'kind': k, 'label': M3D_ROLE_CODES.get(k, ROLE_FA.get(k, k)),
              'count': v}
@@ -114,15 +118,27 @@ def build_blueprint_payload(product, solved: dict, revision,
     }
 
 
-def _materials_map(solved: dict) -> dict:
-    """bom_part_id → نام متریال — همان نگاشت خروجی ماشین (machine.py)."""
+def _materials_map(solved: dict):
+    """bom_part_id → نام متریال و نام متریال → آدرس بافت (فاز ۴ §۱۱).
+
+    دو خروجی: نگاشتِ مورد استفادهٔ هر قطعه («mat» = نام متریال) و
+    نگاشت بافت‌ها («tex» = نام متریال → عکس آپلودی؛ None = بدون عکس).
+    کلید tex همان مقدار «mat» قطعات است تا model3d.js با data.tex[mat]
+    بی‌واسطه بافت واقعی هر متریال را پیدا کند — همان قرارداد مسیر قدیم،
+    این‌بار با نام به‌جای شناسه؛ چون mat در پیلود نقشه نام است نه pk."""
     from product.models import Part
     ids = {it.get('bom_part_id') for it in solved.get('instances') or []
            if it.get('bom_part_id')}
     if not ids:
-        return {}
-    return {pid: m for pid, m in Part.objects.filter(
-        pk__in=ids).values_list('pk', 'material__name')}
+        return {}, {}
+    mat_map, tex_map = {}, {}
+    for p in Part.objects.filter(pk__in=ids).select_related('material'):
+        name = p.material.name if p.material is not None else None
+        mat_map[p.pk] = name
+        if p.material is not None and name and name not in tex_map:
+            tex_map[name] = (p.material.texture.url
+                             if p.material.texture else None)
+    return mat_map, tex_map
 
 
 def _doc_params(revision):

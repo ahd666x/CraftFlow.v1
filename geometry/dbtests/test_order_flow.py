@@ -355,6 +355,176 @@ class OrderDrillFlowTest(TestCase):
         self.assertTrue(d.is_relative_to(Path(settings.DATA_DIR)))
 
 
+@override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
+class DrillScanDeliveryTest(TestCase):
+    """فاز ۴ — حلقهٔ آخر تولید: اسکن ایستگاه سوراخ‌کاری (مأموریت §۴).
+
+    سفارشِ محصولِ نقشه‌دار فایل‌های همان اندازه را در پوشهٔ خودش دارد؛
+    اسکنِ قطعه باید همان فایل را بدهد — نه فایل آرشیو خام (اندازهٔ
+    پیش‌فرض). قطعهٔ چندنمونه‌ای (سه طبقهٔ هم‌بارکد): هر اسکن فایلِ بعدی +
+    فهرست همهٔ فایل‌ها در پیام؛ هیچ انتخاب تصادفی‌ای نیست."""
+
+    SHELF_BC = '32.60.200.581.0x288.0.7'   # طبقهٔ ثابت (۶ کانال الیت)
+
+    def setUp(self):
+        shutil.rmtree(_orders_root(), ignore_errors=True)
+        # طبقهٔ ×۳ در BOM ولی یک فایل دریل — همان سناریوی نمونه‌های مازاد
+        from .test_bootstrap_instances import _tmp_copy
+        self.tmp = _tmp_copy('dayan32')
+        with override_settings(DR_SOURCE_DIR=str(self.tmp)):
+            self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'm6-scan')
+        from product.models import ProductBOM
+        ProductBOM.objects.filter(product=self.p, part__f3=self.SHELF_BC)\
+            .update(quantity=3)
+        with override_settings(DR_SOURCE_DIR=str(self.tmp)):
+            bootstrap_product_blueprint(self.p)
+        from geometry.dbtests._helpers import approve_all_blueprint_items
+        approve_all_blueprint_items(self.p)
+        from product.models import Part
+        Part.objects.filter(productbom__product=self.p).update(
+            routing_code='dr.pvc')
+        self.order, self.item = _order_with_item(self.p, 32, 60, 220)
+        self.order.generate_tasks()
+        # ایستگاه برش انجام شده → تسک‌های سوراخ‌کاری آمادهٔ اسکن‌اند
+        from product.models import ProductionTask
+        ProductionTask.objects.filter(order_item=self.item,
+                                      station_name='dr')\
+            .update(status='pending')
+        # کارگر واقعی ایستگاه سوراخ‌کاری: گروه «۱» + پروفایل dr
+        from django.contrib.auth.models import Group, User
+        from product.models import WorkerProfile
+        worker = User.objects.create_user('m6_dr_worker', 'dr@b.c', 'x')
+        worker.groups.add(Group.objects.get_or_create(name='1')[0])
+        WorkerProfile.objects.create(user=worker, stage='dr')
+        self.worker = worker
+        self.client.force_login(worker)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+        shutil.rmtree(_orders_root(), ignore_errors=True)
+
+    def _scan(self, barcode):
+        return self.client.post(reverse('scan_part_dr'), {'barcode': barcode})
+
+    def _dr_task(self, f3):
+        """تسک سوراخ‌کاری قطعهٔ داینامیکِ سفارش (بارکد چاپ‌شده روی قطعه)."""
+        from product.models import ProductionTask
+        return ProductionTask.objects.get(
+            order_item=self.item, station_name='dr', part__base_part__f3=f3)
+
+    def test_multi_instance_part_serves_one_file_per_scan(self):
+        """سه طبقهٔ هم‌بارکد: اسکن ۱، ۲ و ۳ → فایل‌های ۱، ۲ و ۳ — و پیام
+        هر بار فهرست کامل را می‌گوید تا اپراتور بی‌ابهام ببیند."""
+        from product.models import Part
+        shelf = Part.objects.get(f3=self.SHELF_BC)
+        rep = order_drill_report(self.item)
+        names = sorted(f"{p['file']}.scx" for p in rep['panels'].values()
+                       if p.get('bom_part_id') == shelf.pk)
+        self.assertEqual(len(names), 3, 'سه نمونهٔ طبقه = سه فایل')
+        task = self._dr_task(self.SHELF_BC)
+        self.assertEqual(task.quantity, 3)
+        seen = []
+        for i in range(3):
+            r = self._scan(task.part.f3)
+            self.assertEqual(r.status_code, 200, r.content)
+            data = r.json()
+            self.assertTrue(data['success'], data)
+            # آدرسِ endpoint سفارش — نه آرشیو خام
+            self.assertIn('/dr/order-file/', data['download_url'])
+            fname = data['download_url'].rstrip('/').split('/')[-1]
+            self.assertIn(fname, names)
+            seen.append(fname)
+            # ابهام نمایش داده می‌شود: فهرست همهٔ فایل‌ها در پیام
+            for n in names:
+                self.assertIn(n, data['message'])
+        self.assertEqual(len(set(seen)), 3)     # هر اسکن فایلِ بعدی
+        # محتوای دانلود = عین فایل پوشهٔ سفارش
+        for fname in seen:
+            rr = self.client.get(reverse('download_order_dr_file',
+                                        args=[self.item.pk, fname]))
+            self.assertEqual(rr.status_code, 200)
+            self.assertEqual(rr.content,
+                             (order_drill_dir(self.item) / fname).read_bytes())
+
+    def test_single_panel_part_serves_its_file(self):
+        """قطعهٔ تک‌نمونه: فایل همان نمونه — بدون نوبت و بدون ابهام."""
+        from product.models import Part
+        rep = order_drill_report(self.item)
+        by_part = {}
+        for p in rep['panels'].values():
+            by_part.setdefault(p.get('bom_part_id'), []).append(p)
+        singles = [pk for pk, ps in by_part.items() if pk and len(ps) == 1]
+        self.assertTrue(singles, 'دایان۳۲ باید قطعهٔ تک‌نمونه داشته باشد')
+        part = Part.objects.get(pk=singles[0])
+        task = self._dr_task(part.f3)
+        r = self._scan(task.part.f3)
+        self.assertEqual(r.status_code, 200, r.content)
+        data = r.json()
+        self.assertTrue(data['success'], data)
+        fname = f"{by_part[part.pk][0]['file']}.scx"
+        self.assertTrue(data['download_url'].endswith(fname + '/'),
+                        data['download_url'])
+        self.assertIn(fname, data['message'])
+
+    def test_legacy_product_still_serves_archive(self):
+        """محصول بدون نقشه: همان مسیر قدیمی — endpoint سفارش در کار نیست
+        و پاسخ فقط از مسیر آرشیو خام می‌آید (رفتار قبلی عیناً)."""
+        p2 = _product(['melamin.CUT', '3mm.CUT'], 'dayan32', 'm6-scan-legacy')
+        from product.models import Part, ProductionTask
+        Part.objects.filter(productbom__product=p2).update(routing_code='dr.pvc')
+        order2, item2 = _order_with_item(p2, 32, 60, 220)
+        order2.generate_tasks()
+        task = ProductionTask.objects.get(
+            order_item=item2, station_name='dr',
+            part__base_part__f3=self.SHELF_BC)
+        task.status = 'pending'
+        task.save(update_fields=['status'])
+        r = self._scan(task.part.f3)
+        self.assertEqual(r.status_code, 200, r.content)
+        data = r.json()
+        self.assertTrue(data['success'], data)
+        self.assertNotIn('download_order_dr_file',
+                          json.dumps(data, ensure_ascii=False))
+
+    def test_engine_order_without_files_gives_no_archive_fallback(self):
+        """سفارشِ نقشه‌دار که فایل همان اندازه را ندارد (حلِ خراب): هیچ
+        فایل آرشیوی جای آن داده نمی‌شود — فقط هشدار صریح (§۱۵)."""
+        order, item = _order_with_item(self.p, 10, 60, 220)  # پهنای حل‌نشده
+        order.generate_tasks()
+        self.assertEqual(stored_order_files(item), [])
+        from product.models import ProductionTask
+        ProductionTask.objects.filter(order_item=item, station_name='dr')\
+            .update(status='pending')
+        task = ProductionTask.objects.get(
+            order_item=item, station_name='dr',
+            part__base_part__f3=self.SHELF_BC)
+        r = self._scan(task.part.f3)
+        self.assertEqual(r.status_code, 200, r.content)
+        data = r.json()
+        self.assertTrue(data['success'], data)
+        self.assertNotIn('download_url', data)
+        self.assertIn('تولید نشده', data['message'])
+
+    def test_download_order_file_guards(self):
+        """دسترسی و نام فایل: غیرداخلی رد؛ نام غلط/پیمایش مسیر → 404."""
+        rep = order_drill_report(self.item)
+        fname = next(p['file'] for p in rep['panels'].values()) + '.scx'
+        # کاربر ناشناس → رد
+        self.client.logout()
+        r = self.client.get(reverse('download_order_dr_file',
+                                    args=[self.item.pk, fname]))
+        self.assertIn(r.status_code, (302, 403))
+        # کاربر داخلی ولی نام غلط → 404
+        self.client.force_login(self.worker)
+        r = self.client.get(reverse('download_order_dr_file',
+                                    args=[self.item.pk, 'nope.scx']))
+        self.assertEqual(r.status_code, 404)
+        # پیمایش مسیر (نام خارج از مجموعهٔ ذخیره‌شده) → 404
+        r = self.client.get(
+            f"/dr/order-file/{self.item.pk}/x/..%2F..%2Fetc%2Fpasswd/")
+        self.assertEqual(r.status_code, 404)
+
+
 if __name__ == '__main__':
     import unittest
     unittest.main()

@@ -158,7 +158,7 @@ class LaundryAssemblyTests(SimpleTestCase):
         self.assertEqual((low.anchor, high.anchor), ('stack', 'stack'))
 
     def test_connections(self):
-        conns, open_ch, lonely = build_connections(list(self.by.values()))
+        conns, open_ch, lonely, _free = build_connections(list(self.by.values()))
         self.assertEqual(len(conns), 32)
         self.assertTrue(all(c['status']['ok'] for c in conns))
         # نقص واقعی فایل کارگاه: کانال‌های لبهٔ بالای پاسنگ‌ها پایهٔ روبه‌رو ندارند
@@ -230,7 +230,7 @@ class Dayan32ArchiveTests(SimpleTestCase):
             self.assertIn(round(self._pos(f'32.60.200.581.0x288.0.{i}')[1]), pins)
 
     def test_connections_match_generator_count(self):
-        conns, open_ch, lonely = build_connections(list(self.by.values()))
+        conns, open_ch, lonely, _free = build_connections(list(self.by.values()))
         self.assertEqual(len(conns), 42)                 # همان ۴۲ اتصال مولد دایان۳۲
         self.assertTrue(all(c['status']['ok'] for c in conns))
         self.assertEqual(open_ch, [])

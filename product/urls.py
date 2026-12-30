@@ -111,6 +111,9 @@ urlpatterns = [
     path('cnc/download/<str:barcode>/', views.download_cnc_file, name='download_cnc_file'),
     path('scan/part/dr/', views.scan_part_dr, name='scan_part_dr'),
     path('dr/download/<str:barcode>/', views.download_dr_file, name='download_dr_file'),
+    # فایل DR سفارشِ موتور هندسی — از مجموعهٔ همان آیتم (فاز ۴)
+    path('dr/order-file/<int:item_id>/<path:filename>/',
+         views.download_order_dr_file, name='download_order_dr_file'),
     path('tasks/<int:task_id>/mark-done/', views.mark_task_done, name='mark_task_done'),
     path('scan/item-tasks/<int:item_id>/', views.scan_item_tasks_ajax, name='scan_item_tasks_ajax'),
 
