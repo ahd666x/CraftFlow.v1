@@ -34,6 +34,7 @@ if (!window.__GEO_EDIT_URL__) {
 let state = null;          // {doc, shown, revision, unapproved_parts, unapproved_joints, unapproved_holes}
 let payload = INITIAL_PAYLOAD;   // پیلود جاری صحنه (آرشیو/بازنگری یا پیش‌نمایش)
 let selPart = null;         // شناسهٔ قطعهٔ انتخاب‌شده (doc)
+let selInst = null;         // شناسهٔ نمونهٔ انتخاب‌شده (فقط قطعه‌های دارای instances[])
 let selJoint = null;        // شناسهٔ اتصال انتخاب‌شده (doc)
 let dirty = false;
 let previewTimer = null;
@@ -62,6 +63,24 @@ const SEL_COLOR = 0xe0a11a;
 const docPart = (id) => (state?.doc?.parts || []).find((p) => p.id === id);
 const docJoint = (id) => (state?.doc?.joints || []).find((j) => j.id === id);
 const unapprovedIds = (list) => new Set((list || []).map(([id]) => id));
+
+/* ── نمونه‌ها (v2 — اصلاح حیاتی ۱) ────────────────────────────────────
+ * پنل‌های پیلود = نمونه‌ها؛ bid همان شناسهٔ نمونه است (صریح یا مشتق
+ * pid#k). انتخاب/درگ/ویرایش در سطح «نمونه» انجام می‌شود؛ مشخصات مشترک
+ * (ابعاد/سوراخ) مالِ قطعهٔ پایه است. */
+const docInstance = (pid, iid) =>
+  (docPart(pid)?.instances || []).find((it) => it.id === iid) || null;
+
+function resolveBid(bid) {
+  /* پنل → (قطعه، نمونه): نمونهٔ صریح (instances[]) یا مشتق v1 (pid#k) */
+  for (const p of state?.doc?.parts || []) {
+    for (const it of p.instances || []) {
+      if (it.id === bid) return { pid: p.id, iid: bid };
+    }
+  }
+  const pid = (bid || '').split('#')[0];
+  return { pid, iid: null };
+}
 
 /* ── صحنهٔ سه‌بعدی ──────────────────────────────────────────────────── */
 const scene = new THREE.Scene();
@@ -119,17 +138,94 @@ function rebuildScene() {
     edges.position.copy(mesh.position);
     worldG.add(edges);
     mesh.userData.edgeRef = edges;   // درگ §۸: لبه‌ها مش را دنبال می‌کنند
-    (p.holes || []).forEach((h) => {
-      if (!h.world) return;
-      const m = new THREE.Mesh(
-        new THREE.SphereGeometry(u(3.5), 10, 8),
-        new THREE.MeshBasicMaterial({ color: HOLE_COLORS[h.kind] || 0x444444 }));
-      m.position.set(u(h.world[0]), u(h.world[1]), u(h.world[2]));
-      holeG.add(m);
-    });
+    (p.holes || []).forEach((h) => drawHole(h, p));
   });
   highlightSelection();
   if (visualOn) drawVisualOverlay();
+}
+
+/* ── رندر حفرهٔ واقعی (مأموریت §۷: «سوراخ باید از نظر هندسی قابل
+ * مشاهده باشد») — نه کرهٔ تزئینی:
+ * - سوراخ/کانال = استوانه با قطر و عمق واقعی در جهت محور ماشین‌کاری؛
+ *   عبوری = سرتاسر ضخامت پنل (دو سر باز)، کور = ته‌بسته.
+ * - شیار = قالب تختِ دو سر (x,y)→(end_x,end_y) با پهنای واقعی.
+ * اندازه‌ها میلی‌متر؛ ورود سوراخ h.world و جهت h.dir از solve می‌آید. */
+const HOLE_DARK = { pocket: 0x1a4a7a, drill: 0x2e2e2e, groove: 0x6a5c46 };
+
+function _holeLen(h, panel) {
+  /* طول حفره: عبوری (صریح یا استنباط‌شده از عمق ≥ ضخامت) = ضخامت پنل؛
+     وگرنه عمق سوراخ (پیش‌فرض بصری ۱۲میلی اگر داده نبود). */
+  const thick = panel
+    ? Math.min(panel.size[0], panel.size[1], panel.size[2]) : 16;
+  const depth = Number(h.depth ?? 12) || 12;
+  const through = h.through === true
+    || (h.through !== false && depth >= thick - 0.5);
+  return { len: through ? thick + 0.6 : depth, through };
+}
+
+function drawHole(h, panel) {
+  if (!h.world || !h.dir) return;
+  if (h.kind === 'groove') { drawGroove(h, panel); return; }
+  const { len, through } = _holeLen(h, panel);
+  const dia = Math.max(Number(h.dia ?? 8) || 8, 2);
+  const r = u(dia / 2), l = u(len);
+  const geo = new THREE.CylinderGeometry(r, r, l, 14, 1, true);
+  const mat = new THREE.MeshLambertMaterial({
+    color: HOLE_DARK[h.kind] || 0x2e2e2e, side: THREE.DoubleSide });
+  const m = new THREE.Mesh(geo, mat);
+  // محور استوانه = جهت ماشین‌کاری (رو به داخل قطعه)؛ ورود = h.world
+  const dir = new THREE.Vector3(h.dir[0], h.dir[1], h.dir[2]).normalize();
+  const center = new THREE.Vector3(
+    u(h.world[0]), u(h.world[1]), u(h.world[2]))
+    .add(dir.clone().multiplyScalar(l / 2));
+  m.position.copy(center);
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  holeG.add(m);
+  // حلقهٔ ورود — نشانهٔ محل دقیق و قطر روی سطح
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(r, Math.max(u(0.6), r * 0.16), 8, 24),
+    new THREE.MeshBasicMaterial({
+      color: through ? 0xd9822b : (HOLE_COLORS[h.kind] || 0x444444) }));
+  ring.position.set(u(h.world[0]), u(h.world[1]), u(h.world[2]));
+  ring.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+  holeG.add(ring);
+  // تهِ سوراخ کور — صفحهٔ تیره در انتهای حفره
+  if (!through) {
+    const cap = new THREE.Mesh(
+      new THREE.CircleGeometry(r, 14),
+      new THREE.MeshBasicMaterial({ color: 0x111111 }));
+    cap.position.copy(center).add(dir.clone().multiplyScalar(l / 2));
+    cap.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+    holeG.add(cap);
+  }
+}
+
+/* شیار: قالب تختِ دو سر (x,y) تا (end_x,end_y) در صفحهٔ قطعه — محلی‌ها
+   از solve می‌آیند؛ ساده‌سازی صادقانه: باکس مرزی دو سر با پهنا. */
+function drawGroove(h, panel) {
+  const w = u(Math.max(Number(h.width ?? 4) || 4, 1));
+  const depth = u(Number(h.depth ?? 10) || 10);
+  const x0 = Number(h.x ?? 0), y0 = Number(h.y ?? 0);
+  const x1 = Number(h.end_x ?? x0), y1 = Number(h.end_y ?? y0);
+  const L = Math.max(u(Math.abs(x1 - x0)), w);
+  const W = Math.max(u(Math.abs(y1 - y0)), w);
+  const box = new THREE.Mesh(
+    new THREE.BoxGeometry(
+      (x1 !== x0) ? L : w, (y1 !== y0) ? W : w, depth),
+    new THREE.MeshLambertMaterial({
+      color: HOLE_DARK.groove, transparent: true, opacity: 0.85 }));
+  // مرکز شیار = نقطهٔ ورود + نیم‌امتداد تا انتها (تقریب هندسی قابل‌بینی)
+  const midU = (x0 + x1) / 2, midV = (y0 + y1) / 2;
+  // محل جهانی: نقطهٔ ورود h.world جابه‌جاشده تا مرکز محلی شیار
+  const wx = u(h.world[0] + (midU - x0));
+  const wy = u(h.world[1] + (midV - y0));
+  box.position.set(wx || u(h.world[0]), wy || u(h.world[1]),
+                   u(h.world[2]));
+  box.quaternion.setFromUnitVectors(
+    new THREE.Vector3(0, 0, 1),
+    new THREE.Vector3(h.dir[0], h.dir[1], h.dir[2]).normalize()
+      .multiplyScalar(-1));
+  holeG.add(box);
 }
 
 function highlightSelection() {
@@ -146,11 +242,18 @@ function highlightSelection() {
     const j = docJoint(selJoint);
     if (j) {
       (payload.panels || []).forEach((p) => {
-        const base = (p.bid || '').split('#')[0];
-        if (base === j.a?.part) mk(p, 0xd64545);
-        if (base === j.b?.part) mk(p, 0x2b6cb0);
+        const { pid } = resolveBid(p.bid);
+        if (j.a?.inst ? p.bid === j.a.inst : pid === j.a?.part)
+          mk(p, 0xd64545);
+        if (j.b?.inst ? p.bid === j.b.inst : pid === j.b?.part)
+          mk(p, 0x2b6cb0);
       });
     }
+  } else if (selInst) {
+    // انتخاب در سطح «نمونه» — فقط همان نمونه هایلایت می‌شود
+    (payload.panels || []).forEach((p) => {
+      if (p.bid === selInst) mk(p, SEL_COLOR);
+    });
   } else if (selPart) {
     (payload.panels || []).forEach((p) => {
       if ((p.bid || '').split('#')[0] === selPart) mk(p, SEL_COLOR);
@@ -252,25 +355,37 @@ function _rayFromEvent(e) {
 
 renderer.domElement.addEventListener('pointerdown', (e) => {
   downAt = [e.clientX, e.clientY];
-  if (!state || !selPart) return;
+  if (!state || !(selPart || selInst)) return;
   const { ray } = _rayFromEvent(e);
   const hit = ray.intersectObjects(panelMeshes, false)[0];
   if (!hit) return;
-  const pid = (hit.object.userData.panel.bid || '').split('#')[0];
-  if (pid !== selPart) return;                       // فقط قطعهٔ انتخابی
+  const bid = hit.object.userData.panel.bid || '';
+  const { pid, iid } = resolveBid(bid);
+  if (selInst) {
+    // انتخاب در سطح نمونه: فقط همان نمونهٔ انتخابی درگ می‌شود
+    if (bid !== selInst) return;
+  } else if (pid !== selPart) {
+    return;                       // فقط قطعهٔ انتخابی
+  }
   const docP = docPart(pid);
   if (!docP) return;
-  const kind = (docP.anchor || {}).kind;
+  // لنگر هدف: نمونهٔ صریح (v2) یا خود قطعه (v1)
+  const target = iid ? docInstance(pid, iid) : null;
+  const anchor = target ? target.anchor : docP.anchor;
+  const kind = (anchor || {}).kind;
   const axes = DRAG_AXES[kind] || [];
   if (!axes.length) {
-    alertEl.innerHTML = `<div class="small text-warning-emphasis">جابه‌جایی دستی این قطعه ممکن نیست — موقعیتش از قاعدهٔ لنگر «${kind}» می‌آید (side از وادار، loose کنار بدنه). برای جابه‌جایی آزاد، نوع لنگر را plane یا absolute کنید.</div>`;
+    alertEl.innerHTML = `<div class="small text-warning-emphasis">جابه‌جایی دستی این ${iid ? 'نمونه' : 'قطعه'} ممکن نیست — موقعیتش از قاعدهٔ لنگر «${kind}» می‌آید (side از وادار، loose کنار بدنه). برای جابه‌جایی آزاد، نوع لنگر را plane یا absolute کنید.</div>`;
     return;
   }
-  const multi = (payload.panels || []).filter(
-    (pn) => (pn.bid || '').split('#')[0] === pid).length > 1;
-  if (multi) {
-    alertEl.innerHTML = '<div class="small text-warning-emphasis">این قطعه چند نمونه دارد؛ نمونه‌ها از عبارتِ لنگر (با i/n) جابه‌جا می‌شوند — ویرایش عبارتی از فرم قطعه.</div>';
-    return;
+  if (!iid) {
+    // v1: نمونه‌های مشتق‌شده از qty فقط با عبارت i/n جابه‌جا می‌شوند
+    const multi = (payload.panels || []).filter(
+      (pn) => (pn.bid || '').split('#')[0] === pid).length > 1;
+    if (multi) {
+      alertEl.innerHTML = '<div class="small text-warning-emphasis">این قطعه چند نمونهٔ مشتق (qty) دارد؛ نمونه‌ها از عبارتِ لنگر (با i/n) جابه‌جا می‌شوند — برای ویرایش مستقیم تک‌نمونه، از نمونه‌های صریح (instances) استفاده کنید.</div>';
+      return;
+    }
   }
   const center = new THREE.Vector3(
     hit.object.position.x, hit.object.position.y, hit.object.position.z);
@@ -278,7 +393,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   camera.getWorldDirection(camDir);
   const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camDir, center);
   dragPart = {
-    pid, plane, startPt: hit.point.clone(), startCenter: center,
+    pid, iid, plane, startPt: hit.point.clone(), startCenter: center,
     moved: false, axes,
     lockedAxes: ['x', 'y', 'z'].filter((a) => !axes.includes(a)),
   };
@@ -295,10 +410,12 @@ renderer.domElement.addEventListener('pointermove', (e) => {
   const nc = dragPart.startCenter.clone().add(delta);
   nc.set(Math.round(nc.x), Math.round(nc.y), Math.round(nc.z));   // گام ۱mm
   dragPart.newCenter = nc;
-  // بازخورد بصری زنده: مش و لبه‌های همان قطعه (پیش‌نمایش solve پس از رها)
+  // بازخورد بصری زنده: فقط مش همان نمونه/قطعهٔ درگ‌شده
   panelMeshes.forEach((mesh) => {
     const pn = mesh.userData.panel;
-    if (!pn || (pn.bid || '').split('#')[0] !== dragPart.pid) return;
+    if (!pn) return;
+    if (dragPart.iid ? pn.bid !== dragPart.iid
+                     : (pn.bid || '').split('#')[0] !== dragPart.pid) return;
     mesh.position.set(u(nc.x), u(nc.y), u(nc.z));
     if (mesh.userData.edgeRef) mesh.userData.edgeRef.position.copy(mesh.position);
   });
@@ -324,21 +441,35 @@ renderer.domElement.addEventListener('pointerup', (e) => {
   const hit = ray.intersectObjects(panelMeshes, false)[0];
   if (hit) {
     const bid = hit.object.userData.panel.bid || '';
-    selectPart(bid.split('#')[0]);
+    const { pid, iid } = resolveBid(bid);
+    // نمونهٔ صریح → انتخاب خودِ نمونه؛ مشتق v1 → انتخاب قطعه
+    if (iid) selectInstance(pid, iid);
+    else selectPart(pid);
   }
 });
 
 /* نتیجهٔ درگ روی سند هندسی نوشته می‌شود (§۸: «نه صرفاً مدل نمایشی») —
-   محورهای قاعده‌مند (اتصال/وادار) دست‌نخورده می‌مانند و هشدار می‌گیرند. */
+   محورهای قاعده‌مند (اتصال/وادار) دست‌نخورده می‌مانند و هشدار می‌گیرند.
+   v2: اگر درگ روی «نمونهٔ صریح» بود، لنگر همان نمونه نوشته می‌شود. */
 function _writeDragToDoc(dp) {
   const docP = docPart(dp.pid);
   if (!docP) return;
-  docP.anchor = docP.anchor || {};
-  docP.anchor.pos = docP.anchor.pos || {};
+  const target = dp.iid ? docInstance(dp.pid, dp.iid) : null;
+  const label = target ? `نمونهٔ ${dp.iid} از «${docP.name || docP.id}»`
+    : `قطعهٔ «${docP.name || docP.id}»`;
+  let anchor;
+  if (target) {
+    target.anchor = target.anchor || {};
+    anchor = target.anchor;
+  } else {
+    docP.anchor = docP.anchor || {};
+    anchor = docP.anchor;
+  }
+  anchor.pos = anchor.pos || {};
   const lockedMoved = [];
   for (const ax of ['x', 'y', 'z']) {
     if (dp.axes.includes(ax)) {
-      docP.anchor.pos[ax] = dp.newCenter.getComponent('xyz'.indexOf(ax));
+      anchor.pos[ax] = dp.newCenter.getComponent('xyz'.indexOf(ax));
     } else {
       const d = Math.abs(dp.newCenter.getComponent('xyz'.indexOf(ax))
         - dp.startCenter.getComponent('xyz'.indexOf(ax)));
@@ -346,7 +477,7 @@ function _writeDragToDoc(dp) {
     }
   }
   const c = dp.newCenter;
-  alertEl.innerHTML = `<div class="text-success small">قطعهٔ «${docP.name || docP.id}» به
+  alertEl.innerHTML = `<div class="text-success small">${label} به
     (${toFa(c.x)}، ${toFa(c.y)}، ${toFa(c.z)}) جابه‌جا شد — پیش‌نمایش solve در حال اجراست؛
     ذخیره فقط با «ذخیره به‌عنوان بازنگری».</div>`
     + (lockedMoved.length
@@ -405,10 +536,12 @@ function updateStatusBar() {
     else el.hidden = true;
     if (tone) { el.className = `badge ${tone}`; }
   };
-  // انتخاب فعلی: قطعه یا اتصال
-  const selName = selPart
-    ? (docPart(selPart)?.name || selPart)
-    : (selJoint ? `اتصال ${selJoint}` : null);
+  // انتخاب فعلی: نمونه، قطعه یا اتصال
+  const selName = selInst
+    ? `نمونه ${selInst} از ${docPart(selPart)?.name || selPart}`
+    : (selPart
+      ? (docPart(selPart)?.name || selPart)
+      : (selJoint ? `اتصال ${selJoint}` : null));
   set('geo-sb-select', selName ? `انتخاب: ${selName}` : '—',
       selName ? 'bg-light text-dark' : 'bg-light text-muted');
   // بازنگری مبنای ویرایش
@@ -428,10 +561,7 @@ function updateStatusBar() {
         `solve خطادار · ${toFa((solved.errors || []).length)} خطا`, 'bg-danger');
   }
   // آیتم‌های مبهم (r83: سوراخ‌ها هم آیتم‌اند)
-  const nPend = ((state?.doc?.parts || []).filter((p) => p.status !== 'approved')).length +
-    ((state?.doc?.joints || []).filter((j) => j.status !== 'approved')).length +
-    ((state?.doc?.parts || []).reduce(
-      (n, p) => n + (p.holes || []).filter((h) => h.status !== 'approved').length, 0));
+  const nPend = _pendingDocCount();
   set('geo-sb-pending', nPend ? `${toFa(nPend)} آیتم مبهم` : null,
       'bg-warning text-dark');
   // پارامترهای ویرایش‌شدهٔ ذخیره‌نشده
@@ -447,6 +577,25 @@ function updateStatusBar() {
       : (pub ? 'فروشگاه: نمایش فعال (بدون نسخهٔ پین‌شده)'
              : 'فروشگاه: خارج از نمایش'),
       pub && pubRev ? 'bg-success' : 'bg-warning text-dark');
+}
+
+/* شمارش آیتم‌های تأییدنشدهٔ سند (v2: نمونه‌ها و سوراخ‌های سطح نمونه هم) */
+function _pendingDocCount() {
+  if (!state?.doc) return 0;
+  let n = 0;
+  for (const p of state.doc.parts || []) {
+    if (p.status !== 'approved') n++;
+    for (const h of p.holes || []) if (h.status !== 'approved') n++;
+    for (const it of p.instances || []) {
+      if ((it.status || p.status) !== 'approved') n++;
+      for (const r of Object.values(it.hole_rules || {}))
+        if (r.status && r.status !== 'approved') n++;
+      for (const h of it.extra_holes || [])
+        if (h.status !== 'approved') n++;
+    }
+  }
+  for (const j of state.doc.joints || []) if (j.status !== 'approved') n++;
+  return n;
 }
 
 /* پارامترهای ویرایش‌شدهٔ ذخیره‌نشده (§۹: «کدام پارامتر تغییر کرده؟») */
@@ -552,10 +701,11 @@ function markDirty() {
 function fieldRow(label, inputHtml) {
   return `<div class="mb-2"><div class="small text-muted mb-1">${label}</div>${inputHtml}</div>`;
 }
-/* ورودی مختصات لنگر با شناسهٔ خطا (§۷) */
-function _posInput(axis, val, pid) {
-  return `<input id="geo-p-${axis}" class="form-control form-control-sm" dir="ltr"
-          value="${val ?? ''}" data-err-where="parts[${pid}].anchor.pos.${axis}">`;
+/* ورودی مختصات لنگر با شناسهٔ خطا (§۷) — whereBase = مسیر کامل لنگر
+   (parts[pid].anchor یا parts[pid].instances[iid].anchor) */
+function _posInput(axis, val, whereBase, idPrefix = 'geo-p') {
+  return `<input id="${idPrefix}-p-${axis}" class="form-control form-control-sm" dir="ltr"
+          value="${val ?? ''}" data-err-where="${whereBase}.pos.${axis}">`;
 }
 function exprInput(id, val, ph) {
   return `<input id="${id}" class="form-control form-control-sm" dir="ltr" value="${val ?? ''}" placeholder="${ph || ''}">`;
@@ -595,35 +745,64 @@ function _syncRoleFilterOptions() {
 function renderParts() {
   const pend = unapprovedIds(state.unapproved_parts);
   const shown = _filteredParts();
-  partsEl.innerHTML = shown.map((p) => `
+  partsEl.innerHTML = shown.map((p) => {
+    const insts = p.instances || [];
+    const instRows = insts.map((it) => {
+      const pendI = pend.has(`${p.id}@${it.id}`);
+      return `
+    <button type="button" data-geo-inst="${it.id}" data-geo-inst-of="${p.id}"
+      class="list-group-item list-group-item-action d-flex align-items-center gap-2 ps-4 small
+             ${selInst === it.id ? 'active' : ''}">
+      <i class="bi bi-box" title="نمونهٔ مستقل"></i>
+      <span dir="ltr">${it.id}</span>
+      <span class="badge bg-light text-dark">${_anchorKindFa((it.anchor || {}).kind)}</span>
+      ${pendI
+        ? '<span class="badge bg-warning text-dark ms-auto">پیشنهادی <i class="bi bi-hourglass-split"></i></span>'
+        : '<span class="badge bg-success ms-auto">تأییدشده</span>'}
+    </button>`;
+    }).join('');
+    return `
     <button type="button" data-geo-part="${p.id}"
       class="list-group-item list-group-item-action d-flex align-items-center gap-2
-             ${selPart === p.id ? 'active' : ''}">
+             ${!selInst && selPart === p.id ? 'active' : ''}">
       <span>${p.name || p.id}</span>
       <span class="badge bg-secondary">${p.role}</span>
       ${p.qty > 1 ? `<span class="badge bg-dark">${toFa(p.qty)}×</span>` : ''}
+      ${insts.length ? `<span class="badge bg-dark">${toFa(insts.length)} نمونه</span>` : ''}
       ${(p.holes || []).length
         ? `<span class="badge bg-light text-dark">${toFa((p.holes || []).length)} سوراخ</span>` : ''}
       ${pend.has(p.id)
         ? '<span class="badge bg-warning text-dark ms-auto">پیشنهادی <i class="bi bi-hourglass-split"></i></span>'
         : '<span class="badge bg-success ms-auto">تأییدشده</span>'}
-    </button>`).join('')
+    </button>${instRows}`;
+  }).join('')
     || '<div class="p-3 small text-muted">قطعه‌ای با این فیلترها نیست</div>';
   document.getElementById('geo-parts-note').textContent =
     `${toFa(shown.length)} از ${toFa((state.doc.parts || []).length)} قطعه · ${toFa(pend.size)} تأییدنشده`;
   partsEl.querySelectorAll('[data-geo-part]').forEach((b) => {
     b.addEventListener('click', () => selectPart(b.dataset.geoPart));
   });
+  partsEl.querySelectorAll('[data-geo-inst]').forEach((b) => {
+    b.addEventListener('click', () =>
+      selectInstance(b.dataset.geoInstOf, b.dataset.geoInst));
+  });
   if (pend.size && partsFilter.status !== 'approved') {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'list-group-item list-group-item-warning small';
-    btn.innerHTML = '<i class="bi bi-check2-all"></i> تأیید همهٔ قطعه‌های پیشنهادی';
+    btn.innerHTML = '<i class="bi bi-check2-all"></i> تأیید همهٔ قطعه‌ها/نمونه‌های پیشنهادی';
     btn.addEventListener('click', () =>
       approveItems('part', [...pend]));
     partsEl.appendChild(btn);
   }
 }
+
+const ANCHOR_KIND_FA = {
+  side: 'side — روی وادار', plane: 'plane — صفحهٔ آزاد',
+  joint: 'joint — روی اتصال', front: 'front — روی درس',
+  absolute: 'absolute — مطلق', loose: 'loose — بی‌جایگاه',
+};
+const _anchorKindFa = (k) => ANCHOR_KIND_FA[k] || k || '—';
 
 function wirePartsFilter() {
   const q = document.getElementById('geo-parts-search');
@@ -853,6 +1032,7 @@ const RULE_FA = {
 
 function selectPart(id) {
   selPart = id;
+  selInst = null;
   selJoint = null;
   renderParts();
   renderJoints();
@@ -862,18 +1042,103 @@ function selectPart(id) {
   updateStatusBar();      // §۹: «چه چیزی انتخاب شده است؟»
 }
 
+/* انتخاب نمونهٔ مشخص (v2 — قطعه‌های دارای instances[]): موقعیت/جهت‌گیری/
+   وضعیت نمونه مستقل از مشخصات مشترک قطعه ویرایش می‌شود. */
+function selectInstance(pid, iid) {
+  const p = docPart(pid);
+  if (!p || !docInstance(pid, iid)) return selectPart(pid);
+  selPart = pid;
+  selInst = iid;
+  selJoint = null;
+  renderParts();
+  renderJoints();
+  renderPartEditor();
+  renderJointEditor();
+  highlightSelection();
+  updateStatusBar();
+}
+
 function _holeRowHtml(h, idx, pid) {
   const isGroove = h.kind === 'groove';
   /* r83 (ایراد ۲ بازبینی): سوراخ proposed هم گرهٔ تأیید صریح دارد —
      شناسهٔ سرور «part_id/k» است. */
   const pend = unapprovedIds(state.unapproved_holes).has(`${pid}/${h.k}`);
+  /* §۵ مأموریت: نوع وابستگی سوراخ قابل انتخاب و مقدارش قابل ویرایش
+     است — fixed/edge/param/joint/part_ref با فیلدهای ref خودشان. */
+  const rule = h.rule || 'fixed';
+  const ref = h.ref || {};
+  const ruleRef = (f) => {
+    if (rule === 'edge' && f === 'edge') {
+      return `<select class="form-select form-select-sm" data-hf="ref.edge" title="لبهٔ مرجع">
+        ${[['4', '۴ — تهِ u'], ['3', '۳ — سرِ u'], ['2', '۲ — سرِ v'], ['1', '۱ — تهِ v']]
+          .map(([v, t]) => `<option value="${v}"${String(ref.edge) === v ? ' selected' : ''}>${t}</option>`).join('')}
+      </select>`;
+    }
+    if (rule === 'edge' && f === 'dist') {
+      return `<input class="form-control form-control-sm" dir="ltr" data-hf="ref.dist" value="${ref.dist ?? ''}" placeholder="فاصله از لبه">`;
+    }
+    if (rule === 'joint' && f === 'joint') {
+      return `<select class="form-select form-select-sm" data-hf="ref.joint" title="اتصال مرجع">
+        ${(state.doc.joints || []).map((j) => `<option value="${j.id}"${ref.joint === j.id ? ' selected' : ''}>${j.id}</option>`).join('')}
+      </select>`;
+    }
+    if (rule === 'part_ref' && f === 'part') {
+      return `<select class="form-select form-select-sm" data-hf="ref.part" title="قطعهٔ مرجع">
+        ${(state.doc.parts || []).filter((q) => q.id !== pid)
+          .map((q) => `<option value="${q.id}"${ref.part === q.id ? ' selected' : ''}>${q.name || q.id}</option>`).join('')}
+      </select>`;
+    }
+    if (rule === 'part_ref' && f === 'inst') {
+      return `<select class="form-select form-select-sm" data-hf="ref.inst" title="نمونهٔ مرجع (خالی = تک‌نمونه)">
+        <option value="">—</option>
+        ${((docPart(ref.part)?.instances) || []).map((it) =>
+          `<option value="${it.id}"${ref.inst === it.id ? ' selected' : ''}>${it.id}</option>`).join('')}
+      </select>`;
+    }
+    if (rule === 'part_ref' && f === 'prop') {
+      return `<select class="form-select form-select-sm" data-hf="ref.prop">
+        ${[['center', 'مرکز'], ['lo', 'لبهٔ پایین'], ['hi', 'لبهٔ بالا']]
+          .map(([v, t]) => `<option value="${v}"${ref.prop === v ? ' selected' : ''}>${t}</option>`).join('')}
+      </select>`;
+    }
+    if (f === 'axis') {
+      return `<select class="form-select form-select-sm" data-hf="ref.axis">
+        ${['x', 'y', 'z'].map((a) => `<option value="${a}"${ref.axis === a ? ' selected' : ''}>${a}</option>`).join('')}
+      </select>`;
+    }
+    if (f === 'off') {
+      return `<input class="form-control form-control-sm" dir="ltr" data-hf="ref.off" value="${ref.off ?? ''}" placeholder="آفست">`;
+    }
+    return '';
+  };
+  const refRows = rule === 'fixed' ? '' : `
+    <div class="row g-2 mt-1 border-top pt-2">
+      ${rule === 'edge' ? `
+      <div class="col-6 col-lg-3"><label class="small text-muted">لبهٔ مرجع</label>${ruleRef('edge')}</div>
+      <div class="col-6 col-lg-3"><label class="small text-muted">فاصله از لبه</label>${ruleRef('dist')}</div>` : ''}
+      ${rule === 'param' ? `
+      <div class="col-12"><div class="small text-muted">پارامتری: x/y خودشان عبارت‌اند (از پارامترهای محصول)</div></div>` : ''}
+      ${rule === 'joint' ? `
+      <div class="col-6 col-lg-3"><label class="small text-muted">اتصال مرجع</label>${ruleRef('joint')}</div>
+      <div class="col-6 col-lg-3"><label class="small text-muted">محور از اتصال</label>${ruleRef('axis')}</div>` : ''}
+      ${rule === 'part_ref' ? `
+      <div class="col-6 col-lg-3"><label class="small text-muted">قطعهٔ مرجع</label>${ruleRef('part')}</div>
+      <div class="col-6 col-lg-3"><label class="small text-muted">نمونهٔ مرجع</label>${ruleRef('inst')}</div>
+      <div class="col-4 col-lg-2"><label class="small text-muted">ویژگی</label>${ruleRef('prop')}</div>
+      <div class="col-4 col-lg-2"><label class="small text-muted">محور</label>${ruleRef('axis')}</div>
+      <div class="col-4 col-lg-2"><label class="small text-muted">آفست</label>${ruleRef('off')}</div>` : ''}
+    </div>`;
   return `
   <div class="border rounded p-2 mb-2" data-geo-hole="${idx}">
     <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
       <input class="form-control form-control-sm" dir="ltr" style="max-width: 130px"
              data-hf="__k" value="${h.k}" title="شناسهٔ پایدار سوراخ — تغییر کنترل‌شده با به‌روزرسانی ارجاع‌های اتصال"
              data-err-where="parts[${pid}].holes[${h.k}].k">
-      <span class="badge bg-light text-dark">${RULE_FA[h.rule || 'fixed'] || h.rule}</span>
+      <select class="form-select form-select-sm w-auto" data-hf="rule"
+              title="نوع وابستگی سوراخ در تغییر اندازه (§۵)">
+        ${Object.entries(RULE_FA).map(([v, t]) =>
+          `<option value="${v}"${rule === v ? ' selected' : ''}>${t}</option>`).join('')}
+      </select>
       ${pend
         ? '<span class="badge bg-warning text-dark">سوراخ پیشنهادی</span>' +
           '<button type="button" class="btn btn-sm btn-outline-success" data-geo-hole-ok="1" ' +
@@ -887,6 +1152,8 @@ function _holeRowHtml(h, idx, pid) {
         ${FACE_OPTS.map(([v, t]) =>
           `<option value="${v}"${String(h.face) === v ? ' selected' : ''}>${t}</option>`).join('')}
       </select>
+      ${h.through === true ? '<span class="badge" style="background:#d9822b">عبوری</span>'
+        : (h.through === false ? '<span class="badge bg-dark">کور</span>' : '')}
       ${h.tag ? `<span class="badge bg-info text-dark" dir="ltr">${h.tag}</span>` : ''}
       <button type="button" class="btn btn-sm btn-outline-danger ms-auto"
               data-geo-hole-del="${idx}" title="حذف سوراخ">✕</button>
@@ -915,13 +1182,15 @@ function _holeRowHtml(h, idx, pid) {
         <input class="form-control form-control-sm" dir="ltr" data-hf="end_y" value="${h.end_y ?? ''}"
                data-err-where="parts[${pid}].holes[${h.k}].end_y"></div>` : ''}
     </div>
+    ${refRows}
   </div>`;
 }
 
 /* تغییر کنترل‌شدهٔ شناسهٔ سوراخ (§۹): اعتبارسنجی قالب و یکتایی + به‌روزرسانی
    ارجاع‌های اتصال (j.a.hole / j.b.hole روی همان قطعه و فهرست سوراخ‌های
    سر اتصال j.a.holes — r84) — هیچ اتصالی به‌اشتباه به سوراخ دیگری
-   نمی‌افتد. */
+   نمی‌افتد. v2: نام k در کل قطعه (مشترک + همهٔ extraهای نمونه‌ها) یکتاست
+   و ارجاع‌های نمونه‌دار فقط روی همان نمونه به‌روز می‌شوند. */
 function _renameHole(p, oldK, newK) {
   newK = (newK || '').trim();
   const kRe = /^[a-z][a-z0-9_]{0,31}$/;
@@ -930,7 +1199,13 @@ function _renameHole(p, oldK, newK) {
     alert('شناسهٔ سوراخ باید با حرف لاتین کوچک شروع شود و فقط حرف/رقم/_ باشد.');
     return false;
   }
-  if ((p.holes || []).some((h) => h.k === newK)) {
+  const part = docPart(p.id);
+  const allKs = new Set([
+    ...(part?.holes || []).map((h) => h.k),
+    ...(part?.instances || []).flatMap((it) =>
+      (it.extra_holes || []).map((h) => h.k)),
+  ]);
+  if (allKs.has(newK)) {
     alert(`شناسهٔ «${newK}» در این قطعه تکراری است.`);
     return false;
   }
@@ -938,6 +1213,8 @@ function _renameHole(p, oldK, newK) {
   for (const j of state.doc.joints || []) {
     for (const side of ['a', 'b']) {
       if (j[side]?.part !== p.id) continue;
+      // سوراخ اختصاصی نمونه: فقط ارجاع‌های همان نمونه
+      if (p.instId && j[side].inst !== p.instId) continue;
       if (j[side].hole === oldK) {
         j[side].hole = newK;
         nRefs++;
@@ -961,7 +1238,10 @@ function _renameHole(p, oldK, newK) {
 }
 
 function _wireHoleInputs(host, p) {
+  /* p = {holes, id, instId?} — instId برای سوراخ‌های اختصاصی نمونه:
+     شناسهٔ تأیید «part/k@inst» و محل خطای نمونه است. */
   const holes = p.holes || [];
+  const holeApproveId = (k) => p.instId ? `${p.id}/${k}@${p.instId}` : `${p.id}/${k}`;
   host.querySelectorAll('[data-geo-hole]').forEach((row) => {
     const idx = Number(row.dataset.geoHole);
     const h = holes[idx];
@@ -977,8 +1257,25 @@ function _wireHoleInputs(host, p) {
         return;
       }
       inp.addEventListener(inp.tagName === 'SELECT' ? 'change' : 'input', () => {
-        if (f === 'kind' || f === 'face') { h[f] = inp.value; renderPartEditor(); }
-        else if (['x', 'y', 'dia', 'depth', 'width', 'end_x', 'end_y'].includes(f)) {
+        if (f === 'kind' || f === 'face' || f === 'rule') {
+          h[f] = inp.value;
+          if (f === 'rule') {
+            /* تغییر نوع وابستگی: ref تازه با مقادیر معقول پیش‌فرض (§۵) —
+               fixed = بدون ref؛ بقیه ref خودشان را می‌خواهند */
+            if (inp.value === 'fixed' || inp.value === 'param') h.ref = {};
+            else if (inp.value === 'edge') h.ref = { edge: '4', dist: 20 };
+            else if (inp.value === 'joint') h.ref = { joint: (state.doc.joints || [])[0]?.id || '', axis: 'y' };
+            else if (inp.value === 'part_ref') h.ref = { part: '', prop: 'center', axis: 'y' };
+          }
+          renderPartEditor();    // فیلدهای ref تازه رندر شوند
+        } else if (f.startsWith('ref.')) {
+          const rf = f.slice(4);
+          h.ref = h.ref || {};
+          h.ref[rf] = (rf === 'dist' || rf === 'off')
+            ? _numOrStr(inp.value) : inp.value;
+          if (rf === 'part') { delete h.ref.inst; renderPartEditor(); }
+          markDirty();
+        } else if (['x', 'y', 'dia', 'depth', 'width', 'end_x', 'end_y'].includes(f)) {
           h[f] = _numOrStr(inp.value);
         }
         markDirty();
@@ -987,20 +1284,179 @@ function _wireHoleInputs(host, p) {
   });
   host.querySelectorAll('[data-geo-hole-del]').forEach((b) => {
     b.addEventListener('click', () => {
-      p.holes.splice(Number(b.dataset.geoHoleDel), 1);
+      holes.splice(Number(b.dataset.geoHoleDel), 1);
       renderPartEditor();
       markDirty();
     });
   });
   /* r83: تأیید تک‌سوراخ — همان مسیر approveItems با kind=hole و شناسهٔ
-     «part_id/k» (بازنگری item_ok؛ سند تغییرات ذخیره‌نشده واگذار می‌شود). */
+     «part_id/k» یا «part_id/k@inst» (بازنگری item_ok). */
   host.querySelectorAll('[data-geo-hole-ok]').forEach((b) => {
     b.addEventListener('click', () => {
       const idx = Number(b.closest('[data-geo-hole]')?.dataset.geoHole);
       const h = holes[idx];
-      if (h) approveItems('hole', [`${p.id}/${h.k}`]);
+      if (h) approveItems('hole', [holeApproveId(h.k)]);
     });
   });
+}
+
+/* ── رندر مشترک لنگر (قطعهٔ v1 یا نمونهٔ v2) ──────────────────────── */
+function anchorFieldsHtml(anchor, whereBase, idPrefix) {
+  const a = anchor || {};
+  const pos = a.pos || {};
+  let html = fieldRow('نوع لنگر', selectHtml(`${idPrefix}-kind`,
+    Object.entries(ANCHOR_KIND_FA), a.kind));
+  if (a.kind === 'side') {
+    html += fieldRow('سمت', selectHtml(`${idPrefix}-side`,
+      [['left', 'وادار چپ'], ['right', 'وادار راست']], a.side));
+  } else if (['plane', 'front', 'absolute'].includes(a.kind)) {
+    html += fieldRow('مکان x (عبارت)', _posInput('x', pos.x, whereBase, idPrefix))
+      + fieldRow('مکان y (عبارت)', _posInput('y', pos.y, whereBase, idPrefix))
+      + fieldRow('مکان z (عبارت)', _posInput('z', pos.z, whereBase, idPrefix));
+  } else if (a.kind === 'joint') {
+    html += fieldRow('اتصال مرجع', selectHtml(`${idPrefix}-jid`,
+        (state.doc.joints || []).map((j) => [j.id, j.id]), a.joint?.id))
+      + fieldRow('محور از اتصال', selectHtml(`${idPrefix}-jaxis`,
+        [['x', 'x'], ['y', 'y'], ['z', 'z']], a.joint?.axis))
+      + fieldRow('مکان x (عبارت)', _posInput('x', pos.x, whereBase, idPrefix))
+      + fieldRow('مکان z (عبارت)', _posInput('z', pos.z, whereBase, idPrefix));
+  }
+  return html;
+}
+
+function wireAnchorInputs(holder, anchor, idPrefix, onChange) {
+  const kindSel = holder.querySelector(`#${idPrefix}-kind`);
+  if (!kindSel) return;
+  const bindExpr = (axis) => {
+    const el = holder.querySelector(`#${idPrefix}-p-${axis}`);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      anchor.pos = anchor.pos || {};
+      anchor.pos[axis] = _numOrStr(el.value);
+      onChange();
+    });
+  };
+  ['x', 'y', 'z'].forEach(bindExpr);
+  const sideEl = holder.querySelector(`#${idPrefix}-side`);
+  if (sideEl) sideEl.addEventListener('change', () => {
+    anchor.side = sideEl.value;
+    onChange();
+  });
+  const jidEl = holder.querySelector(`#${idPrefix}-jid`);
+  if (jidEl) jidEl.addEventListener('change', () => {
+    anchor.joint = anchor.joint || {};
+    anchor.joint.id = jidEl.value;
+    onChange();
+  });
+  const jaxEl = holder.querySelector(`#${idPrefix}-jaxis`);
+  if (jaxEl) jaxEl.addEventListener('change', () => {
+    anchor.joint = anchor.joint || {};
+    anchor.joint.axis = jaxEl.value;
+    onChange();
+  });
+}
+
+/* ── ویرایشگر نمونهٔ صریح (v2 — §۷ مأموریت) ──────────────────────────
+ * هر نمونه مستقل: لنگر، جهت‌گیری، وضعیت تأیید و سوراخ‌های اختصاصی خودش
+ * را دارد و در همان لحظه روی صحنه/پیش‌نمایش اثر می‌کند. */
+function renderInstanceEditor(p, it) {
+  const pend = unapprovedIds(state.unapproved_parts)
+    .has(`${p.id}@${it.id}`);
+  const a = it.anchor || {};
+  const o = it.orient || {};
+  const extraHoles = it.extra_holes || [];
+  const rules = it.hole_rules || {};
+  const rulesList = Object.entries(rules).map(([k, r]) => `
+    <span class="badge bg-light text-dark" dir="ltr" title="قاعدهٔ بازنویسی‌شده روی نمونه">
+      ${k} → ${RULE_FA[r.rule || 'fixed'] || r.rule}${r.tag ? ` · ${r.tag}` : ''}</span>`)
+    .join(' ');
+  if (!it.anchor) it.anchor = a;
+  partEdEl.innerHTML = `
+    <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
+      <span class="badge bg-dark" dir="ltr">${p.name || p.id} / ${it.id}</span>
+      ${pend ? '<span class="badge bg-warning text-dark">نمونهٔ پیشنهادی</span>'
+             : '<span class="badge bg-success">تأییدشده</span>'}
+      ${pend ? `<button type="button" id="geo-inst-ok" class="btn btn-sm btn-outline-success ms-auto">تأیید این نمونه</button>` : ''}
+    </div>
+    <div class="small text-muted mb-2">
+      نمونهٔ مستقل از قطعهٔ «${p.name || p.id}» — مشخصات مشترک (ابعاد/سوراخ/بارکد) روی قطعهٔ پایه
+      ویرایش می‌شود؛ جای‌گذاری و جهت‌گیری این‌جاست.
+      <button type="button" id="geo-inst-to-part" class="btn btn-sm btn-link p-0">ویرایش قطعهٔ پایه ←</button>
+    </div>
+    <div id="geo-inst-anchor">${anchorFieldsHtml(a, `parts[${p.id}].instances[${it.id}].anchor`, 'geo-inst')}</div>
+    <hr class="my-2">
+    ${fieldRow('جهت نمونه: محور u', selectHtml('geo-inst-u', AXIS_OPTS, vecKey(o.u)))}
+    ${fieldRow('جهت نمونه: محور v', selectHtml('geo-inst-v', AXIS_OPTS, vecKey(o.v)))}
+    ${fieldRow('جهت نمونه: نرمال صورت ۶', selectHtml('geo-inst-n6', AXIS_OPTS, vecKey(o.n6)))}
+    <div id="geo-p-orient-hint" class="small text-danger"></div>
+    <hr class="my-3">
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <b class="small">سوراخ‌های اختصاصی این نمونه (${toFa(extraHoles.length)})</b>
+      <span class="small text-muted">سوراخ مشترک قطعه در «قطعهٔ پایه» ویرایش می‌شود</span>
+      <button type="button" id="geo-inst-hole-add" class="btn btn-sm btn-outline-primary ms-auto">+ سوراخ نمونه</button>
+    </div>
+    <div id="geo-inst-holes">${extraHoles.map((h, i) => _holeRowHtml(h, i, p.id)).join('')
+      || '<div class="small text-muted">سوراخ اختصاصی ندارد — سوراخ‌های مشترک از قطعهٔ پایه می‌آیند</div>'}</div>
+    ${rulesList ? `<hr class="my-2"><div class="small text-muted mb-1">
+      قواعد بازنویسی‌شده روی این نمونه (وابستگی‌های اختصاصی):</div>
+      <div class="d-flex flex-wrap gap-1">${rulesList}</div>` : ''}`;
+
+  wireAnchorInputs(partEdEl, a, 'geo-inst', markDirty);
+  const kindSel = partEdEl.querySelector('#geo-inst-kind');
+  if (kindSel) kindSel.addEventListener('change', () => {
+    a.kind = kindSel.value;
+    it.anchor = a;
+    markDirty();
+    renderPartEditor();
+  });
+  const bindAxis = (sel, key) => {
+    const el = partEdEl.querySelector(sel);
+    if (!el) return;
+    el.addEventListener('change', (e) => {
+      const v = e.target.value;
+      if (v) { it.orient = it.orient || {}; it.orient[key] = AXES[v]; }
+      else if (it.orient) { delete it.orient[key]; }
+      _checkOrthoOrient(it.orient, partEdEl);
+      markDirty();
+    });
+  };
+  bindAxis('#geo-inst-u', 'u');
+  bindAxis('#geo-inst-v', 'v');
+  bindAxis('#geo-inst-n6', 'n6');
+  _wireHoleInputs(partEdEl.querySelector('#geo-inst-holes'),
+    { holes: extraHoles, id: p.id, instId: it.id });
+  document.getElementById('geo-inst-hole-add').addEventListener('click', () => {
+    it.extra_holes = it.extra_holes || [];
+    let n = 1;
+    const all = new Set([...(p.holes || []).map((h) => h.k),
+      ...it.extra_holes.map((h) => h.k)]);
+    while (all.has(`h_new_${n}`)) n++;
+    it.extra_holes.push({
+      k: `h_new_${n}`, kind: 'drill', face: '6', rule: 'fixed',
+      x: 50, y: 50, dia: 8, depth: 12, origin: 'manual', status: 'proposed',
+    });
+    renderPartEditor();
+    markDirty();
+  });
+  const okBtn = document.getElementById('geo-inst-ok');
+  if (okBtn) okBtn.addEventListener('click', () =>
+    approveItems('part', [`${p.id}@${it.id}`]));
+  document.getElementById('geo-inst-to-part').addEventListener('click', () =>
+    selectPart(p.id));
+  _checkOrthoOrient(it.orient, partEdEl);
+  applyErrorHighlights();
+}
+
+function _checkOrthoOrient(o, root) {
+  const hint = root.querySelector('#geo-p-orient-hint');
+  if (!hint || !o) return;
+  const dot = (a, b) => (a || []).reduce((s, v, i) => s + v * (b || [])[i], 0);
+  const bad = (o.u && o.v && dot(o.u, o.v) !== 0) ||
+    (o.u && o.n6 && dot(o.u, o.n6) !== 0) ||
+    (o.v && o.n6 && dot(o.v, o.n6) !== 0);
+  hint.textContent = bad
+    ? 'محورها عمود بر هم نیستند — پیش‌نمایش خطای اسکیما می‌دهد.'
+    : '';
 }
 
 function renderPartEditor() {
@@ -1009,6 +1465,12 @@ function renderPartEditor() {
     partEdEl.innerHTML = '<div class="small text-muted">قطعه‌ای از صحنه یا فهرست انتخاب کنید</div>';
     return;
   }
+  // v2: نمونهٔ انتخاب‌شده → ویرایشگر نمونه
+  if (selInst) {
+    const it = docInstance(p.id, selInst);
+    if (it) return renderInstanceEditor(p, it);
+  }
+  const hasInsts = !!(p.instances || []).length;
   const pend = unapprovedIds(state.unapproved_parts).has(p.id);
   const a = p.anchor || {};
   const o = p.orient || {};
@@ -1032,7 +1494,15 @@ function renderPartEditor() {
     </div>
     ${fieldRow('نام نمایشی', `<input id="geo-p-name" class="form-control form-control-sm" value="${p.name || ''}">`)}
     ${fieldRow('نقش قطعه', selectHtml('geo-p-role', ROLE_OPTS, p.role))}
-    ${fieldRow('تعداد نمونه (qty)', `<input id="geo-p-qty" type="number" min="1" max="300" class="form-control form-control-sm" dir="ltr" value="${p.qty || 1}" data-err-where="parts[${p.id}].qty">`)}
+    ${hasInsts ? `
+      <div class="alert alert-light border small py-2">
+        این قطعه <b>${toFa(p.instances.length)} نمونهٔ مستقل</b> دارد
+        (instances) — مشخصات مشترک این‌جاست؛ جای‌گذاری/جهت‌گیری/وضعیت هر
+        نمونه از فهرست قطعه‌ها (ردیف‌های <i class="bi bi-box"></i>) یا کلیک
+        روی همان نمونه در صحنه ویرایش می‌شود.
+        ${p.instances.some((it) => (it.status || p.status) !== 'approved')
+          ? '<div class="text-warning-emphasis mt-1">نمونهٔ پیشنهادی وجود دارد — تا تأیید طراح تولید نمی‌گیرد.</div>' : ''}
+      </div>` : fieldRow('تعداد نمونه (qty)', `<input id="geo-p-qty" type="number" min="1" max="300" class="form-control form-control-sm" dir="ltr" value="${p.qty || 1}" data-err-where="parts[${p.id}].qty">`)}
     <div class="row g-2 mb-2">
       <div class="col-4"><label class="small text-muted">طول L (عبارت)</label>
         <input id="geo-p-L" class="form-control form-control-sm" dir="ltr" value="${sz.L ?? ''}" data-err-where="parts[${p.id}].size.L"></div>
@@ -1041,82 +1511,47 @@ function renderPartEditor() {
       <div class="col-4"><label class="small text-muted">ضخامت T (عبارت)</label>
         <input id="geo-p-T" class="form-control form-control-sm" dir="ltr" value="${sz.T ?? ''}" data-err-where="parts[${p.id}].size.T"></div>
     </div>
-    ${fieldRow('نوع لنگر', selectHtml('geo-p-kind',
-      [['side', 'side — چسبیده به وادار'], ['plane', 'plane — صفحهٔ آزاد'],
-       ['joint', 'joint — روی اتصال'], ['front', 'front — روی درس'],
-       ['absolute', 'absolute — مختصات مطلق'], ['loose', 'loose — کنار بدنه']],
-      a.kind))}
-    <div id="geo-p-anchor-extra"></div>
-    ${fieldRow('جهت: محور u', selectHtml('geo-p-u', AXIS_OPTS, vecKey(o.u)))}
-    ${fieldRow('جهت: محور v', selectHtml('geo-p-v', AXIS_OPTS, vecKey(o.v)))}
-    ${fieldRow('جهت: نرمال صورت ۶', selectHtml('geo-p-n6', AXIS_OPTS, vecKey(o.n6)))}
+    ${hasInsts ? '' : `<div id="geo-part-anchor">${anchorFieldsHtml(a, `parts[${p.id}].anchor`, 'geo-p')}</div>`}
+    ${hasInsts ? '' : `
+      ${fieldRow('جهت: محور u', selectHtml('geo-p-u', AXIS_OPTS, vecKey(o.u)))}
+      ${fieldRow('جهت: محور v', selectHtml('geo-p-v', AXIS_OPTS, vecKey(o.v)))}
+      ${fieldRow('جهت: نرمال صورت ۶', selectHtml('geo-p-n6', AXIS_OPTS, vecKey(o.n6)))}`}
     <div id="geo-p-orient-hint" class="small text-danger"></div>
     <hr class="my-3">
     <div class="d-flex align-items-center gap-2 mb-2">
-      <b class="small">سوراخ‌ها (${toFa((p.holes || []).length)})</b>
-      <span class="small text-muted">مختصات محلی روی همان قطعه — میلی‌متر</span>
+      <b class="small">سوراخ‌های مشترک قطعه (${toFa((p.holes || []).length)})</b>
+      <span class="small text-muted">مختصات محلی — برای همهٔ نمونه‌ها یکی است</span>
       <button type="button" id="geo-hole-add" class="btn btn-sm btn-outline-primary ms-auto">+ سوراخ ثابت</button>
     </div>
     <div id="geo-holes">${(p.holes || []).map((h, i) => _holeRowHtml(h, i, p.id)).join('')
       || '<div class="small text-muted">سوراخی ندارد</div>'}</div>`;
 
-  const extra = partEdEl.querySelector('#geo-p-anchor-extra');
-  const renderAnchor = () => {
-    const kind = document.getElementById('geo-p-kind').value;
-    let html = '';
-    const pos = a.pos || {};
-    if (kind === 'side') {
-      html = fieldRow('سمت', selectHtml('geo-p-side',
-        [['left', 'وادار چپ'], ['right', 'وادار راست']], a.side));
-    } else if (['plane', 'front', 'absolute'].includes(kind)) {
-      html = fieldRow('مکان x (عبارت)', _posInput('x', pos.x, p.id))
-        + fieldRow('مکان y (عبارت)', _posInput('y', pos.y, p.id))
-        + fieldRow('مکان z (عبارت)', _posInput('z', pos.z, p.id));
-    } else if (kind === 'joint') {
-      html = fieldRow('اتصال مرجع', selectHtml('geo-p-jid',
-        (state.doc.joints || []).map((j) => [j.id, j.id]), a.joint?.id))
-        + fieldRow('محور از اتصال', selectHtml('geo-p-jaxis',
-          [['x', 'x'], ['y', 'y'], ['z', 'z']], a.joint?.axis))
-        + fieldRow('مکان x (عبارت)', _posInput('x', pos.x, p.id))
-        + fieldRow('مکان z (عبارت)', _posInput('z', pos.z, p.id));
-    }
-    extra.innerHTML = html;
-    wireAnchorInputs();
-  };
-  const wireAnchorInputs = () => {
-    const bindExpr = (sel, axis) => {
-      const el = document.getElementById(sel);
+  if (!hasInsts) {
+    if (!p.anchor) p.anchor = a;
+    const anchorHolder = partEdEl.querySelector('#geo-part-anchor');
+    wireAnchorInputs(anchorHolder, a, 'geo-p', markDirty);
+    const kindSel = anchorHolder.querySelector('#geo-p-kind');
+    if (kindSel) kindSel.addEventListener('change', () => {
+      a.kind = kindSel.value;
+      p.anchor = a;
+      markDirty();
+      renderPartEditor();
+    });
+    const bindAxis = (sel, key) => {
+      const el = partEdEl.querySelector(sel);
       if (!el) return;
-      el.addEventListener('input', () => {
-        a.pos = a.pos || {};
-        a.pos[axis] = el.value;
-        p.anchor = a;
+      el.addEventListener('change', (e) => {
+        const v = e.target.value;
+        if (v) { p.orient = p.orient || {}; p.orient[key] = AXES[v]; }
+        else if (p.orient) { delete p.orient[key]; }
+        checkOrtho(p);
         markDirty();
       });
     };
-    bindExpr('geo-p-x', 'x');
-    bindExpr('geo-p-y', 'y');
-    bindExpr('geo-p-z', 'z');
-    const sideEl = document.getElementById('geo-p-side');
-    if (sideEl) sideEl.addEventListener('change', () => {
-      a.side = sideEl.value; p.anchor = a; markDirty();
-    });
-    const jidEl = document.getElementById('geo-p-jid');
-    if (jidEl) jidEl.addEventListener('change', () => {
-      a.joint = a.joint || {}; a.joint.id = jidEl.value; p.anchor = a; markDirty();
-    });
-    const jaxEl = document.getElementById('geo-p-jaxis');
-    if (jaxEl) jaxEl.addEventListener('change', () => {
-      a.joint = a.joint || {}; a.joint.axis = jaxEl.value; p.anchor = a; markDirty();
-    });
-  };
-  document.getElementById('geo-p-kind').addEventListener('change', (e) => {
-    a.kind = e.target.value;
-    p.anchor = a;
-    markDirty();
-    renderAnchor();
-  });
-  renderAnchor();
+    bindAxis('#geo-p-u', 'u');
+    bindAxis('#geo-p-v', 'v');
+    bindAxis('#geo-p-n6', 'n6');
+  }
 
   document.getElementById('geo-p-name').addEventListener('input', (e) => {
     p.name = e.target.value; markDirty();
@@ -1124,10 +1559,12 @@ function renderPartEditor() {
   document.getElementById('geo-p-role').addEventListener('change', (e) => {
     p.role = e.target.value; markDirty();
   });
-  document.getElementById('geo-p-qty').addEventListener('input', (e) => {
-    p.qty = Math.max(1, parseInt(e.target.value || '1', 10));
-    markDirty();
-  });
+  if (!hasInsts) {
+    document.getElementById('geo-p-qty').addEventListener('input', (e) => {
+      p.qty = Math.max(1, parseInt(e.target.value || '1', 10));
+      markDirty();
+    });
+  }
   ['L', 'Wd', 'T'].forEach((f) => {
     document.getElementById(`geo-p-${f}`).addEventListener('input', (e) => {
       p.size = p.size || {};
@@ -1135,18 +1572,6 @@ function renderPartEditor() {
       markDirty();
     });
   });
-  const bindAxis = (sel, key) => {
-    document.getElementById(sel).addEventListener('change', (e) => {
-      const v = e.target.value;
-      if (v) { p.orient = p.orient || {}; p.orient[key] = AXES[v]; }
-      else if (p.orient) { delete p.orient[key]; }
-      checkOrtho(p);
-      markDirty();
-    });
-  };
-  bindAxis('geo-p-u', 'u');
-  bindAxis('geo-p-v', 'v');
-  bindAxis('geo-p-n6', 'n6');
   _wireHoleInputs(partEdEl.querySelector('#geo-holes'), p);
   document.getElementById('geo-hole-add').addEventListener('click', () => {
     p.holes = p.holes || [];
@@ -1192,18 +1617,22 @@ function selectJoint(id) {
 
 /* فهرست سوراخ‌های هر سر اتصال (r84 — ایراد ۳ بازبینی): پیچ الیت =
    کانال + سر روی یک قطعه؛ طراح باید ببیند کدام سوراخ‌ها به این اتصال
-   چسبیده‌اند و بتواند سوراخ سر را از اتصال جدا/به آن افزود. */
+   چسبیده‌اند و بتواند سوراخ سر را از اتصال جدا/به آن افزود.
+   v2: سوراخ‌های اختصاصی نمونهٔ انتخاب‌شده هم دیده می‌شوند. */
 function _jointSideHolesHtml(j, side, label) {
   const s = j[side] || {};
   const holes = s.holes && s.holes.length ? s.holes : (s.hole ? [s.hole] : []);
   const part = docPart(s.part);
-  const chips = (part?.holes || [])
+  const it = s.inst ? docInstance(s.part, s.inst) : null;
+  const pool = [...(part?.holes || []),
+                ...(it?.extra_holes || [])];
+  const chips = pool
     .filter((h) => holes.includes(h.k))
     .map((h) => `<span class="badge bg-light text-dark" dir="ltr">${h.k}</span>`)
     .join(' ');
   return `
   <div class="border rounded p-2 mb-2 d-flex align-items-center gap-2 flex-wrap">
-    <span class="small text-muted">${label} — همهٔ سوراخ‌های این اتصال:</span>
+    <span class="small text-muted">${label}${s.inst ? ` — نمونه <code dir="ltr">${s.inst}</code>` : ''} — همهٔ سوراخ‌های این اتصال:</span>
     ${chips || '<span class="small text-muted">فقط سوراخ اصلی</span>'}
     ${holes.length > 1
       ? '<span class="badge bg-info text-dark">چندسوراخی — همه باید روی محور کانال باشند</span>'
@@ -1215,6 +1644,14 @@ function holeOptionText(h) {
   return `${h.k} · ${h.kind} صورت ${h.face} · x=${h.x} y=${h.y}`;
 }
 
+/* سوراخ‌های قابل ارجاع یک سر اتصال: مشترکِ قطعه + اختصاصیِ نمونه */
+function _sideHolePool(pid, iid) {
+  const p = docPart(pid);
+  if (!p) return [];
+  const it = iid ? docInstance(pid, iid) : null;
+  return [...(p.holes || []), ...(it?.extra_holes || [])];
+}
+
 function renderJointEditor() {
   const j = selJoint && docJoint(selJoint);
   if (!j) {
@@ -1223,6 +1660,22 @@ function renderJointEditor() {
   }
   const pend = unapprovedIds(state.unapproved_joints).has(j.id);
   const partOpts = (state.doc.parts || []).map((p) => [p.id, `${p.name} (${p.id})`]);
+  /* v2: اگر قطعهٔ طرف، نمونه‌های صریح دارد، انتخاب نمونه الزامی است —
+     «چند نمونهٔ مشابه» دیگر اتصال‌شان مسدود نیست (اصلاح حیاتی ۱). */
+  const instOpts = (pid) => (docPart(pid)?.instances || [])
+    .map((it) => [it.id, `${it.id} (${(it.anchor || {}).kind})`]);
+  const sideRow = (side) => {
+    const s = j[side] || {};
+    const p = docPart(s.part);
+    const insts = instOpts(s.part);
+    return `
+    <div class="col-6">${fieldRow(`قطعهٔ ${side.toUpperCase()}`, selectHtml(`geo-j-p${side}`, partOpts, s.part))}</div>
+    ${insts.length ? `
+    <div class="col-6">${fieldRow(`نمونهٔ ${side.toUpperCase()}`, selectHtml(`geo-j-i${side}`,
+      [[s.inst || '', s.inst ? s.inst : '— نمونه انتخاب کنید —'], ...insts], s.inst))}</div>`
+      : ''}
+    <div class="col-6">${fieldRow(`سوراخ ${side.toUpperCase()} (شناسهٔ پایدار)`, selectHtml(`geo-j-h${side}`, [], s.hole))}</div>`;
+  };
   jointEdEl.innerHTML = `
     <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
       <span class="badge bg-secondary" dir="ltr">${j.id}</span>
@@ -1236,10 +1689,8 @@ function renderJointEditor() {
       [['confirmat', 'کنفرمات'], ['edge', 'کمانه/لبه'], ['pin', 'سوزن/پین']],
       j.kind || 'confirmat'))}
     <div class="row g-2">
-      <div class="col-6">${fieldRow('قطعهٔ A', selectHtml('geo-j-pa', partOpts, j.a?.part))}</div>
-      <div class="col-6">${fieldRow('سوراخ A (شناسهٔ پایدار)', selectHtml('geo-j-ha', [], j.a?.hole))}</div>
-      <div class="col-6">${fieldRow('قطعهٔ B', selectHtml('geo-j-pb', partOpts, j.b?.part))}</div>
-      <div class="col-6">${fieldRow('سوراخ B (شناسهٔ پایدار)', selectHtml('geo-j-hb', [], j.b?.hole))}</div>
+      ${sideRow('a')}
+      ${sideRow('b')}
     </div>
     ${_jointSideHolesHtml(j, 'a', 'سر A')}
     ${_jointSideHolesHtml(j, 'b', 'سر B')}
@@ -1247,30 +1698,41 @@ function renderJointEditor() {
     ${fieldRow('محور (اختیاری)', selectHtml('geo-j-axis',
       [['', '—'], ['x', 'x'], ['y', 'y'], ['z', 'z']], j.axis || ''))}`;
 
-  const fillHoles = (selId, partSelId, desired) => {
-    const sel = document.getElementById(selId);
-    const part = docPart(document.getElementById(partSelId).value);
-    const holes = (part?.holes || []).map((h) => [h.k, holeOptionText(h)]);
+  const fillHoles = (side, desired) => {
+    const sel = document.getElementById(`geo-j-h${side}`);
+    if (!sel) return;
+    const s = j[side] || {};
+    const holes = _sideHolePool(s.part, s.inst)
+      .map((h) => [h.k, holeOptionText(h)]);
     const cur = desired ?? sel.value;
     sel.innerHTML = holes.map(([v, t]) =>
       `<option value="${v}">${t}</option>`).join('');
     if (holes.some(([v]) => v === cur)) sel.value = cur;
   };
-  fillHoles('geo-j-ha', 'geo-j-pa', j.a?.hole);
-  fillHoles('geo-j-hb', 'geo-j-pb', j.b?.hole);
+  fillHoles('a', j.a?.hole);
+  fillHoles('b', j.b?.hole);
 
-  const wireSide = (pSel, hSel, side) => {
-    document.getElementById(pSel).addEventListener('change', (e) => {
-      j[side].part = e.target.value;
-      j[side].hole = null;
+  const wireSide = (side) => {
+    const pSel = document.getElementById(`geo-j-p${side}`);
+    if (pSel) pSel.addEventListener('change', (e) => {
+      j[side] = { part: e.target.value, hole: null };
       // r84: فهرست سوراخ‌های سر هم با قطعه ریست می‌شود — سوراخِ قطعهٔ
       // قبلی نباید در اتصالِ قطعهٔ جدید بماند
-      j[side].holes = [];
+      delete j[side].inst;
       markDirty();
-      fillHoles(hSel, pSel, null);
       renderJointEditor();
     });
-    document.getElementById(hSel).addEventListener('change', (e) => {
+    const iSel = document.getElementById(`geo-j-i${side}`);
+    if (iSel) iSel.addEventListener('change', () => {
+      if (iSel.value) j[side].inst = iSel.value;
+      else delete j[side].inst;
+      j[side].hole = null;
+      j[side].holes = [];
+      markDirty();
+      renderJointEditor();
+    });
+    const hSel = document.getElementById(`geo-j-h${side}`);
+    if (hSel) hSel.addEventListener('change', (e) => {
       j[side].hole = e.target.value;
       // سوراخ اصلی عوض شد → فهرست سر همان تک‌سوراخ می‌شود (هیچ سوراخ
       // سرِ از قطعهٔ قبلی به‌اشتباه نمی‌ماند)
@@ -1279,8 +1741,8 @@ function renderJointEditor() {
       renderJointEditor();
     });
   };
-  wireSide('geo-j-pa', 'geo-j-ha', 'a');
-  wireSide('geo-j-pb', 'geo-j-hb', 'b');
+  wireSide('a');
+  wireSide('b');
   document.getElementById('geo-j-kind').addEventListener('change', (e) => {
     j.kind = e.target.value; markDirty();
   });
@@ -1345,11 +1807,7 @@ document.getElementById('geo-approve-btn').addEventListener('click', async () =>
   // r83: سوراخ‌ها هم آیتم‌اند؛ r87: هشدار حالت‌های مرزی هم گرهٔ تأیید است —
   // سرور علت را صادقانه برمی‌گرداند و این‌جا شمارش زنده فقط برای هشدار
   // زودهنگام است (ویرایش‌های ذخیره‌نشده هم دیده می‌شوند)
-  const nPend =
-    ((state?.doc?.parts || []).filter((p) => p.status !== 'approved')).length +
-    ((state?.doc?.joints || []).filter((j) => j.status !== 'approved')).length +
-    ((state?.doc?.parts || []).reduce(
-      (n, p) => n + (p.holes || []).filter((h) => h.status !== 'approved').length, 0));
+  const nPend = _pendingDocCount();
   const body = new URLSearchParams();
   if (nPend) {
     const reason = prompt(

@@ -401,9 +401,8 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None,
                     'count': surplus,
                     'note': f'ردیف BOM {qty_of[pk]} نمونه می‌خواهد ولی فقط '
                             f'{len(pns)} فایل تطبیق خورد؛ {surplus} نمونهٔ '
-                            'اضافی به‌صورت پیشنهادی و بدون جای‌گذاری '
-                            '(loose) ساخته شد — در ویرایشگر جای‌گذاری و '
-                            'تأیید کنید',
+                            'اضافی ساخته می‌شود (جزئیات جای‌گذاری در '
+                            'placements) — تا تأیید طراح تولید نمی‌گیرد',
                 })
         else:
             part_doc['qty'] = 1
@@ -415,7 +414,12 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None,
         parts_doc.append(part_doc)
 
     # نمونه‌های مازاد (پس از ساخت همهٔ specها — surplus روی گروه همان قطعه)
+    # جای‌گذاری: اگر تحلیل، ردیف پایهٔ آزاد وادارها دارد (free_rows)، نمونهٔ
+    # مازادِ طبقه‌دار به‌صورت «پیشنهادی» روی نزدیک‌ترین ردیف آزاد می‌نشیند؛
+    # نبود ردیف = loose کنار بدنه. هر دو حالت needs_confirmation دارند —
+    # جای‌گذاری از داده قابل اثبات نیست، پیشنهاد است (مأموریت §۶).
     by_pid = {p['id']: p for p in parts_doc}
+    free_rows = [dict(r) for r in (an.get('free_rows') or [])]
     for g, surplus in surplus_specs:
         if not surplus:
             continue
@@ -423,15 +427,38 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None,
         first = pns[0]
         pid = part_of_pn[id(first)]
         part_doc = by_pid[pid]
+        base_y = float(pns[0].frame.pos[1]) if pns[0].frame else None
         n0 = len(part_doc.get('instances') or [])
         for k in range(surplus):
             iid = _iid_for(pid, n0 + k + 1, used_ids)
-            part_doc['instances'].append({
+            anchor = {'kind': 'loose'}
+            note = 'بدون جای‌گذاری (loose)'
+            if first.role == 'shelf' and free_rows and base_y is not None:
+                row = min(free_rows,
+                          key=lambda r: abs(r['y'] - base_y)) \
+                    if free_rows else None
+                if row is not None:
+                    anchor = {'kind': 'absolute',
+                              'pos': {'x': float(pns[0].frame.pos[0]),
+                                      'y': row['y'],
+                                      'z': float(pns[0].frame.pos[2])}}
+                    note = f"پیشنهاد روی ردیف پایهٔ آزاد y={row['y']:g}"
+                    free_rows.remove(row)
+            inst_doc = {
                 'id': iid,
-                'anchor': {'kind': 'loose'},
+                'anchor': anchor,
                 'status': 'proposed',
                 'origin': 'auto',
-            })
+            }
+            # جهت‌گیری = همان قطعهٔ پایه (پنل آرشیو) — لنگر absolute بدون
+            # جهت‌گیری در اسکیما خطاست
+            if anchor.get('kind') != 'loose':
+                inst_doc['orient'] = _orient_doc(pns[0].frame)
+            part_doc['instances'].append(inst_doc)
+            group_entry = next(e for e in extra_report
+                               if e.get('part') == pid and 'count' in e)
+            group_entry.setdefault('placements', []).append(
+                {'inst': iid, 'note': note})
 
     for pn in panels:
         panel_map[id(pn)] = (part_of_pn[id(pn)], inst_id_of.get(id(pn)))

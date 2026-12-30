@@ -516,8 +516,25 @@ class PublishFlowTest(TestCase):
         # 409 در UI مدیریت می‌شود
         self.assertIn('base_revision: state.revision', js)
         self.assertIn("r.status === 409", js)
-        # r83: نوار وضعیت هم سوراخ‌های مبهم را می‌شمارد (گرهٔ تأیید)
-        self.assertIn('h.status !== \'approved\').length, 0))', js)
+        # r83: نوار وضعیت هم سوراخ‌های مبهم را می‌شمارد (گرهٔ تأیید) —
+        # v2 (فاز ۲): شمارندهٔ مشترک، نمونه‌ها و سوراخ‌های سطح نمونه هم
+        self.assertIn('function _pendingDocCount', js)
+        self.assertIn('it.extra_holes', js)
+        # فاز ۲ (اصلاح حیاتی ۱ در UI): انتخاب/ویرایش سطح نمونه + حفرهٔ واقعی
+        self.assertIn('function resolveBid', js)
+        self.assertIn('function selectInstance', js)
+        self.assertIn('data-geo-inst=', js)
+        self.assertIn('function renderInstanceEditor', js)
+        self.assertIn('CylinderGeometry', js)          # حفرهٔ واقعی نه کره
+        self.assertIn('TorusGeometry', js)             # حلقهٔ ورود سوراخ
+        # §۵: نوع وابستگی سوراخ قابل انتخاب و مقدار آن قابل ویرایش است
+        self.assertIn("data-hf=\"rule\"", js)
+        self.assertIn('data-hf="ref.dist"', js)
+        self.assertIn("data-hf=\"ref.joint\"", js)
+        self.assertIn("data-hf=\"ref.part\"", js)
+        # حالت عبوری/کور در ردیف سوراخ دیده می‌شود
+        self.assertIn('عبوری', js)
+        self.assertIn('کور', js)
 
     def test_geoeditor_wireframe_overlay_present(self):
         """r88 (ایراد ۵ بازبینی): روکش مدل ظاهری، مشِ واقعی را می‌کشد.

@@ -1231,7 +1231,10 @@ def build_connections(panels: list[ArcPanel]):
 
     هر پایه فقط یک‌بار مصرف می‌شود (نزدیک‌ترین جفت اول). فاصلهٔ پایه تا
     محور کانال ≤ PASS_TOL = سالم؛ تا SUSPECT_TOL = خرابِ قابل اصلاح؛ بیشتر
-    یا بدون پایه = کانال بی‌پایه. خروجی: (اتصال‌ها، کانال‌های بی‌پایه)."""
+    یا بدون پایه = کانال بی‌پایه.
+    خروجی: (اتصال‌ها، کانال‌های بی‌پایه، ردیف‌های پایهٔ آزاد وادارها) —
+    ردیف آزاد = ارتفاعی که هیچ پایه‌ای از آن مصرف نشده؛ مبنای «پیشنهاد
+    جای‌گذاری نمونهٔ مازاد» در موتور هندسی (مأموریت §۶: پیشنهاد، نه حدس)."""
     active = [pn for pn in panels if pn.frame and pn.role not in ('back', 'alt')]
     world = {id(pn): [hole_world(pn.frame, h) for h in pn.holes] for pn in active}
     cands = []        # (کانال، قطعه، اندیس، فنجان)
@@ -1309,14 +1312,32 @@ def build_connections(panels: list[ArcPanel]):
         c['id'] = str(i)
     # پایه‌های بدون کانال (مانند پیچ از بیرون وادار به کف) — گزارش
     lonely = defaultdict(int)
+    used_y = set()
     for pn in active:
         for j, ph in enumerate(pn.holes):
-            if _is_pilot(ph) and (id(pn), j) not in used_pilots:
-                y = round(hole_world(pn.frame, ph)['world'][1])
+            if not _is_pilot(ph):
+                continue
+            y = round(hole_world(pn.frame, ph)['world'][1])
+            if (id(pn), j) in used_pilots:
+                used_y.add(y)          # این ارتفاع مصرف شده
+            else:
                 lonely[(pn.label or pn.name, y)] += 1
     lonely_rows = [f'{k[0]}: {n} پایهٔ Ø10 در ارتفاع {k[1]} — کانال روبه‌رو ندارد'
                    for k, n in sorted(lonely.items())]
-    return conns, open_channels, lonely_rows
+    # ردیف آزاد وادارها: ارتفاعی که ≥۲ پایه دارد ولی هیچ‌کدام مصرف نشده —
+    # مبنای «پیشنهاد جای‌گذاری نمونهٔ مازاد» (مأموریت §۶: پیشنهاد، نه حدس)
+    side_rows = defaultdict(list)      # y → [z پایه‌ها]
+    for pn in active:
+        if pn.role != 'panel_v':
+            continue
+        for y, zs in _rows(pn).items():
+            side_rows[y].extend(zs)
+    free_rows = []
+    for y, zs in sorted(side_rows.items()):
+        if y in used_y or len(zs) < 2:
+            continue
+        free_rows.append({'y': float(y), 'z': float(sum(zs) / len(zs))})
+    return conns, open_channels, lonely_rows, free_rows
 
 
 def _apply_archive_override(panels: list[ArcPanel], conns, override):
@@ -1468,7 +1489,7 @@ def analyze(product):
 
     H, D, T, IW, W = _body_dims(panels)
     openings = _build_frames(panels, W, H, D, T)
-    conns, open_channels, lonely_rows = build_connections(panels)
+    conns, open_channels, lonely_rows, free_rows = build_connections(panels)
     return {
         'files': files, 'panels': panels, 'entries': entries,
         'left_files': left_files, 'left_parts': left_parts,
@@ -1476,6 +1497,7 @@ def analyze(product):
         'W': W, 'H': H, 'D': D, 'T': T, 'IW': IW,
         'openings': openings, 'conns': conns,
         'open_channels': open_channels, 'lonely_rows': lonely_rows,
+        'free_rows': free_rows,
     }
 
 

@@ -67,7 +67,11 @@ class QtySurplusInstancesTest(TestCase):
             return bootstrap_product_blueprint(self.product)
 
     def test_extra_instances_created_not_lost(self):
-        """تست ۷: نمونه‌های مازاد ساخته می‌شوند — نه گزارشِ گم‌شده."""
+        """تست ۷: نمونه‌های مازاد ساخته می‌شوند — نه گزارشِ گم‌شده.
+
+        نمونهٔ اول فایل‌پشتیبان با لنگر واقعی است؛ نمونه‌های مازاد به‌صورت
+        «پیشنهادی» می‌نشینند — ترجیحاً روی ردیف پایهٔ آزاد وادارها
+        (پیشنهاد جای‌گذاری §۶) وگرنه loose کنار بدنه."""
         report, errors = self._boot()
         self.assertEqual(errors, [])
         doc = draft_revision(self.product).data
@@ -76,14 +80,28 @@ class QtySurplusInstancesTest(TestCase):
         part = next(p for p in doc['parts'] if p.get('barcode') == SHELF_BC)
         self.assertIn('instances', part)
         self.assertEqual(len(part['instances']), 3)
-        # نمونهٔ اول: فایل‌پشتیبان با لنگر واقعی؛ دو تای دیگر loose
+        # نمونهٔ اول: فایل‌پشتیبان با لنگر واقعی
         self.assertNotEqual(part['instances'][0]['anchor']['kind'], 'loose')
+        placements = []
         for it in part['instances'][1:]:
-            self.assertEqual(it['anchor']['kind'], 'loose')
             self.assertEqual(it.get('status'), 'proposed')
+            kind = it['anchor'].get('kind')
+            self.assertIn(kind, ('absolute', 'loose'))
+            if kind == 'absolute':
+                # جای‌گذاری پیشنهادی: جهت‌گیری دارد و روی ردیف آزاد است
+                self.assertIn('orient', it)
+                placements.append(it['anchor']['pos']['y'])
+        self.assertEqual(len(placements), 2, 'هر دو ردیف پایهٔ آزاد مصرف شود')
+        # دو ردیف متمایز از ردیف طبقهٔ اصلی
+        real_y = part['instances'][0]['anchor'].get('pos', {}).get('y')
+        if real_y is not None:
+            for y in placements:
+                self.assertNotEqual(y, real_y)
         # گزارش بوت‌استرپ شفاف است
         self.assertEqual(len(report['extra_instances']), 1)
         self.assertEqual(report['extra_instances'][0]['count'], 2)
+        self.assertTrue(all('inst' in p
+                            for p in report['extra_instances'][0]['placements']))
         # سه نمونه در solve مستقل ظاهر می‌شوند
         res = solve(doc)
         self.assertTrue(res['ok'], res['errors'])

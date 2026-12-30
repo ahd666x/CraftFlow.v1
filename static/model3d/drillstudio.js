@@ -133,6 +133,27 @@ function buildPanels() {
       const isSel = selectedSet.get(k);
       const col = isSel ? (isSel === 'a' ? A_COLOR : B_COLOR)
         : (HOLE_COLORS[h.kind] || 0x444444);
+      // حفرهٔ واقعی (§۷ مأموریت): استوانه با قطر/عمق در جهت محور —
+      // عبوری سرتاسر ضخامت؛ نمایشگر کوچک ورود هم برای کلیک/انتخاب
+      if (h.dir && h.kind !== 'groove') {
+        const thick = Math.min(p.size[0], p.size[1], p.size[2]);
+        const depth = Number(h.depth ?? 12) || 12;
+        const through = h.through === true
+          || (h.through !== false && depth >= thick - 0.5);
+        const len = u(through ? thick + 0.6 : depth);
+        const r = u(Math.max(Number(h.dia ?? 8) || 8, 2) / 2);
+        const bore = new THREE.Mesh(
+          new THREE.CylinderGeometry(r, r, len, 12, 1, true),
+          new THREE.MeshLambertMaterial({
+            color: 0x2e2e2e, side: THREE.DoubleSide }));
+        const dir = new THREE.Vector3(h.dir[0], h.dir[1], h.dir[2])
+          .normalize();
+        bore.position.set(u(h.world[0]), u(h.world[1]), u(h.world[2]))
+          .add(dir.clone().multiplyScalar(len / 2));
+        bore.quaternion.setFromUnitVectors(
+          new THREE.Vector3(0, 1, 0), dir);
+        holeG.add(bore);
+      }
       const marker = new THREE.Mesh(
         new THREE.SphereGeometry(u(4.5), 12, 10),
         new THREE.MeshBasicMaterial({ color: col }),
