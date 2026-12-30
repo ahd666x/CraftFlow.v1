@@ -908,7 +908,7 @@ def unapproved_items(rev):
     return errors, (parts, joints, holes)
 
 
-def machine_files_for(product, given=None, rev=None):
+def machine_files_for(product, given=None, rev=None, rev_source=None):
     """فایل‌های scx/CUT/connections.json برای اندازهٔ خواسته‌شده.
 
     فقط از نسخهٔ تأییدشده (منبع واحد تولید)؛ بدون نقشه → None (مسیر قدیمی
@@ -917,7 +917,9 @@ def machine_files_for(product, given=None, rev=None):
     r68: قطعه/اتصالِ proposed هم خروجی را می‌بندد (ایراد ممیزی ۳) —
     «محصول دارای قطعهٔ مبهم نباید خروجی تولیدی بگیرد».
     r85 (ایراد ۴ بازبینی): rev = بازنگری پین‌شدهٔ سفارش — خروجی سفارش
-    از همان نسخهٔ زمان سفارش می‌آید، نه نسخهٔ فعلی محصول."""
+    از همان نسخهٔ زمان سفارش می‌آید، نه نسخهٔ فعلی محصول.
+    P0 (§۳-۴ قاعدهٔ ۶): rev_source در مانیفست ثبت می‌شود تا تولید مستقیم
+    مدیریتی (approved_direct) با تولید سفارش (order_pin) اشتباه نشود."""
     if rev is not None:
         _check_rev(get_definition(product), rev)
     else:
@@ -943,4 +945,5 @@ def machine_files_for(product, given=None, rev=None):
             pk__in=part_ids).values_list('pk', 'material__name')}
     files, manifest = machine_files(solved, rev, materials_map=mat_map,
                                     label=product.name)
+    manifest['revision_source'] = rev_source or 'approved_direct'
     return files, manifest, []

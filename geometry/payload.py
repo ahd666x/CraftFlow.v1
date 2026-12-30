@@ -68,6 +68,9 @@ def build_blueprint_payload(product, solved: dict, revision,
             'key': key, 'label': p.get('label') or key,
             'min': mn, 'max': mx, 'step': p.get('step', 1),
             'unit': p.get('unit', ''), 'default': val, 'value': val,
+            # پیکربندی‌گر صفحهٔ محصول با این نگاشت، پارامترهای بدنه را با
+            # فیلدهای ابعاد فرم (طول/عرض/ارتفاع سانتی‌متر) هم‌گام می‌کند
+            'body': p.get('body'),
         })
 
     price = None

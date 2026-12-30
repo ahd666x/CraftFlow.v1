@@ -432,6 +432,20 @@ def _create_order(request, cart, items):
 
     name = (request.POST.get('name') or '').strip() or request.user.get_full_name() or request.user.username
 
+    # P0 — اعتبارسنجی آیتم‌های سبد *قبل از ساخت سفارش* (همان قاعدهٔ کد
+    # تخفیف بالا): محصول موتور هندسی بدون اسنپ‌شات یعنی مشتری هرگز
+    # مدل/نسخه‌ای ندیده که سفارشش را بر اساسش بسته باشد. سفارش آنلاینِ
+    # چنین محصولی صریحاً متوقف می‌شود — نه اینکه بی‌صدا از نسخهٔ فعلی
+    # تولیدش فایل ساخته شود. مسیر مدیریتی/دستی جدا و صریح است (پین پسینی).
+    for item in items:
+        product = item.product
+        if getattr(product, 'geometry_def', None) is not None \
+                and not item.blueprint_revision_id:
+            return _invalid(
+                f'«{product.name}» هنوز مدل سه‌بعدی منتشرشده ندارد؛ '
+                'سفارش آنلاین این محصول فعلاً ممکن نیست — برای ثبت سفارش '
+                'با ما تماس بگیرید.')
+
     # اعتبار کد تخفیف *قبل از ساخت سفارش* قفل و بررسی می‌شود. اگر این بررسی بعد از
     # ساخت سفارش بود، بازگرداندن پاسخ خطا از داخل transaction.atomic تراکنش را commit
     # می‌کرد و یک سفارش پیش‌نویس یتیم (و با هر تلاش مجدد یک سفارش تکراری) می‌ماند.
@@ -471,7 +485,6 @@ def _create_order(request, cart, items):
 
     total = 0
     for item in items:
-        product = item.product
         # رشته‌ی `size` را هم پر می‌کنیم: `Order.generate_tasks()` از آن برای
         # اعمال اختلاف ابعاد سفارشی به قطعات BOM استفاده می‌کند؛ بدون آن
         # تسک‌ها با ابعاد پیش‌فرض ساخته می‌شدند نه ابعاد مشتری.
@@ -496,6 +509,19 @@ def _create_order(request, cart, items):
         # محاسبه شده، پس بازنویسی را غیرفعال می‌کنیم.
         order_item._skip_price_calc = True
         order_item.save()
+        # P0 — اسنپ‌شات هندسی همین‌جا و اتمیک ساخته می‌شود: همان نسخه‌ای که
+        # مشتری هنگام پیکربندی دیده (منتقل‌شده از سبد) + مقدار همهٔ
+        # پارامترهای انتخابی. تولید فایل دیگر «تأییدشدهٔ لحظهٔ تولید» را
+        # پین نمی‌کند؛ و انتشار نسخهٔ جدید در فاصلهٔ سبد تا ثبت، هرگز
+        # بی‌صدا جایگزین انتخاب مشتری نمی‌شود.
+        if item.blueprint_revision_id:
+            from geometry.models import OrderBlueprintPin
+            OrderBlueprintPin.objects.create(
+                order_item=order_item,
+                revision_id=item.blueprint_revision_id,
+                params=item.blueprint_params or {},
+                source='order',
+            )
         # رنگ‌های انتخاب‌شده توسط مشتری (و در نبودِ آن، رنگ‌های پیش‌فرض
         # محصول) به آیتم سفارش منتقل می‌شوند تا بعداً انبار و نقاشی
         # بتوانند از آن استفاده کنند.

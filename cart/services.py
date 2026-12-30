@@ -123,6 +123,9 @@ def merge_guest_cart_to_user(request, user, guest_session_key=None):
     
     # Merge items from guest cart to user cart
     for guest_item in guest_cart.items.select_related('product').all():
+        # P0: اسنپ‌شات هندسی (نسخه + پارامترها) هم عین ابعاد/رنگ منتقل
+        # می‌شود — ادغام سبد نباید پیکربندی مشتری را گم کند.
+        bp_params = guest_item.blueprint_params or {}
         user_item, created = CartItem.objects.select_for_update().get_or_create(
             cart=user_cart,
             product=guest_item.product,
@@ -130,7 +133,10 @@ def merge_guest_cart_to_user(request, user, guest_session_key=None):
             custom_width=guest_item.custom_width,
             custom_height=guest_item.custom_height,
             selected_colors=guest_item.selected_colors or {},
-            defaults={'quantity': guest_item.quantity}
+            blueprint_revision=guest_item.blueprint_revision,
+            blueprint_hash=guest_item.blueprint_hash or _params_hash(bp_params),
+            defaults={'quantity': guest_item.quantity,
+                      'blueprint_params': bp_params}
         )
         if not created:
             user_item.quantity += guest_item.quantity
@@ -152,15 +158,100 @@ def merge_guest_cart_to_user(request, user, guest_session_key=None):
     # می‌خورد و بی‌اثر return می‌کند.
 
 
+def _blueprint_snapshot(product, raw_params, length, width, height):
+    """(revision, params) — اسنپ‌شات هندسی محصول موتور در لحظهٔ سبد (P0).
+
+    قواعد:
+    - نسخه را «سرور» پین می‌کند: نسخهٔ منتشرشدهٔ همین لحظه — همان چیزی که
+      پیکربندی‌گر مشتری نشان می‌دهد. شناسهٔ نسخه از مرورگر پذیرفته
+      نمی‌شود.
+    - پارامترها فقط از کلیدهای «نمایان» سندِ همان نسخه، با مقدار عددی؛
+      کلید ناشناخته/غیرعددی بی‌صدا دور ریخته نمی‌شود بلکه اصلاً وارد نمی‌شود
+      (پیکربندی‌گر فقط همین‌ها را ارائه می‌دهد).
+    - اعتبارسنجی صادقانه در مرز: پیکربندی نهایی (پارامترها + محورهای بدنه
+      از ابعاد سفارش) باید در همان نسخه قابل‌حل باشد و ابعاد حل‌شده با
+      ابعاد سفارش (سانتی‌متر) یکی باشد — واگرایی پیکربندی و ابعاد،
+      همین‌جا با پیام متوقف می‌شود نه در خط تولید.
+    - محصول موتورِ بدونِ نسخهٔ منتشرشده → (None, {}) — مسیر قدیمی؛
+      سفارش چنین محصولی بعداً بدون فایل سوراخ‌کاری می‌ماند (هشدارِ
+      تولید، بدون fallback به آرشیو)."""
+
+    defn = getattr(product, 'geometry_def', None)
+    if defn is None:
+        return None, {}
+    from geometry.services import published_revision
+    rev = published_revision(product)
+    if rev is None:
+        return None, {}
+    doc = rev.data or {}
+    visible = [p for p in doc.get('params') or []
+               if p.get('key') and p.get('visible', True)]
+    params = {}
+    raw = raw_params if isinstance(raw_params, dict) else {}
+    for spec in visible:
+        # محورهای بدنه (W/D/H) خانه‌شان «ابعاد سفارش» است — مبنای قیمت و
+        # قرارداد؛ در پارامترهای اسنپ‌شات نمی‌نشینند تا دو منبعِ ناسازگار
+        # برای یک کمیت وجود نداشته باشد.
+        if spec.get('body'):
+            continue
+        v = raw.get(spec['key'])
+        if v is None or isinstance(v, bool):
+            continue
+        try:
+            f = float(v)
+        except (TypeError, ValueError):
+            continue
+        params[spec['key']] = int(f) if f.is_integer() else f
+    # given نهایی: محورهای بدنه همیشه از ابعاد سفارش می‌آیند؛ بقیهٔ
+    # پارامترها از انتخاب مشتری.
+    from geometry.order_flow import body_given_for_dims
+    from geometry.core.solve import solve
+    given = dict(params)
+    given.update(body_given_for_dims(doc.get('params'), length, width, height))
+    solved = solve(doc, given)
+    if not solved.get('ok'):
+        errs = solved.get('errors') or []
+        msgs = '؛ '.join(e.get('message', '') for e in errs[:2]) \
+            or 'خطای نامشخص حل'
+        raise ValueError(f'این پیکربندی قابل ساخت نیست: {msgs}')
+    bounds = solved.get('bounds') or {}
+    axis_fa = {'w': 'طول', 'd': 'عرض', 'h': 'ارتفاع'}
+    for axis, cm in (('w', length), ('d', width), ('h', height)):
+        b = bounds.get(axis)
+        if b is None or cm in (None, ''):
+            continue
+        if abs(float(b) - float(cm) * 10.0) > 1.0:
+            raise ValueError(
+                f'ابعاد {axis_fa[axis]} واردشده ({cm} سانتی‌متر) با '
+                f'پیکربندی سه‌بعدی ({round(float(b) / 10)} سانتی‌متر) '
+                'هم‌خوان نیست؛ ابتدا اندازه‌ها را در پیکربندی‌گر تنظیم کنید.')
+    return rev, params
+
+
+def _params_hash(params):
+    """هش کانونی پارامترها — ایجنتِ یکسان‌بودن پیکربندی در DB."""
+    import hashlib
+    import json
+    return hashlib.sha256(
+        json.dumps(params, sort_keys=True, ensure_ascii=False)
+        .encode('utf-8')).hexdigest()
+
+
 class CartService:
     @staticmethod
     @transaction.atomic
-    def add_item(cart, product_id, quantity=1, length=None, width=None, height=None, colors=None):
+    def add_item(cart, product_id, quantity=1, length=None, width=None,
+                 height=None, colors=None, blueprint_params=None):
         """
         آیتم را به سبد اضافه می‌کند. اگر ابعاد سفارشی داده نشود، ابعاد
         پیش‌فرم محصول جایگزین می‌شود (یعنی اختلاف قیمت صفر و قیمت = قیمت پایه).
         کدهای رنگ انتخاب‌شده برای بخش‌های رنگی محصول هم در آیتم ذخیره
         می‌شوند؛ ترکیب متفاوتِ رنگ‌ها یک آیتم جداگانه می‌سازد.
+
+        P0 — پیکربندی موتور هندسی: برای محصولِ نقشه‌دار، نسخهٔ منتشرشدهٔ
+        لحظهٔ انتخاب + مقدار همهٔ پارامترهای نمایان پیکربندی‌گر، روی آیتم
+        سبد اسنپ‌شات می‌شود (نه فقط W/H/D) و تا ثبت سفارش حفظ می‌شود.
+        پیکربندیِ حل‌نشدنی یا ناهم‌خوان با ابعاد، همین‌جا رد می‌شود.
         """
         product = get_object_or_404(Product, id=product_id, is_active=True)
 
@@ -170,12 +261,15 @@ class CartService:
         width = _resolve_dim(width, product.width, product.width_editable, 'width')
         height = _resolve_dim(height, product.height, product.height_editable, 'height')
         colors = _resolve_colors(product, colors)
+        revision, params = _blueprint_snapshot(
+            product, blueprint_params, length, width, height)
 
         cart_item, created = CartItem.objects.select_for_update().get_or_create(
             cart=cart, product=product,
             custom_length=length, custom_width=width, custom_height=height,
             selected_colors=colors,
-            defaults={'quantity': quantity}
+            blueprint_revision=revision, blueprint_hash=_params_hash(params),
+            defaults={'quantity': quantity, 'blueprint_params': params}
         )
 
         if not created:

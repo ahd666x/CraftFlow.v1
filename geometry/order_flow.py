@@ -83,19 +83,18 @@ def _body_given(order_item):
     return rev, _body_given_for_rev(order_item, rev)
 
 
-def _body_given_for_rev(order_item, rev):
-    """ابعاد سفارشی آیتم (سانتی‌متر) → پارامترهای بدنهٔ «نسخهٔ داده‌شده».
+def body_given_for_dims(doc_params, length, width, height):
+    """ابعاد (سانتی‌متر) → پارامترهای بدنهٔ سند داده‌شده (میلی‌متر).
 
-    r85: برای بازنگری پین‌شدهٔ سفارش هم همین نگاشت اعمال می‌شود — ابعاد
-    سفارش مال خود آیتم است، نه محصول."""
+    نگاشت مشترکِ مرز سبد/سفارش (P0): W ← length، D ← width، H ← height.
+    محورِ بدون مقدار = پیش‌فرض/قاعدهٔ خود سند."""
     body_keys = {}
-    for p in rev.data.get('params') or []:
+    for p in (doc_params or []):
         if p.get('body'):
             body_keys[p['body']] = p['key']
     if not body_keys:
         return {}
-    mapping = {'W': order_item.length, 'D': order_item.width,
-               'H': order_item.height}
+    mapping = {'W': length, 'D': width, 'H': height}
     given = {}
     for body, key in body_keys.items():
         raw = mapping.get(body)
@@ -106,6 +105,15 @@ def _body_given_for_rev(order_item, rev):
         except (TypeError, ValueError):
             continue
     return given
+
+
+def _body_given_for_rev(order_item, rev):
+    """ابعاد سفارشی آیتم (سانتی‌متر) → پارامترهای بدنهٔ «نسخهٔ داده‌شده».
+
+    r85: برای بازنگری پین‌شدهٔ سفارش هم همین نگاشت اعمال می‌شود — ابعاد
+    سفارش مال خودِ آیتم است، نه محصول."""
+    return body_given_for_dims(rev.data.get('params'), order_item.length,
+                               order_item.width, order_item.height)
 
 
 def ensure_order_drill_files(order_item) -> dict:
@@ -121,25 +129,41 @@ def ensure_order_drill_files(order_item) -> dict:
     می‌آید — تغییر نقشهٔ محصول، فایل‌های سفارش قدیمی را با طراحی جدید
     بازنویسی نمی‌کند.
 
+    P0 (منبع واحد نسخه و پارامتر): پینِ source='order' در «لحظهٔ ثبت
+    سفارش» از سبد ساخته شده و پارامترهای انتخابی مشتری (نه فقط W/H/D)
+    را حمل می‌کند — تولید از همان‌ها حل می‌کند. سفارش‌های قدیمی‌ترِ
+    بدون پین، در اولین تولیدِ موفق پین پسینی (source='backfill') از
+    نسخهٔ تأییدشدهٔ فعلی می‌گیرند؛ وضعیتشان در گزارش صریح است تا
+    عملیات بتواند بازبینی کند — نه فرضِ بی‌صدای «نسخهٔ زمان سفارش».
+
     خروجی (گزارش):
       {'ok': False, 'reason': 'no_blueprint'}        محصول نقشهٔ تأییدشده ندارد
       {'ok': False, 'reason': 'errors', 'errors': [...]}
       {'ok': True, 'fid': …, 'n_files': …, 'dir': …, 'n_joints': …,
-       'n_bad_joints': …, 'params': {…}, 'revision': N, 'pinned': bool}
+       'n_bad_joints': …, 'params': {…}, 'revision': N, 'pinned': bool,
+       'pin_source': 'order'|'backfill', 'params_source': 'order'|'derived'}
     """
     from .models import OrderBlueprintPin
     pin = OrderBlueprintPin.objects.filter(order_item=order_item).first()
     pinned_rev = pin.revision if pin else None
+    # پارامترها: اولویت با انتخاب ثبت‌شدهٔ مشتری (پین سبد/سفارش)؛ محورهای
+    # بدنه همیشه از ابعاد آیتم (قرارداد قیمت و سفارش) بازنویسی می‌شوند.
+    # پینِ بدون پارامتر (سفارش قدیمی) = مشتق از ابعاد، مثل r85.
     if pinned_rev is not None:
         rev = pinned_rev
-        given = _body_given_for_rev(order_item, rev)
+        given = dict(pin.params or {})
+        given.update(_body_given_for_rev(order_item, rev))
+        params_source = 'order' if (pin.params or pin.source == 'order') \
+            else 'derived'
     else:
         rev, given = _body_given(order_item)
+        params_source = 'derived'
     if rev is None:
         return {'ok': False, 'reason': 'no_blueprint'}
     from .services import machine_files_for
     try:
-        outcome = machine_files_for(order_item.product, given, rev=pinned_rev)
+        outcome = machine_files_for(order_item.product, given, rev=pinned_rev,
+                                    rev_source='order_pin')
     except Exception as exc:
         # بازنگری پین‌شده به تعریف فعلی محصول نیست (ادغام/جابه‌جایی عجیب)
         return {'ok': False, 'reason': 'errors', 'errors': [
@@ -154,7 +178,7 @@ def ensure_order_drill_files(order_item) -> dict:
     _write_set(out, files, manifest)
     if pinned_rev is None:
         # پین فقط بعد از تولید موفق ساخته می‌شود (سفارشی که هنوز فایل
-        # نگرفته، تعهدی به نسخه‌ای ندارد)
+        # نگرفته، تعهدی به نسخه‌ای ندارد) — پسینی و صریح، نه بی‌صدا
         OrderBlueprintPin.objects.get_or_create(
             order_item=order_item, defaults={'revision': rev})
     return {
@@ -168,6 +192,8 @@ def ensure_order_drill_files(order_item) -> dict:
         'params': manifest.get('params', {}),
         'revision': rev.number,
         'pinned': pinned_rev is not None,
+        'pin_source': pin.source if pin is not None else 'backfill',
+        'params_source': params_source,
     }
 
 

@@ -588,6 +588,7 @@ function buildControls(root, data) {
   host.hidden = false;
   host.innerHTML = '';
   root._m3dVals = Object.assign({}, data.params);
+  emitParams(root, data);
   for (const d of data.param_defs || []) {
     const row = document.createElement('div');
     row.className = 'm3d-ctl';
@@ -641,23 +642,36 @@ function buildControls(root, data) {
 function syncControls(root, data) {
   root._m3dVals = Object.assign({}, data.params);
   const host = root.querySelector('.m3d-controls');
-  if (!host) return;
-  const defs = data.param_defs || [];
-  const rows = host.querySelectorAll('.m3d-ctl');
-  defs.forEach((d, i) => {
-    const row = rows[i];
-    if (!row) return;
-    if (row.classList.contains('m3d-ctl-bool')) {
-      row.querySelectorAll('.m3d-ctl-opt').forEach((b, j) => {
-        b.classList.toggle('on', Number(data.params[d.key]) === j);
-      });
-    } else {
-      const input = row.querySelector('input[type="range"]');
-      const val = row.querySelector('.m3d-ctl-val');
-      if (input) input.value = data.params[d.key];
-      if (val) val.textContent = fmtVal(d, data.params[d.key]);
-    }
-  });
+  if (host) {
+    const defs = data.param_defs || [];
+    const rows = host.querySelectorAll('.m3d-ctl');
+    defs.forEach((d, i) => {
+      const row = rows[i];
+      if (!row) return;
+      if (row.classList.contains('m3d-ctl-bool')) {
+        row.querySelectorAll('.m3d-ctl-opt').forEach((b, j) => {
+          b.classList.toggle('on', Number(data.params[d.key]) === j);
+        });
+      } else {
+        const input = row.querySelector('input[type="range"]');
+        const val = row.querySelector('.m3d-ctl-val');
+        if (input) input.value = data.params[d.key];
+        if (val) val.textContent = fmtVal(d, data.params[d.key]);
+      }
+    });
+  }
+  emitParams(root, data);
+}
+
+/* P0 — پیکربندی هندسی به فرم سفارش: پس از هر بازسازی/حل، مقادیر فعلی
+   پارامترها + تعریف‌هایشان (با نگاشت body) روی document رویداد می‌شود.
+   صفحهٔ محصول این رویداد را به فیلد bp_params و فیلدهای ابعاد فرم وصل
+   می‌کند؛ خود ویجت به فرم وابسته نیست (استودیو و مستندات هم بی‌ضرر). */
+function emitParams(root, data) {
+  if (!data || !Array.isArray(data.param_defs) || !data.param_defs.length) return;
+  document.dispatchEvent(new CustomEvent('m3d:params', {
+    detail: { params: Object.assign({}, root._m3dVals), defs: data.param_defs },
+  }));
 }
 
 let _m3dAbort = null;

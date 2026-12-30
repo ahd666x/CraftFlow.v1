@@ -46,6 +46,14 @@ flex-wrap نشکند و قیمت زیر دکمه‌ها نیفتد.
                 برای اطلاع از قیمت تماس بگیرید
                 {% endif %}
             </div>
+            {% if item.blueprint_display %}
+            {# P0 — پیکربندی هندسی ثبت‌شده در لحظهٔ انتخاب؛ ابعاد بالا هستند #}
+            <div class="mt-0.5 text-xs text-stone-400">
+                {% for label, value in item.blueprint_display %}
+                <span class="ms-2">{{ label }}: {{ value }}</span>
+                {% endfor %}
+            </div>
+            {% endif %}
             {% if item.resolved_colors %}
             <div class="mt-1 flex flex-wrap gap-x-3 gap-y-1 text-xs text-stone-500">
                 {% for part, code in item.resolved_colors.items %}

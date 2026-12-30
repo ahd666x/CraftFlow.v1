@@ -107,12 +107,35 @@ class CartItem(TimeStampedModel):
         default=dict, blank=True, verbose_name="کدهای رنگ انتخاب‌شده",
     )
 
+    # اسنپ‌شات پیکربندی موتور هندسی در لحظهٔ افزودن به سبد (P0 — یکسان‌سازی
+    # نسخهٔ فروشگاه و تولید): نسخهٔ «منتشرشده‌ای» که مشتری در پیکربندی‌گر
+    # دیده + مقدار تمام پارامترهای قابل‌تنظیم (نه فقط W/H/D). سرور در لحظهٔ
+    # افزودن پین می‌کند — شناسهٔ نسخه از مرورگر پذیرفته نمی‌شود.
+    blueprint_revision = models.ForeignKey(
+        'geometry.GeometryRevision', on_delete=models.PROTECT,
+        null=True, blank=True, related_name='cart_items',
+        verbose_name="نسخهٔ نقشهٔ زمان انتخاب",
+    )
+    blueprint_params = models.JSONField(
+        default=dict, blank=True,
+        verbose_name="پارامترهای انتخابی مشتری",
+        help_text="مقدار همهٔ پارامترهای نمایان پیکربندی‌گر (میلی‌متر)",
+    )
+    # هش کانونی پارامترها — کلید یکتاییِ DB روی JSON در همهٔ دیتابیس‌ها
+    # پشتیبانی نمی‌شود؛ هش قطعی، ایجنتِ یکسان‌بودن پیکربندی است.
+    blueprint_hash = models.CharField(
+        max_length=64, default='', editable=False,
+        verbose_name="هش پیکربندی",
+    )
+
     class Meta:
         verbose_name = "آیتم سبد خرید"
         verbose_name_plural = "آیتم‌های سبد خرید"
         constraints = [
             models.UniqueConstraint(
-                fields=['cart', 'product', 'custom_length', 'custom_width', 'custom_height', 'selected_colors'],
+                fields=['cart', 'product', 'custom_length', 'custom_width',
+                         'custom_height', 'selected_colors',
+                         'blueprint_revision', 'blueprint_hash'],
                 name='unique_cart_item_per_dimensions_and_colors'
             )
         ]
@@ -163,3 +186,29 @@ class CartItem(TimeStampedModel):
     @property
     def has_custom_dimensions(self):
         return any([self.custom_length, self.custom_width, self.custom_height])
+
+    @property
+    def blueprint_display(self):
+        """پارامترهای غیرابعادی پیکربندی هندسی برای نمایش در سبد/سفارش.
+
+        فقط پارامترهای نمایانِ سندِ همان نسخه؛ محورهای بدنه (W/D/H) حذف
+        می‌شوند چون همین ابعاد در خط بالا با واحد سانتی‌متر نمایش داده
+        شده‌اند. خروجی: [(label, 'value unit'), …]."""
+        params = self.blueprint_params or {}
+        if not (self.blueprint_revision_id and params):
+            return []
+        doc = self.blueprint_revision.data or {}
+        out = []
+        for p in doc.get('params') or []:
+            k = p.get('key')
+            if not k or p.get('body') or k not in params \
+                    or not p.get('visible', True):
+                continue
+            v = params[k]
+            try:
+                v = f'{float(v):g}'
+            except (TypeError, ValueError):
+                continue
+            out.append((p.get('label') or k,
+                        f'{v} {p.get("unit") or ""}'.strip()))
+        return out

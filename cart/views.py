@@ -122,6 +122,20 @@ def cart_add(request, product_id):
             if code:
                 colors[key[6:]] = code
 
+    # P0 — پیکربندی موتور هندسی: پیکربندی‌گر سه‌بعدی مقادیر تمام پارامترهای
+    # نمایان را به‌صورت JSON در bp_params می‌فرستد. نسخه را سرور پین
+    # می‌کند (در CartService)؛ مرورگر فقط «مقادیر» را می‌فرستد.
+    bp_params = None
+    raw_bp = (request.POST.get('bp_params') or '').strip()
+    if raw_bp:
+        import json as _json
+        try:
+            bp_params = _json.loads(raw_bp)
+        except ValueError:
+            bp_params = None
+        if not isinstance(bp_params, dict):
+            bp_params = None
+
     try:
         item = CartService.add_item(
             cart,
@@ -131,6 +145,7 @@ def cart_add(request, product_id):
             width=_int_or_none(request.POST.get('width')),
             height=_int_or_none(request.POST.get('height')),
             colors=colors,
+            blueprint_params=bp_params,
         )
     except ValueError as exc:
         messages.error(request, str(exc))

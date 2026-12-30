@@ -434,6 +434,12 @@
 
                     {# فیلدهای غیرفعال ارسال نمی‌شوند؛ سرور مقدار پیش‌فرض را خودش می‌گذارد #}
 
+                    {# P0 — پیکربندی موتور هندسی: مقادیر پیکربندی‌گر سه‌بعدی از
+                       رویداد m3d:params در این فیلد نوشته می‌شود؛ نسخه را سرور
+                       در لحظهٔ افزودن به سبد پین می‌کند (نمایش نسخه از مرورگر
+                       ارسال نمی‌شود). محصولات بدون موتور این فیلد را خالی می‌فرستند. #}
+                    <input type="hidden" name="bp_params" value="">
+
                     {# ---------- انتخاب کد رنگ بخش‌های رنگی (مانند ثبت سفارش پنل مدیریت) ---------- #}
                     {% if color_parts %}
                     <div class="border-t border-stone-100 pt-4">
@@ -515,6 +521,36 @@
 <section class="mx-auto max-w-6xl px-4">
     {% include 'partials/model3d.html' %}
 </section>
+
+<script>
+  /* P0 — پل پیکربندی‌گر سه‌بعدی به فرم سفارش:
+     - مقدار همهٔ پارامترهای پیکربندی‌گر در bp_params نوشته می‌شود تا با
+       ثبت سفارش، همان پیکربندی (نه فقط W/H/D) زنده بماند؛
+     - پارامترهای بدنه (W/D/H) با فیلدهای ابعاد فرم هم‌گام می‌شوند
+       (میلی‌متر ← سانتی‌متر) تا قیمت و هندسه از یک منبع بمانند.
+     ویجت سه‌بعدی به این صفحه وابسته نیست — این اسکریپت مصرف‌کنندهٔ
+     رویداد عمومی m3d:params است. */
+  document.addEventListener('m3d:params', (e) => {
+    const { params, defs } = e.detail || {};
+    if (!params || !Array.isArray(defs)) return;
+    const f = document.querySelector('form[action*="/cart/add/"]');
+    if (!f) return;
+    const hidden = f.querySelector('input[name="bp_params"]');
+    if (hidden) hidden.value = JSON.stringify(params);
+    const axis = { W: 'length', D: 'width', H: 'height' };
+    for (const d of defs) {
+      const a = axis[d.body];
+      if (!a) continue;
+      const inp = f.querySelector('input[name="' + a + '"]');
+      if (!inp || inp.disabled) continue;
+      const cm = Math.round(Number(params[d.key]) / 10);
+      if (cm > 0 && Number(inp.value) !== cm) {
+        inp.value = cm;
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+  });
+</script>
 
 {% if related_products %}
 <section class="mx-auto max-w-6xl px-4 py-12">
