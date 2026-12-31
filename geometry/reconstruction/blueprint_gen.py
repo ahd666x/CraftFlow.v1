@@ -386,6 +386,17 @@ def generate_from_model(product, obj_text: str = '',
         score_rows, comp_infos, cand_dicts, overrides or [])
     pair_cand = {i: j for i, j, _s in result['pairs']}
     matched_cols = set(pair_cand.values())
+    # بهترین کاندیدهای هر مؤلفه — برای رابط اصلاح کاربر (§۹)
+    top_cands = {}
+    for info in comp_infos:
+        ci = info['index']
+        top_cands[ci] = sorted(
+            ((score_rows[ci][k], candidates[k].cand_key,
+              candidates[k].part_name or candidates[k].name
+              or candidates[k].file_id)
+             for k in range(len(candidates))
+             if score_rows[ci][k] >= matching_mod.MIN_ACCEPT_SCORE),
+            reverse=True)[:3]
 
     # ── فریم‌ها: مدل ملاک است (مونتاژ باشد)؛ آرشیو fallback جدا/شکست ──
     frame_notes = []
@@ -405,14 +416,16 @@ def generate_from_model(product, obj_text: str = '',
                                     'name': pn.part_name})
                 continue
             matched_out.append(_matched_entry(
-                info, pn, ci, j, score_rows, 'archive'))
+                info, pn, ci, j, score_rows, 'archive',
+                top_cands=top_cands.get(ci)))
             continue
         frame, orient = _synth_frame(info, pn, P, t)
         if frame is None:
             frame_notes.append(f'{pn.cand_key or pn.name}: {orient}')
             matched_out.append(_matched_entry(
                 info, pn, ci, j, score_rows,
-                'archive' if archive_mode else 'none'))
+                'archive' if archive_mode else 'none',
+                top_cands=top_cands.get(ci)))
             continue
         old_pos = pn.frame.pos if (archive_mode and pn.frame) else None
         pn.frame = frame
@@ -421,7 +434,7 @@ def generate_from_model(product, obj_text: str = '',
             drifts.append(drift)
         matched_out.append(_matched_entry(
             info, pn, ci, j, score_rows, 'model', drift_mm=drift,
-            orient=orient))
+            orient=orient, top_cands=top_cands.get(ci)))
         if not pn.file_id:
             # کاندید BOM بدون scx: سوراخ‌ها از مش (پیشنهادی — §۶)
             pn.holes = _mesh_holes_to_arc(info, pn, P, frame, orient['d4'])
@@ -623,7 +636,7 @@ def _demote_mesh_holes(doc, an, panel_map):
 
 
 def _matched_entry(info, pn, ci, j, score_rows, frame_src,
-                   drift_mm=None, orient=None):
+                   drift_mm=None, orient=None, top_cands=None):
     return {
         'comp': info['id'],
         'file': getattr(pn, 'cand_key', '') or None,
@@ -636,6 +649,8 @@ def _matched_entry(info, pn, ci, j, score_rows, frame_src,
         'frame': frame_src,                   # model | archive | none
         'drift_mm': drift_mm,
         'sig': matching_mod.component_signature(info['feat'], info['holes']),
+        'candidates': [{'file': k, 'name': n, 'score': round(s, 4)}
+                       for s, k, n in (top_cands or [])],
     }
 
 

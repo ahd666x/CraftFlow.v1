@@ -345,6 +345,12 @@ class GeneratorSyntheticTest(TestCase):
         from django.urls import reverse
         user = get_user_model().objects.create_superuser('genu', password='x1')
         self.client.force_login(user)
+        # حالت «بدون نقشه» (intro): دکمهٔ ساخت از مدل در صفحه هست (§۹)
+        page = self.client.get(reverse(
+            'product_assemble_studio', args=[self.product.pk]))
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'geo-intro-card', page.content)
+        self.assertIn(b'geo-visual-generate', page.content)
         url = reverse('product_geometry_generate', args=[self.product.pk])
         res = self.client.post(url, data=json.dumps(
             {'obj': _mini_obj()}), content_type='application/json')
@@ -353,11 +359,62 @@ class GeneratorSyntheticTest(TestCase):
         self.assertTrue(body['ok'])
         self.assertIsNotNone(body['report']['revision'])
         self.assertIsNotNone(draft_revision(self.product))
+        # پس از ساخت: کارت هندسی (نه intro) با دکمهٔ مولد و درِ Override
+        page = self.client.get(reverse(
+            'product_assemble_studio', args=[self.product.pk]))
+        self.assertEqual(page.status_code, 200)
+        self.assertNotIn(b'geo-intro-card', page.content)
+        self.assertIn(b'geo-visual-generate', page.content)
+        self.assertIn(b'GEO_GENERATE_URL', page.content)
+
+    def test_visual_endpoint_override_persists(self):
+        """دروازهٔ visual با Override: تصحیح کاربر ذخیره و در اجرای بعدی
+        بدون ارسال مجدد، همچنان اعمال می‌ماند (§۷ مأموریت)."""
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+        from geometry.reconstruction.service import (
+            GeometricImportError, analyze_visual_geometry)
+        # ابتدا نقشه لازم است — از مولد
+        generate_blueprint_from_visual(self.product, obj_text=_mini_obj())
+        user = get_user_model().objects.create_superuser(
+            'genu2', password='x1')
+        self.client.force_login(user)
+        url = reverse('product_geometry_visual', args=[self.product.pk])
+        # امضای مؤلفهٔ Mesh 1 (وادار چپ) + هدف = شناسهٔ نمونهٔ وادار راست
+        from geometry.reconstruction.service import _extract_mesh_components
+        from geometry.services import approved_revision
+        comp_infos, *_ = _extract_mesh_components(_mini_obj(), b'', '')
+        sig_l = matching_sig(comp_infos[0])
+        inst_r = next(i for i in solve(draft_revision(self.product).data)
+                      ['instances']
+                      if (i.get('source') or {}).get('file') == 'X2')
+        res = self.client.post(url, data=json.dumps({
+            'obj': _mini_obj(), 'mode': 'geometry',
+            'overrides': [{'sig': sig_l, 'target': inst_r['id']}],
+        }), content_type='application/json')
+        self.assertEqual(res.status_code, 200, res.content)
+        body = res.json()
+        self.assertGreaterEqual(
+            body['visual_map']['geometric']['override_report']['n_pinned'], 1)
+        # اجرای بعدی بدون ارسال Override — ذخیره‌شده هنوز اعمال است
+        # (محصول تازه‌خوانده‌شده — هر درخواست وب نمونهٔ تازه می‌گیرد)
+        from product.models import Product as _P
+        prop = analyze_visual_geometry(
+            _P.objects.get(pk=self.product.pk), obj_text=_mini_obj())
+        self.assertGreaterEqual(prop['override_report']['n_pinned'], 1)
+        mesh1 = next(c for c in prop['components']
+                     if 'Mesh 1' in (c['groups'] or []))
+        self.assertEqual(mesh1['match']['inst_name'], 'وادار راست')
 
 
 # ══════════════════════════════════════════════════════════════════════
 # ۲) واقعی: dayan32 — بازسازی هم‌ارز + سه حالت پارامتریک (§۱۲)
 # ══════════════════════════════════════════════════════════════════════
+
+def matching_sig(comp_info):
+    from geometry.reconstruction.matching import component_signature
+    return component_signature(comp_info['feat'], comp_info['holes'])
+
 
 def _real_product(sample, cut_names):
     from product.cut_import import materialize_cutlists, parse_cutlist

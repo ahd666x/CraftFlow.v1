@@ -248,7 +248,12 @@
           </select>
           <input type="file" id="geo-visual-file" accept=".obj,.glb,.dxf,text/plain,application/octet-stream" class="form-control form-control-sm" style="max-width: 260px;">
           <button type="button" id="geo-visual-import" class="btn btn-sm btn-outline-primary">نگاشت فایل OBJ/GLB/DXF</button>
+          <button type="button" id="geo-visual-generate" class="btn btn-sm btn-success"
+                  title="مدل سه‌بعدی + آرشیو سوراخ‌کاری + BOM را به یک نقشهٔ پارامتریک تبدیل می‌کند — نتیجه پیش‌نویس است؛ تأییدشده لمس نمی‌شود">
+            ساخت نقشهٔ پارامتریک از مدل
+          </button>
         </div>
+        <div id="geo-generate-report" class="alert alert-light border py-2 px-3 mt-2 mb-1" hidden></div>
         {% if not gv and vm and vm.unmatched %}
         <div class="text-warning-emphasis mt-1">گروه‌های بی‌تطبیق:
           {% for u in vm.unmatched %}<code dir="ltr">{{ u.group|default:"(بی‌نام)" }}</code>{% if not forloop.last %}، {% endif %}{% endfor %}
@@ -316,6 +321,17 @@
                       {% if c.hole_notes %}
                       <div class="text-secondary">{% for n in c.hole_notes %}{{ n }}{% endfor %}</div>
                       {% endif %}
+                      {% if c.sig and c.match.candidates %}
+                      <div class="mt-1 d-flex align-items-center gap-2 flex-wrap">
+                        <span class="text-secondary small">تصحیح تطبیق این مؤلفه:</span>
+                        <select class="form-select form-select-sm" data-geo-ov-sel="{{ c.id }}" style="max-width: 240px;">
+                          {% for k in c.match.candidates %}
+                          <option value="{{ k.inst }}">{{ k.name }} ({{ k.score }})</option>
+                          {% endfor %}
+                        </select>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" data-geo-ov-apply="{{ c.id }}">اعمال و تحلیل مجدد</button>
+                      </div>
+                      {% endif %}
                     </td>
                   </tr>
                   {% endfor %}
@@ -347,24 +363,36 @@
   {% elif geometry_intro %}
   {# r66: درِ ورود موتور — این محصول هنوز نقشه ندارد؛ بوت‌استرپ از خود صفحه #}
   <div class="card card-modern mb-3" id="geo-intro-card">
-    <div class="card-body d-flex flex-wrap align-items-center gap-3">
-      <div class="flex-grow-1">
-        <b><i class="bi bi-diagram-3"></i> موتور هندسی محصول</b>
-        <div class="text-muted small">
-          این محصول هنوز نقشهٔ هندسی ندارد. با «بوت‌استرپ»، فایل‌های scx آرشیو
-          سوراخ‌کاری با BOM تطبیق داده می‌شوند، نقش‌ها از هندسه تشخیص داده
-          می‌شوند و یک نقشهٔ پارامتریک می‌سازد — بعد از تأیید، تغییر اندازه
-          (ارتفاع/عمق/پهنا) خودکار سوراخ‌های وابسته را جابه‌جا و اتصال‌ها را
-          سالم نگه می‌دارد؛ فروشگاه و فایل‌های ماشین‌کاری هم از همین نقشه
-          می‌آیند. فایل‌های آرشیو فقط خوانده می‌شوند.
+    <div class="card-body">
+      <div class="d-flex flex-wrap align-items-center gap-3">
+        <div class="flex-grow-1">
+          <b><i class="bi bi-diagram-3"></i> موتور هندسی محصول</b>
+          <div class="text-muted small">
+            این محصول هنوز نقشهٔ هندسی ندارد. دو راه دارید:
+            «ساخت از آرشیو» (فایل‌های scx + BOM) یا «ساخت از مدل سه‌بعدی»
+            (فایل OBJ/GLB/DXF + آرشیو + BOM — تشخیص قطعات از هندسهٔ خود
+            مدل، بدون تکیه بر نام گروه‌ها). بعد از تأیید، تغییر اندازه
+            (ارتفاع/عمق/پهنا) خودکار سوراخ‌های وابسته را جابه‌جا و اتصال‌ها
+            را سالم نگه می‌دارد؛ فروشگاه و فایل‌های ماشین‌کاری هم از همین
+            نقشه می‌آیند. فایل‌های آرشیو فقط خوانده می‌شوند.
+          </div>
         </div>
+        <form method="post" action="{% url 'product_geometry_bootstrap' product.id %}">
+          {% csrf_token %}
+          <button type="submit" class="btn btn-sm btn-outline-primary">
+            <i class="bi bi-magic"></i> ساخت نقشه از آرشیو (بوت‌استرپ)
+          </button>
+        </form>
       </div>
-      <form method="post" action="{% url 'product_geometry_bootstrap' product.id %}">
-        {% csrf_token %}
-        <button type="submit" class="btn btn-sm btn-primary">
-          <i class="bi bi-magic"></i> ساخت نقشه از آرشیو (بوت‌استرپ)
+      <div class="d-flex flex-wrap align-items-center gap-2 mt-3 small">
+        <b>از مدل سه‌بعدی:</b>
+        <input type="file" id="geo-visual-file" accept=".obj,.glb,.dxf,text/plain,application/octet-stream" class="form-control form-control-sm" style="max-width: 260px;">
+        <button type="button" id="geo-visual-generate" class="btn btn-sm btn-success"
+                title="مدل سه‌بعدی + آرشیو سوراخ‌کاری + BOM را به یک نقشهٔ پارامتریک تبدیل می‌کند — نتیجه پیش‌نویس است">
+          ساخت نقشهٔ پارامتریک از مدل
         </button>
-      </form>
+      </div>
+      <div id="geo-generate-report" class="alert alert-light border py-2 px-3 mt-2 mb-0" hidden></div>
     </div>
   </div>
   {% endif %}
@@ -776,71 +804,271 @@ function geoApproveSubmit(form) {
   window.__GEO_SAVE_URL__ = "{% url 'product_geometry_edit_save' product.id %}";
   window.__GEO_APPROVE_ITEM_URL__ = "{% url 'product_geometry_approve_item' product.id %}";
   window.__GEO_APPROVE_REV_URL__ = "{% url 'product_geometry_approve' product.id %}";
-  window.__GEO_VISUAL_URL__ = "{% url 'product_geometry_visual' product.id %}";
   {% endif %}
+</script>
+<script>
+  window.__GEO_VISUAL_URL__ = "{% url 'product_geometry_visual' product.id %}";
+  window.__GEO_GENERATE_URL__ = "{% url 'product_geometry_generate' product.id %}";
+</script>
+<script>
+(function () {
+  'use strict';
+  // r74: درِ ایمپورت نگاشت ظاهری + §۴ مأموریت: مولد نقشهٔ پارامتریک از
+  // مدل + رابط اصلاح تطبیق (Override). فایل آخرین ایمپورت در حافظه
+  // می‌ماند تا بازتولید/تصحیح بدون انتخاب مجدد ممکن باشد.
+  const fileEl = document.getElementById('geo-visual-file');
+  const btn = document.getElementById('geo-visual-import');
+  const genBtn = document.getElementById('geo-visual-generate');
+  const reportBox = document.getElementById('geo-generate-report');
+  const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value ||
+    (document.cookie.split('; ').find((r) => r.startsWith('csrftoken=')) || '')
+      .split('=')[1];
+  let lastFile = null;        // {kind: 'obj'|'glb'|'dxf', data: string}
+
+  async function readFile(f) {
+    const isGlb = /\.glb$/i.test(f.name) || f.type === 'model/gltf-binary';
+    const isDxf = /\.dxf$/i.test(f.name);
+    if (isGlb) {
+      const buf = new Uint8Array(await f.arrayBuffer());
+      let bin = '';
+      for (let i = 0; i < buf.length; i += 0x8000) {
+        bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+      }
+      return { kind: 'glb', data: btoa(bin) };
+    }
+    if (isDxf) {
+      return { kind: 'dxf', data: await f.text() };
+    }
+    return { kind: 'obj', data: await f.text() };
+  }
+
+  function bodyFor(file, extra) {
+    const o = Object.assign({}, extra || {});
+    o[file.kind] = file.data;
+    return JSON.stringify(o);
+  }
+
+  async function postJson(url, body) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json', 'X-CSRFToken': csrf,
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      body,
+    });
+    const data = await res.json().catch(() => null);
+    return { res, data };
+  }
+
+  if (btn) {
+    btn.addEventListener('click', async () => {
+      const f = fileEl.files[0];
+      if (!f) { alert('ابتدا فایل OBJ، GLB یا DXF را انتخاب کنید.'); return; }
+      const modeSel = document.getElementById('geo-visual-mode');
+      const mode = modeSel ? modeSel.value : 'geometry';
+      btn.disabled = true;
+      try {
+        const file = await readFile(f);
+        lastFile = file;
+        const { res, data } = await postJson(
+          window.__GEO_VISUAL_URL__, bodyFor(file, { mode }));
+        if (res.ok && data?.ok) {
+          const rep = data.visual_map?.geometric?.report
+            || data.visual_map?.report;
+          alert('نگاشت ظاهری ثبت شد: ' + (rep?.summary || 'بدون گزارش'));
+          window.location.reload();
+        } else {
+          alert((data?.errors || []).map((e) => e.message || e).join('\n') ||
+                 'نگاشت انجام نشد.');
+        }
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+
+  // ── مولد نقشهٔ پارامتریک (§۴) + گزارش قابل‌فهم (§۹) ──────────────
+  function esc(t) {
+    return String(t ?? '').replace(/[&<>"]/g,
+      (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  }
+
+  function renderReport(rep, schemaErrors) {
+    const parts = [];
+    const bp = rep.bootstrap_report || {};
+    parts.push('<div class="d-flex flex-wrap gap-2 align-items-center">');
+    parts.push('<b>پیش‌نویس نقشهٔ پارامتریک ساخته شد — بازنگری #' +
+      esc(rep.revision) + '</b>');
+    parts.push('<span class="badge bg-dark">' + esc(bp.n_parts || 0) +
+      ' قطعه (' + (bp.n_approved_parts || 0) + ' تأییدشده)</span>');
+    parts.push('<span class="badge bg-secondary">' + esc(bp.n_joints || 0) +
+      ' اتصال (' + (bp.n_approved_joints || 0) + ' تأییدشده)</span>');
+    if (rep.position_drift_mm !== null && rep.position_drift_mm !== undefined)
+      parts.push('<span class="badge bg-info text-dark">میانگین تفاوت ' +
+        'جای‌گذاری با آرشیو: ' + esc(rep.position_drift_mm) + 'میلی‌متر</span>');
+    if (rep.exploded)
+      parts.push('<span class="badge bg-warning text-dark">مدل جدا — ' +
+        'جای‌گذاری از آرشیو استفاده شد</span>');
+    parts.push('</div>');
+    // پیام‌های قابل‌فهم مشکلات (§۹) — نه خطای فنی
+    const issues = [];
+    (rep.unmatched_components || []).forEach((u) => issues.push(
+      'قطعه‌ای در مدل (' + esc(u.dims && u.dims[0]) + '×' +
+      esc(u.dims && u.dims[1]) + ') در فایل‌های تولید این محصول ' +
+      'شناخته نشد — بررسی کنید.'));
+    (rep.panels_without_model || []).forEach((u) => issues.push(
+      'قطعهٔ «' + esc(u.name) + '» در مدل سه‌بعدی دیده نشد.'));
+    (rep.frame_notes || []).forEach((n) => issues.push(esc(n)));
+    (rep.unmatched_components || []).length && issues.push(
+      'مؤلفه‌های بی‌تطبیق هرگز به‌جای قطعهٔ دیگر فرض نمی‌شوند.');
+    if (issues.length) {
+      parts.push('<div class="text-warning-emphasis mt-2"><b>موارد نیاز به ' +
+        'بررسی:</b><ul class="mb-0">' +
+        issues.map((i) => '<li>' + i + '</li>').join('') + '</ul></div>');
+    }
+    if (rep.assembly_graph && rep.assembly_graph.independent &&
+        (rep.assembly_graph.independent.open_channels ||
+         rep.assembly_graph.independent.lonely_rows)) {
+      parts.push('<div class="text-secondary mt-1">سوراخ‌های بی‌جفت: ' +
+        esc(rep.assembly_graph.independent.open_channels || 0) +
+        ' کانال بی‌پایه، ' +
+        esc(rep.assembly_graph.independent.lonely_rows || 0) +
+        ' ردیف پایهٔ تنها — در تب اتصال‌ها بررسی کنید.</div>');
+    }
+    if ((schemaErrors || []).length) {
+      parts.push('<div class="text-danger mt-1">خطای اسکیما: ' +
+        esc(schemaErrors.length) + ' مورد — پیش از تأیید در ویرایشگر ' +
+        'اصلاح کنید.</div>');
+    }
+    // جدول تطبیق + تصحیح کاربر
+    parts.push('<div class="mt-2"><b>تطبیق قطعات مدل</b> — برای تصحیح، ' +
+      'کاندید درست را انتخاب و بازسازی کنید:</div>');
+    parts.push('<div class="table-responsive mt-1" style="max-height: 260px; overflow-y: auto;">');
+    parts.push('<table class="table table-sm table-hover mb-0"><thead class="sticky-top bg-light"><tr>' +
+      '<th>مؤلفهٔ مدل</th><th>قطعهٔ شناخته‌شده</th><th>نمره</th>' +
+      '<th>تصحیح تطبیق</th></tr></thead><tbody>');
+    (rep.matched || []).forEach((m) => {
+      const cands = m.candidates || [];
+      parts.push('<tr><td>' + esc(m.comp) + '</td><td>' + esc(m.name) +
+        ' <span class="text-secondary">(' + esc(m.file) + ')</span></td><td>' +
+        esc(m.score) + '</td><td>');
+      if (cands.length) {
+        parts.push('<select class="form-select form-select-sm" data-gen-ov="' +
+          esc(m.comp) + '" style="max-width: 220px;">');
+        cands.forEach((k) => {
+          parts.push('<option value="' + esc(k.file) + '"' +
+            (k.file === m.file ? ' selected' : '') + '>' + esc(k.name) +
+            ' (' + esc(k.score) + ')</option>');
+        });
+        parts.push('</select>');
+      } else {
+        parts.push('<span class="text-muted">—</span>');
+      }
+      parts.push('</td></tr>');
+    });
+    parts.push('</tbody></table></div>');
+    parts.push('<div class="d-flex gap-2 mt-2">');
+    parts.push('<button type="button" class="btn btn-sm btn-primary" id="geo-gen-reload">' +
+      'نمایش نقشهٔ ساخته‌شده</button>');
+    parts.push('<button type="button" class="btn btn-sm btn-outline-secondary" id="geo-gen-rebuild">' +
+      'بازسازی با تصحیح‌ها</button></div>');
+    reportBox.innerHTML = parts.join('');
+    reportBox.hidden = false;
+    reportBox.querySelector('#geo-gen-reload')?.addEventListener(
+      'click', () => window.location.reload());
+    reportBox.querySelector('#geo-gen-rebuild')?.addEventListener(
+      'click', () => rebuildWithOverrides(rep));
+  }
+
+  async function runGenerate(overrides) {
+    if (!lastFile) {
+      alert('ابتدا فایل مدل سه‌بعدی را با دکمهٔ «نگاشت فایل» انتخاب و ' +
+            'همان صفحه را رها نکنید؛ سپس «ساخت نقشه» را بزنید.');
+      return;
+    }
+    genBtn.disabled = true;
+    try {
+      const extra = overrides && overrides.length
+        ? { overrides } : {};
+      const { res, data } = await postJson(
+        window.__GEO_GENERATE_URL__, bodyFor(lastFile, extra));
+      if (res.ok && data?.ok) {
+        renderReport(data.report, data.schema_errors || []);
+      } else {
+        reportBox.hidden = false;
+        reportBox.innerHTML = '<div class="text-danger">' +
+          ((data?.errors || []).map((e) => esc(e.message || e))
+           .join('<br>') || 'ساخت نقشه ممکن نشد.') + '</div>';
+      }
+    } finally {
+      genBtn.disabled = false;
+    }
+  }
+
+  function rebuildWithOverrides(oldRep) {
+    const ovs = [];
+    const byComp = {};
+    (oldRep.matched || []).forEach((m) => { byComp[m.comp] = m; });
+    reportBox.querySelectorAll('select[data-gen-ov]').forEach((sel) => {
+      const comp = sel.getAttribute('data-gen-ov');
+      const m = byComp[comp];
+      if (!m || !m.sig) return;
+      if (sel.value !== m.file)
+        ovs.push({ sig: m.sig, target: sel.value });
+    });
+    runGenerate(ovs);
+  }
+
+  if (genBtn) {
+    genBtn.addEventListener('click', async () => {
+      const f = fileEl && fileEl.files[0];
+      if (f) {                     // فایل تازه انتخاب شده — استفاده شود
+        lastFile = await readFile(f);
+      }
+      runGenerate([]);
+    });
+  }
+
+  // تصحیح تطبیق در جدول پیشنهاد هندسی (حالت نقشهٔ موجود) — §۷: تصحیح
+  // با فایلِ انتخاب‌شده اعمال می‌شود (تحلیل همیشه با دادهٔ واقعی است) و
+  // با امضای هندسی ذخیره می‌شود — با اجرای بعدی از بین نمی‌رود.
+  document.querySelectorAll('button[data-geo-ov-apply]').forEach((b) => {
+    b.addEventListener('click', async () => {
+      const cid = b.getAttribute('data-geo-ov-apply');
+      const sel = document.querySelector(
+        'select[data-geo-ov-sel="' + cid + '"]');
+      const f = fileEl && fileEl.files[0];
+      if (!sel || !f) {
+        alert('ابتدا فایل مدل سه‌بعدی را در «انتخاب فایل» همین بخش ' +
+              'انتخاب کنید — تحلیل مجدد با فایل واقعی انجام می‌شود.');
+        if (fileEl) fileEl.focus();
+        return;
+      }
+      const payloadEl = document.getElementById('id-geo-import-payload');
+      const payload = payloadEl
+        ? JSON.parse(payloadEl.textContent || '{}') : {};
+      const comp = (payload.components || []).find((c) => c.id === cid);
+      if (!comp || !comp.sig) return;
+      const file = await readFile(f);
+      lastFile = file;
+      const { res, data } = await postJson(
+        window.__GEO_VISUAL_URL__,
+        bodyFor(file, { mode: 'geometry',
+                        overrides: [{ sig: comp.sig, target: sel.value }] }));
+      if (res.ok && data?.ok) {
+        window.location.reload();
+      } else {
+        alert((data?.errors || []).map((e) => e.message || e).join('\n') ||
+               'اعمال تصحیح انجام نشد.');
+      }
+    });
+  });
+})();
 </script>
 <script type="module" src="{% static 'model3d/drillstudio.js' %}?v=11"></script>
 {% if geometry_mode %}
 <script type="module" src="{% static 'model3d/geoeditor.js' %}?v=11"></script>
-<script>
-(function () {
-  'use strict';
-  // r74: درِ ایمپورت نگاشت ظاهری — فایل OBJ → گزارش پوشش؛ نقشه دست‌نخورده
-  const fileEl = document.getElementById('geo-visual-file');
-  const btn = document.getElementById('geo-visual-import');
-  if (!fileEl || !btn || !window.__GEO_VISUAL_URL__) return;
-  const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value ||
-    (document.cookie.split('; ').find((r) => r.startsWith('csrftoken=')) || '')
-      .split('=')[1];
-  btn.addEventListener('click', async () => {
-    const f = fileEl.files[0];
-    if (!f) { alert('ابتدا فایل OBJ، GLB یا DXF را انتخاب کنید.'); return; }
-    const modeSel = document.getElementById('geo-visual-mode');
-    const mode = modeSel ? modeSel.value : 'geometry';
-    btn.disabled = true;
-    try {
-      // OBJ متنی؛ GLB باینری → base64 در فیلد glb؛ DXF متنی در فیلد dxf
-      const isGlb = /\.glb$/i.test(f.name)
-        || f.type === 'model/gltf-binary';
-      const isDxf = /\.dxf$/i.test(f.name);
-      let body;
-      if (isGlb) {
-        const buf = new Uint8Array(await f.arrayBuffer());
-        let bin = '';
-        for (let i = 0; i < buf.length; i += 0x8000) {
-          bin += String.fromCharCode.apply(
-            null, buf.subarray(i, i + 0x8000));
-        }
-        body = JSON.stringify({ glb: btoa(bin), mode });
-      } else if (isDxf) {
-        body = JSON.stringify({ dxf: await f.text(), mode });
-      } else {
-        body = JSON.stringify({ obj: await f.text(), mode });
-      }
-      const res = await fetch(window.__GEO_VISUAL_URL__, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json', 'X-CSRFToken': csrf,
-          'X-Requested-With': 'XMLHttpRequest',
-        },
-        body,
-      });
-      const data = await res.json().catch(() => null);
-      if (res.ok && data?.ok) {
-        const rep = data.visual_map?.geometric?.report
-          || data.visual_map?.report;
-        alert('نگاشت ظاهری ثبت شد: ' + (rep?.summary || 'بدون گزارش'));
-        window.location.reload();
-      } else {
-        alert((data?.errors || []).map((e) => e.message || e).join('\n') ||
-              'نگاشت انجام نشد.');
-      }
-    } finally {
-      btn.disabled = false;
-    }
-  });
-})();
-</script>
 <script type="module" src="{% static 'model3d/geoimport.js' %}?v=1"></script>
 {% endif %}
 <script>
