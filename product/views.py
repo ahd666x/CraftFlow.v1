@@ -8112,6 +8112,7 @@ def product_geometry_visual(request, product_id):
     glb_data = b''
     dxf_text = None
     mode = 'names'
+    overrides = None
     ctype = (request.content_type or '').lower()
     if 'json' in ctype:
         body, err = _geometry_json_body(request)
@@ -8121,6 +8122,8 @@ def product_geometry_visual(request, product_id):
             obj_text = body.get('obj')
             if body.get('mode') == 'geometry':
                 mode = 'geometry'
+            if isinstance(body.get('overrides'), list):
+                overrides = body['overrides']
             dxf_field = body.get('dxf')
             if isinstance(dxf_field, str) and dxf_field.strip():
                 dxf_text = dxf_field
@@ -8168,7 +8171,8 @@ def product_geometry_visual(request, product_id):
         try:
             stored = analyze_visual_geometry(
                 product, obj_text=obj_text or '', glb_data=glb_data,
-                dxf_text=dxf_text or '', user=request.user)
+                dxf_text=dxf_text or '', user=request.user,
+                overrides=overrides)
         except GeometricImportError as e:
             return JsonResponse({'ok': False, 'errors': [
                 {'where': '', 'message': str(e)}]}, status=400)
@@ -8180,6 +8184,84 @@ def product_geometry_visual(request, product_id):
         return JsonResponse({'ok': False, 'errors': [
             {'where': '', 'message': str(e)}]}, status=400)
     return JsonResponse({'ok': True, 'visual_map': stored})
+
+
+# ------------------------------------------------------------------
+# بازسازی پارامتریک از مدل سه‌بعدی (§۴ مأموریت — مولد Blueprint)
+# ------------------------------------------------------------------
+
+@login_required
+@admin_required
+@require_POST
+def product_geometry_generate(request, product_id):
+    """مدل سه‌بعدی + آرشیو + BOM → پیش‌نویس نقشهٔ پارامتریک (§۴ مأموریت).
+
+    POST با همان قرارداد فایل geometry/visual:
+      - OBJ: JSON {obj, overrides?} یا text/plain
+      - GLB: JSON {glb(base64), overrides?} یا octet-stream
+      - DXF: JSON {dxf, overrides?} یا text/plain
+    مولد (blueprint_gen) سند را می‌سازد و ذخیره به‌عنوان بازنگریِ
+    پیش‌نویس origin=geometric انجام می‌شود — بازنگری تأییدشده هرگز لمس
+    نمی‌شود؛ تأیید/انتشار از همان چرخهٔ نسخه. خروجی JSON: گزارش کامل
+    (تطبیق‌ها، گراف مونتاژ، پارامتری‌سازی، کاوش‌ها، خطاها)."""
+    from geometry.services import RevisionError, generate_blueprint_from_visual
+    product = get_object_or_404(Product, pk=product_id)
+    obj_text = None
+    glb_data = b''
+    dxf_text = None
+    overrides = None
+    ctype = (request.content_type or '').lower()
+    if 'json' in ctype:
+        body, err = _geometry_json_body(request)
+        if err:
+            return err
+        obj_text = body.get('obj')
+        dxf_field = body.get('dxf')
+        if isinstance(dxf_field, str) and dxf_field.strip():
+            dxf_text = dxf_field
+        glb_b64 = body.get('glb')
+        if isinstance(glb_b64, str) and glb_b64:
+            import base64
+            try:
+                glb_data = base64.b64decode(glb_b64, validate=True)
+            except (ValueError, TypeError):
+                return JsonResponse({'ok': False, 'errors': [
+                    {'where': '', 'message': 'فیلد glb باید base64 '
+                     'معتبر باشد'}]}, status=400)
+        if isinstance(body.get('overrides'), list):
+            overrides = body['overrides']
+    elif ctype == 'text/plain':
+        body_text = request.body.decode('utf-8', errors='strict')
+        head = body_text[:400].lstrip('﻿').lstrip()
+        if head.startswith('0') and ('SECTION' in head[:200]
+                                     or 'ENTITIES' in head[:200]):
+            dxf_text = body_text
+        else:
+            obj_text = body_text
+    elif 'octet-stream' in ctype or 'gltf-binary' in ctype:
+        glb_data = request.body
+    has_obj = isinstance(obj_text, str) and bool(obj_text.strip())
+    has_glb = bool(glb_data)
+    has_dxf = isinstance(dxf_text, str) and bool(dxf_text.strip())
+    if not (has_obj or has_glb or has_dxf):
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'فایل لازم است — OBJ (فیلد obj یا '
+             'text/plain)، GLB (فیلد glb یا octet-stream) یا DXF '
+             '(فیلد dxf یا text/plain)'}]}, status=400)
+    if sum(1 for x in (has_obj, has_glb, has_dxf) if x) > 1:
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'فقط یکی از فایل‌های OBJ، GLB یا '
+             'DXF ارسال شود'}]}, status=400)
+    try:
+        report, errors = generate_blueprint_from_visual(
+            product, obj_text=obj_text or '', glb_data=glb_data,
+            dxf_text=dxf_text or '', user=request.user,
+            overrides=overrides)
+    except RevisionError as e:
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': str(e)}]}, status=400)
+    return JsonResponse({'ok': True, 'report': report,
+                         'schema_errors': errors})
 
 
 # ------------------------------------------------------------------

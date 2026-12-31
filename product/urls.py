@@ -247,6 +247,7 @@ path('orders/<int:order_id>/combined-print/', views.order_combined_print, name='
     path('product/<int:product_id>/geometry/edit/save/', views.product_geometry_edit_save, name='product_geometry_edit_save'),
     path('product/<int:product_id>/geometry/approve/item/', views.product_geometry_approve_item, name='product_geometry_approve_item'),
     path('product/<int:product_id>/geometry/visual/', views.product_geometry_visual, name='product_geometry_visual'),
+    path('product/<int:product_id>/geometry/generate/', views.product_geometry_generate, name='product_geometry_generate'),
 
 ]
 
