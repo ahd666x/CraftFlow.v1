@@ -65,8 +65,10 @@
       {# تأییدشده-منتشرنشده / منتشرشده / خطای solve #}
       {% if not geometry_card.approved_number %}
         <span class="badge bg-warning text-dark">نقشه فقط پیش‌نویس است — هنوز تأیید نشده</span>
-      {% elif geometry_card.published %}
+      {% elif geometry_card.published and geometry_card.display_enabled %}
         <span class="badge bg-success">منتشرشده در فروشگاه{% if geometry_card.published_number %} · بازنگری {{ geometry_card.published_number }}{% endif %}</span>
+      {% elif geometry_card.published %}
+        <span class="badge bg-secondary">نسخهٔ پین‌شده هست (بازنگری {{ geometry_card.published_number|default:'—' }}) — نمایش فروشگاه خاموش است</span>
       {% else %}
         <span class="badge bg-info text-dark">تأییدشده اما منتشرنشده{% if geometry_card.approved_number %} · بازنگری {{ geometry_card.approved_number }}{% endif %}</span>
       {% endif %}
@@ -80,7 +82,7 @@
       {% if not geometry_card.solve_ok %}
         <span class="badge bg-danger">solve خطا دارد — تأیید ممکن نیست</span>
       {% endif %}
-      {% if geometry_card.published %}
+      {% if geometry_card.display_enabled %}
         <span class="badge bg-light text-dark"><i class="bi bi-eye"></i> نمایش فروشگاه: روشن</span>
       {% else %}
         <span class="badge bg-secondary"><i class="bi bi-eye-slash"></i> نمایش فروشگاه: خاموش</span>
@@ -766,7 +768,7 @@ function geoApproveSubmit(form) {
   window.__DRILL_SAVE_URL__ = "{% url 'product_drill_archive_save' product.id %}";
   window.__GEOMETRY_MODE__ = {% if geometry_mode %}true{% else %}false{% endif %};
   {% if geometry_mode %}
-  window.__GEO_PUB_STATE__ = {{ geometry_card.published|yesno:'true,false,false' }};
+  window.__GEO_PUB_STATE__ = {{ geometry_card.display_enabled|yesno:'true,false,false' }};
   window.__GEO_PUB_APPROVED__ = {% if geometry_card.approved_number %}true{% else %}false{% endif %};
   window.__GEO_PUB_REV__ = {{ geometry_card.published_number|default:'null' }};
   window.__GEO_EDIT_URL__ = "{% url 'product_geometry_edit' product.id %}";

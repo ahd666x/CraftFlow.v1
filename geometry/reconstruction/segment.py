@@ -78,15 +78,16 @@ def segment(parsed: dict) -> dict:
                 + ' رأس) — گروه‌بندی صادرات، مرز فیزیکی نیست')
         physical.extend(parts)
     # گروه‌هایی که از طریق رأس مشترک به هم چسبیده‌اند → یک قطعه
-    # (merge مؤلفه‌های همبند بین‌گروهی)
-    merged = _merge_touching(physical)
+    # (merge مؤلفه‌های همبند بین‌گروهی — فقط جوش واقعی، نه تماس گوشه)
+    merged, touch_notes = _merge_touching(physical)
+    notes.extend(touch_notes)
     for c in merged:
         if len(c['groups']) > 1:
             notes.append(
                 'گروه‌های ' + '، '.join(f'«{g}»' for g in c['groups'])
-                + ' از طریق رأس مشترک به هم چسبیده‌اند و یک قطعهٔ فیزیکی '
-                  'به‌شمار می‌آیند — اگر قطعات جدا هستند، خروجی SketchUp '
-                  'باید Intersect-with-context بزند یا جدا صادر شود')
+                + ' با ' + str(MERGE_MIN_SHARED_VERTS) + '+ رأس مشترک به '
+                  'هم جوش خورده‌اند و یک قطعهٔ فیزیکی به‌شمار می‌آیند — '
+                  'اگر قطعات جدا هستند، خروجی SketchUp باید جدا صادر شود')
     merged.sort(key=lambda c: -len(c['vertices']))
     rep = dict(parsed['parse_report'])
     rep['n_physical'] = len(merged)
@@ -94,12 +95,25 @@ def segment(parsed: dict) -> dict:
     return {'components': merged, 'parse_report': rep}
 
 
-def _merge_touching(components: list[dict]) -> list[dict]:
-    """ادغام مؤلفه‌هایی که رأس سراسری مشترک دارند (جوش هندسی)."""
-    owner: dict[int, int] = {}
+MERGE_MIN_SHARED_VERTS = 3     # جوش واقعی = تماس چهره‌به‌چهره (≥۳ رأس
+                               # مشترک)؛ تماس گوشه/لبه (۱–۲ رأس) بین
+                               # «قطعات مجزا» است — خروجی واقعی SketchUp
+                               # (ABF_Intersect) این‌گونه لبه‌های مشترک
+                               # بین قطعات مختلف می‌گذارد
+
+
+def _merge_touching(components: list[dict]):
+    """ادغام مؤلفه‌هایی که جوش هندسی واقعی دارند → (مؤلفه‌ها، یادداشت‌ها).
+
+    ملاک: تعداد رأس سراسری مشترک ≥ MERGE_MIN_SHARED_VERTS. تماس
+    گوشه/لبه (۱–۲ رأس) ادغام نمی‌کند — در دادهٔ واقعی کارگاه (خروجی
+    SketchUp با Intersect) درب و وادار رأس مشترک دارند ولی دو قطعهٔ
+    مجزایند؛ ادغامشان «کیمرا» می‌ساخت (ابعاد ۲۰۰۰×۶۱۶×۳۲۰ و بی‌تطبیق
+    همیشگی). تماس‌های ادغانشده صادقانه گزارش می‌شوند."""
+    owner: dict[int, list[int]] = {}
     for ci, c in enumerate(components):
         for gi in c.get('global_vertex_ids') or []:
-            owner.setdefault(gi, ci)
+            owner.setdefault(gi, []).append(ci)
     # union-find روی مؤلفه‌ها
     parent = list(range(len(components)))
 
@@ -109,12 +123,27 @@ def _merge_touching(components: list[dict]) -> list[dict]:
             i = parent[i]
         return i
 
-    for ci, c in enumerate(components):
-        for gi in c.get('global_vertex_ids') or []:
-            root = owner[gi]
-            ra, rb = find(ci), find(root)
+    # شمارش جفت‌های مؤلفه با رأس مشترک
+    from collections import Counter
+    pair_shared: Counter = Counter()
+    for gi, cis in owner.items():
+        uniq = sorted(set(cis))
+        for a in range(len(uniq)):
+            for b in range(a + 1, len(uniq)):
+                pair_shared[(uniq[a], uniq[b])] += 1
+    for (a, b), n in pair_shared.items():
+        if n >= MERGE_MIN_SHARED_VERTS:
+            ra, rb = find(a), find(b)
             if ra != rb:
                 parent[rb] = ra
+    touch_notes = [
+        f'تماس گوشه/لبه ({n} رأس مشترک) بین '
+        f'«{components[a]["groups"][0]}» و «{components[b]["groups"][0]}» — '
+        'دو قطعهٔ مجزا فرض شد؛ اگر در واقع یک قطعه‌اند، خروجی SketchUp '
+        'باید Intersect-with-context بزند'
+        for (a, b), n in sorted(pair_shared.items())
+        if 0 < n < MERGE_MIN_SHARED_VERTS
+    ]
     by_root: dict[int, list[int]] = {}
     for ci in range(len(components)):
         by_root.setdefault(find(ci), []).append(ci)
@@ -142,4 +171,4 @@ def _merge_touching(components: list[dict]) -> list[dict]:
         out.append({**base, 'groups': groups, 'vertices': verts,
                     'faces': faces, 'global_vertex_ids': gvids,
                     'errors': errors})
-    return out
+    return out, touch_notes

@@ -7742,9 +7742,12 @@ def _geometry_studio_state(product):
         'solve_warnings': solved['warnings'],
         'visual_map': getattr(defn, 'visual_map', None),
         # وضعیت انتشار (§۲؛ r83 پین نسخه): تأیید و انتشار متمایزند —
-        # published_rev شمارهٔ نسخهٔ پین‌شدهٔ فروشگاه (نه لزوماً تازه‌ترین
-        # تأیید)؛ republish_hint یعنی تأیید جدیدتری از منتشرشده هست
-        'published': bool(product.model3d_enabled),
+        # published = نسخهٔ پین‌شدهٔ فروشگاه هست یا نه (معنای نشان/فرم
+        # انتشار)؛ display_enabled = کلید نمایش (model3d_enabled) — دو
+        # مفهوم متفاوت که پیش‌تر در یک فیلد قاطی شده بودند و استودیو
+        # «منتشرشده» نشان می‌داد در حالی که هیچ نسخه‌ای پین نشده بود
+        'published': defn.published_id is not None,
+        'display_enabled': bool(product.model3d_enabled),
         'published_number': (defn.published.number
                              if defn.published_id else None),
         'republish_hint': (
