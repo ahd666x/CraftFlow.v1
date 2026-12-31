@@ -234,10 +234,16 @@ class Dayan32ParametrizeTest(TestCase):
                         [j['id'] for j in res['joints'] if not j['ok']])
 
     def test_pilots_anchored_counts(self):
-        """پایه‌ها با کاوش H/D عبارت لبه‌ای گرفته‌اند (سناریوهای ۷/۸)."""
+        """پایه‌ها با کاوش H/D عبارت لبه‌ای گرفته‌اند (سناریوهای ۷/۸).
+
+        P0 (خطای ۱۴۸ میلی‌متری «پاسنگ ↔ وادار»): پایه‌های وادارِ جفتِ
+        پاسنگ از این‌ پس rule=joint با coord='plinth/2' می‌گیرند —
+        دنبالِ رابطهٔ پاسنگ، نه لبهٔ H؛ پس شمار پایه‌های لبه‌ای H دو تا
+        کم شد (۸→۶) و در عوض کانال+پایهٔ پاسنگ‌ها joint شدند."""
         s = self.report['parametrize']
         self.assertGreaterEqual(s['pilots_depth'], 16)
-        self.assertGreaterEqual(s['pilots_height'], 8)   # وادار معکوس R.NEW
+        self.assertGreaterEqual(s['pilots_height'], 6)
+        self.assertGreaterEqual(s['post_channels_joint'], 8)
         side = next(p for p in self.doc['parts']
                     if p['role'] == 'panel_v' and 'l_new' in p['id'])
         anchored = [h for h in side['holes']
@@ -487,3 +493,138 @@ class LaundryParametrizeTest(TestCase):
 if __name__ == '__main__':
     import unittest
     unittest.main()
+
+
+# ── P0: خطای ۱۴۸ میلی‌متری «پاسنگ ↔ وادار» (§۱۳ مأموریت — تست‌های F) ──
+
+@override_settings(DR_SOURCE_DIR=str(FIX / 'dayan32'))
+class PostJointAlignmentTest(TestCase):
+    """ریشهٔ solve_failed/j29/j30: اتصال پاسنگ↔وادار با Δ پارامتر پاسنگ
+    دقیقاً به همان اندازه می‌شکست (۱۴۸ = ۲۰۸−۶۰).
+
+    علت: استخراج قدیم برای اتصالِ نقش post هیچ قاعده‌ای نمی‌ساخت —
+    کانالِ پاسنگ (L=plinth، لنگر plinth/2) با لبهٔ متحرک می‌رفت ولی
+    پایهٔ وادار rule=fixed در y=۳۰ می‌ماند. اصلاح: coord='plinth/2' و
+    «هر دو سر» (کانال+سر پیچ و پایه) rule=joint."""
+
+    def setUp(self):
+        self.p = _product(['melamin.CUT', '3mm.CUT'], 'dayan32',
+                          'post-align')
+        self.report, self.errors = bootstrap_product_blueprint(self.p)
+        self.doc = draft_revision(self.p).data
+        self.post_joints = [j for j in self.doc['joints']
+                            if j.get('axis') == 'y'
+                            and next(q for q in self.doc['parts']
+                                     if q['id'] == j['a']['part']
+                                     ).get('role') == 'post']
+
+    def _old_style_doc(self):
+        """سند شبیه استخراج قدیم: قواعد پاسنگ به خام برگردانده شده.
+
+        برای هر سوراخ، قاعدهٔ سازگار با نوع مختصاتش انتخاب می‌شود
+        (fixed برای عدد خام — عین رفتار قدیم؛ param اگر مختصات
+        عبارت‌دار است، مثل پایه‌های وادار که کاوش H عبارت داده بود)."""
+        def _raw_rule(h):
+            return 'param' if isinstance(h.get('x'), str) \
+                or isinstance(h.get('y'), str) else 'fixed'
+
+        doc = copy.deepcopy(self.doc)
+        parts = {q['id']: q for q in doc['parts']}
+        for j in doc['joints']:
+            pa = parts[j['a']['part']]
+            if pa.get('role') != 'post':
+                continue
+            j['coord'] = {'expr': 30}            # مقدار خام آرشیو
+            for k in (j['a'].get('holes') or [j['a'].get('hole')]):
+                for h in pa.get('holes') or []:
+                    if h.get('k') == k:
+                        h['rule'] = _raw_rule(h)
+                        h['ref'] = {}
+                        h.pop('tag', None)
+            pb = parts[j['b']['part']]
+            for h in pb.get('holes') or []:
+                if h.get('k') == j['b'].get('hole'):
+                    h['rule'] = _raw_rule(h)
+                    h['ref'] = {}
+                    h.pop('tag', None)
+        return doc
+
+    def test_f31_148mm_reproduced_independently(self):
+        """۳۱: روی سندِ قدیمی، خطا دقیقاً Δplinth = ۱۴۸ میلی‌متر است.
+
+        (بوت‌استرپ تازه همهٔ اتصال‌ها proposed دارد → ناهم‌راستایی هشدار
+        است نه خطای solve؛ ملاک همان dist اتصال است. روی سندِ تأییدشدهٔ
+        قدیمی همین ناهم‌راستایی خطای solve_failed می‌شد.)"""
+        res = solve(self._old_style_doc(), {'plinth': 208})
+        bad = [j for j in res['joints']
+               if not j['ok'] and j['id'] in
+               {x['id'] for x in self.post_joints}]
+        self.assertTrue(bad, [j['id'] for j in res['joints']
+                             if j['id'] in {x['id'] for x
+                                             in self.post_joints}])
+        for j in bad:
+            self.assertAlmostEqual(j['dist_mm'], 148.0, places=1)
+        # و روی سندِ تأییدشدهٔ قدیمی، همین dist خطای مسدودکنندهٔ solve است
+        doc2 = copy.deepcopy(self._old_style_doc())
+        for j in doc2['joints']:
+            if j['id'] in {x['id'] for x in self.post_joints}:
+                j['status'] = 'approved'
+        res2 = solve(doc2, {'plinth': 208})
+        self.assertFalse(res2['ok'])
+        self.assertTrue(any('joints[' in e['where'] for e in res2['errors']))
+
+    def test_f32_root_cause_in_extraction(self):
+        """۳۲: علت در استخراج مشخص است — coord پارامتری + دو سر joint."""
+        self.assertGreaterEqual(len(self.post_joints), 4)
+        parts = {q['id']: q for q in self.doc['parts']}
+        for j in self.post_joints:
+            self.assertEqual(j['coord'].get('expr'), 'plinth/2',
+                             f'{j["id"]}: coord باید دنبال plinth بیاید')
+            pa = parts[j['a']['part']]
+            for k in (j['a'].get('holes') or [j['a'].get('hole')]):
+                h = next(h for h in pa['holes'] if h['k'] == k)
+                self.assertEqual(h['rule'], 'joint',
+                                 f'{j["id"]}/{k}: کانال باید joint باشد')
+            pb = parts[j['b']['part']]
+            h = next(h for h in pb['holes'] if h['k'] == j['b']['hole'])
+            self.assertEqual(h['rule'], 'joint',
+                             f'{j["id"]}: پایهٔ وادار باید joint باشد')
+
+    def test_f33_realigned_across_plinth(self):
+        """۳۳: در plinthهای مختلف سوراخ‌ها واقعاً هم‌راستا می‌مانند."""
+        for plinth in (60, 118, 208, 300, 400, 500):
+            res = solve(self.doc, {'plinth': plinth})
+            for j in res['joints']:
+                if j['id'] in {x['id'] for x in self.post_joints}:
+                    self.assertTrue(j['ok'], (plinth, j['id'], j['dist_mm']))
+                    self.assertLessEqual(j['dist_mm'], 1.5)
+
+    def test_f34_f35_default_and_custom_sizes(self):
+        """۳۴/۳۵: اندازهٔ پیش‌فرض و اندازه‌های سفارشیِ واقع‌بینانه."""
+        from geometry.core.frame import PASS_TOL_MM
+        self.assertEqual(PASS_TOL_MM, 1.5)      # ۳۶: تلورانس دست‌نخورده
+        for given in ({}, {'plinth': 208, 'shelf1_y': 684},
+                      {'plinth': 208, 'H': 2200},
+                      {'plinth': 300, 'W': 500},
+                      {'W': 600, 'H': 2400, 'D': 700},
+                      {'plinth': 118, 'shelf1_y': 584, 'D': 620}):
+            res = solve(self.doc, given)
+            self.assertTrue(res['ok'], (given, res['errors'][:3]))
+            bad = [j for j in res['joints'] if not j['ok']]
+            self.assertEqual(bad, [], (given, [j['id'] for j in bad]))
+
+    def test_f36_back_holes_reanchored(self):
+        """هم‌خانواده: سوراخ‌های بالای پشت‌کار (L=H−plinth) در plinth
+        بزرگ بیرون می‌زدند؛ حالا «L − k» و در بدنه می‌مانند."""
+        res = solve(self.doc, {'plinth': 208})
+        back = next(q for q in self.doc['parts']
+                    if q.get('role') == 'back')
+        inst = next(i for i in res['instances'] if i['part'] == back['id'])
+        self.assertTrue(inst['size'][1] < 2000)   # پشت‌کار کوچک شده
+        res_ok = [e for e in res['errors']
+                  if '1940_0x320' in e['where']]
+        self.assertEqual(res_ok, [])
+        # و در plinth=500 هم
+        res = solve(self.doc, {'plinth': 500})
+        self.assertFalse(any('1940_0x320' in e.get('where', '')
+                             for e in res['errors']))

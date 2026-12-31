@@ -225,6 +225,223 @@ def _pilot_to_joint(pb, inst_id, j):
                           {'joint': j['id'], 'axis': 'y'}, j['id'])
 
 
+def _channel_holes_to_joint(pa, inst_id, j):
+    """همهٔ سوراخ‌های سمتِ کانالِ اتصال (کانال + سرِ پیچ) → rule=joint.
+
+    P0 (خطای ۱۴۸ میلی‌متری «پاسنگ ↔ وادار»): وقتی بُعدِ قطعهٔ کانال‌دار
+    پارامتری است (مثل پاسنگ L=plinth)، مختصات خام سوراخ از یک سرِ قطعه
+    اندازه گرفته می‌شود و با تغییر پارامتر، نسبت به لبهٔ مقابلِ ثابت حرکت
+    می‌کند — پایهٔ طرف مقابل سر جایش می‌ماند و اتصال دقیقاً به اندازهٔ
+    Δ پارامتر می‌شکند. سوراخ‌های سمت کانال باید مثل پایه، دنبال اتصال
+    بیایند (r84: سرِ پیچ هم باید روی محور کانال بماند)."""
+    holes = list(j['a'].get('holes') or [j['a'].get('hole')])
+    n = 0
+    for k in holes:
+        if k and _set_hole_rule(pa, inst_id, k, 'joint',
+                                {'joint': j['id'], 'axis': 'y'}, j['id']):
+            n += 1
+    return n
+
+
+# ── گام ۷: سوراخ ثابتِ بیرون‌زننده در تغییر اندازه → لنگر به لبهٔ ثابت ──
+def _reanchor_breakout_holes(doc, panels, mapped, vals, summary):
+    """سوراخ‌های rule=fixed که در کاوشِ اندازه از قطعه بیرون می‌زنند.
+
+    P0 (هم‌خانوادهٔ خطای j29/j30): مختصات خام سوراخ از یک لبه اندازه
+    گرفته شده؛ وقتی بُعد قطعه پارامتری می‌شود (مثل پشت‌کار L=H−plinth)
+    لبهٔ مقابل جابه‌جا می‌شود و سوراخِ وابسته به همان لبه بیرون می‌زند
+    (سوراخ‌های بالای پشت‌کار: ۱۸۴۰ از ۱۹۴۰). عبارت «dim − k» عین مقدار
+    پیش‌فرض را می‌دهد و لنگر را به لبهٔ ثابتِ آن محور می‌برد.
+
+    سه گارد ایمنی (کاوش، نه حدس):
+    ۱. فقط سوراخ‌های بی‌طرف اتصال — سوراخ‌های اتصال‌دار رابطه‌شان را از
+       step 4/6 می‌گیرند؛ بازنویسی‌شان الگوی اتصال را می‌شکند.
+    ۲. فقط بُعدهای پارامتری (عبارت، نه عدد) — بُعد ثابت بیرون‌زدگیِ
+       لنگر دارد که این‌جا درمان نمی‌شود.
+    ۳. هر بازنویسی با یک حلِ مجدد راستی‌آزمایی می‌شود: سوراخ باید داخل
+       قطعه بیفتد و «هیچ» خطای هم‌راستایی جدیدی نیاید؛ وگرنه بازنویسی
+       برمی‌گردد (مثل قطعات آینه‌ای که جهت لبهٔ لنگر برعکس است)."""
+    import re as _re
+    # سوراخ‌های اتصال‌دار (a.holes + b.hole) — دست‌نخورده می‌مانند
+    joint_holes = set()
+    for j in doc['joints']:
+        for side, keys in (('a', j['a'].get('holes') or [j['a'].get('hole')]),
+                           ('b', [j['b'].get('hole')])):
+            part_id = j[side].get('part')
+            for k in keys:
+                if k:
+                    joint_holes.add((part_id, j[side].get('inst'), k))
+                    joint_holes.add((part_id, None, k))
+    # کلیدهای پارامتری مؤثر بر بُعدها/لنگرها (بدنه + سفارشی مثل plinth)
+    exprs = []
+    for pd in doc['parts']:
+        exprs += [str(v) for v in (pd.get('size') or {}).values()]
+        anc = pd.get('anchor') or {}
+        exprs += [str(v) for v in (anc.get('pos') or {}).values()]
+        for it in pd.get('instances') or []:
+            exprs += [str(v) for v in
+                      ((it.get('anchor') or {}).get('pos') or {}).values()]
+    keys = ['W', 'H', 'D']
+    for p in doc['params']:
+        k = p.get('key')
+        if k in ('W', 'H', 'D', 'thick') or k in keys:
+            continue
+        if any(_re.search(rf'\b{_re.escape(str(k))}\b', e) for e in exprs):
+            keys.append(k)
+    for key in keys:
+        base = vals.get(key)
+        if base is None:
+            continue
+        # فقط جهت بزرگ‌شدن کاوش می‌شود: بیرون‌زدگی فقط وقتی رخ می‌دهد
+        # که بُعد قطعه کوچک شود — یعنی بُعدهای «کاهنده» مثل L=H−plinth.
+        # جهت کوچک‌شدنِ بدنه (H−۲۰۰ و مانندش) خطاهای از-پیش-موجودِ
+        # اندازه‌های خیلی کوچک است و بازنویسیِ بر پایه‌اش رفتار اندازه‌های
+        # عادی را خراب می‌کرد (اثبات: W=280) — درمانش این‌جا نیست.
+        delta = 200.0
+        probe_v = base + delta
+        try:
+            probe = _solve(doc, {key: probe_v})
+        except Exception:
+            continue
+        # نمونه‌های حلِ کاوش حتی با خطا معتبرند — همان خطای
+        # «بیرون‌زدگی» چیزی است که این‌جا پیدا می‌کنیم؛ نبودِ
+        # نمونه = خروج
+        if not probe.get('instances'):
+            continue
+        for it in list(probe.get('instances') or []):
+            _try_reanchor(doc, panels, mapped, probe, it, key, delta,
+                          joint_holes, summary)
+
+
+def _try_reanchor(doc, panels, mapped, probe, it, key, delta,
+                  joint_holes, summary):
+    """یک نمونهٔ کاوش‌شده: سوراخِ ثابتِ بیرون‌زده → «dim − k» با راستی‌آزمایی.
+
+    بازنویسی روی سند اعمال و با حلِ مجددِ همان کاوش بررسی می‌شود؛
+    در صورت شکست (بیرون‌زدگی یا خطای هم‌راستایی جدید) برمی‌گردد."""
+    pd = next((d for d, _i in mapped if d['id'] == it['part']), None)
+    if pd is None:
+        return
+    iid = it.get('id')
+    lo = [it['pos'][i] - it['size'][i] / 2 for i in range(3)]
+    hi = [it['pos'][i] + it['size'][i] / 2 for i in range(3)]
+    for h in list(it.get('holes') or []):
+        eff = _get_hole(pd, iid, h.get('k'))
+        if (eff or {}).get('rule') not in (None, 'fixed'):
+            continue          # قاعده‌دارها خودشان دنبال می‌شوند
+        if (pd['id'], None, h.get('k')) in joint_holes \
+                or (pd['id'], iid, h.get('k')) in joint_holes:
+            continue          # سوراخ اتصال‌دار — رابطه‌اش از اتصال می‌آید
+        w = h.get('world') or [0, 0, 0]
+        out_ax, worst = None, 0.0
+        for ax in range(3):
+            d = max(lo[ax] - w[ax], w[ax] - hi[ax])
+            if d > worst + 1e-9:
+                worst, out_ax = d, ax
+        if out_ax is None or worst < 0.05:
+            continue
+        orient = pd.get('orient') or {}
+        u = orient.get('u') or [0, 0, 0]
+        v = orient.get('v') or [0, 0, 0]
+        if abs(u[out_ax]) > abs(v[out_ax]) + 1e-9:
+            field, dim = 'x', 'L'
+        elif abs(v[out_ax]) > 1e-9:
+            field, dim = 'y', 'Wd'
+        else:
+            continue           # محور ضخامت — پارامتری‌پذیر نیست
+        if not isinstance(pd['size'].get(dim), str):
+            continue           # بُعد ثابت — بازنویسی معنا ندارد
+        pn = next((p for p, (d, i) in zip(panels, mapped)
+                   if d is pd
+                   and ((i or None) == (iid or None)
+                        or not pd.get('instances'))), None)
+        if pn is None:
+            continue
+        try:
+            dim_val = float(pn.frame.L if dim == 'L' else pn.frame.Wd)
+            local_cur = float(eff.get(field))
+        except (TypeError, ValueError):
+            continue
+        k_off = round(dim_val - local_cur, 1)
+        if k_off < 0:
+            continue
+        expr = f'{dim} - {_g(k_off)}'
+        tag = f'{key}{delta:+g}'
+
+        # ── اعمال + راستی‌آزمایی با حل مجدد ──
+        if pd.get('instances') and iid:
+            it_b = _inst_of(pd, iid)
+            if it_b is None:
+                continue
+            rules = it_b.setdefault('hole_rules', {})
+            r = rules.setdefault(
+                h.get('k'),
+                {'rule': (eff.get('rule') or 'fixed'),
+                 'ref': dict(eff.get('ref') or {})})
+            undo = dict(r)
+            r['rule'] = 'param'
+            r['ref'] = {}
+            r['tag'] = tag
+            r[field] = expr
+        else:
+            hole_doc = next((h2 for h2 in pd.get('holes') or []
+                              if h2.get('k') == h.get('k')), None)
+            if hole_doc is None:
+                continue
+            undo = {kk: hole_doc.get(kk) for kk in
+                    ('x', 'y', 'rule', 'ref', 'tag')}
+            hole_doc[field] = expr
+            hole_doc['rule'] = 'param'
+            hole_doc['ref'] = {}
+            hole_doc['tag'] = tag
+        try:
+            recheck = _solve(doc, {key: float(
+                next(p['expr'] for p in doc['params'] if p['key'] == key)
+            ) + delta})
+        except Exception:
+            recheck = None
+        ok = False
+        if recheck and recheck.get('instances'):
+            align_after = len([e for e in recheck.get('errors', [])
+                               if 'هم‌راستا' in e.get('message', '')])
+            if align_after <= 0:
+                inst2 = next((x for x in recheck['instances']
+                              if x['part'] == pd['id']
+                              and (x.get('id') == iid
+                                   or not pd.get('instances'))), None)
+                if inst2 is not None:
+                    h2 = next((q for q in inst2.get('holes') or []
+                               if q.get('k') == h.get('k')), None)
+                    if h2 is not None:
+                        ww = h2.get('world') or [0, 0, 0]
+                        ok = all(
+                            lo[i] - 0.5 <= ww[i] <= hi[i] + 0.5
+                            for i in range(3))
+        if ok:
+            summary.setdefault('breakout_reanchored', []).append(
+                {'part': pd['id'], 'inst': iid, 'hole': h.get('k'),
+                 'probe': tag, 'field': field, 'expr': expr})
+        else:
+            # برگرداندن — بازنویسی در این قطعه/جهت معتبر نبود
+            if pd.get('instances') and iid:
+                it_b = _inst_of(pd, iid)
+                if it_b is not None:
+                    if undo:
+                        it_b.setdefault('hole_rules', {})[h.get('k')] = undo
+            else:
+                hole_doc = next((h2 for h2 in pd.get('holes') or []
+                                  if h2.get('k') == h.get('k')), None)
+                if hole_doc is not None:
+                    for kk, vv in undo.items():
+                        if vv is None:
+                            hole_doc.pop(kk, None)
+                        else:
+                            hole_doc[kk] = vv
+            summary.setdefault('breakout_reverted', []).append(
+                {'part': pd['id'], 'inst': iid, 'hole': h.get('k'),
+                 'probe': tag, 'expr': expr})
+
+
 # ── گام ۶: شیار پشت‌کار ──────────────────────────────────────────────
 def _parametrize_groove(pd, pn, h, vals, plinth, summary):
     fr = pn.frame
@@ -504,6 +721,24 @@ def parametrize_blueprint(panels, doc, panel_map=None):
             summary['joint_coord_rules'] += 1
             if _pilot_to_joint(pb, j['b'].get('inst'), j):
                 summary['pilots_joint'] += 1
+        elif (pa['role'] == 'post' and plinth
+              and _near(coord, plinth / 2)):
+            # پاسنگ (P0 — خطای j29/j30 کاربر): کانالِ پاسنگ وسط ارتفاعش
+            # است (در آرشیو 60/2=30) و پایهٔ وادار همان‌جاست. وقتی ارتفاع
+            # پاسنگ پارامتری می‌شود (L=plinth، لنگر plinth/2)، مختصات خام
+            # سوراخ‌ها نسبت به یک لبه ثابت می‌ماند و با تغییر پارامتر،
+            # کانال با سرِ متحرک می‌رود ولی پایهٔ وادار سر جایش می‌ماند —
+            # اتصال دقیقاً Δplinth می‌شکند (عین ۱۴۸=208−60). هر دو سر
+            # دنبال «وسط پاسنگ» می‌آیند: coord پارامتری + rule=joint.
+            j['coord']['expr'] = 'plinth/2'
+            summary['joint_coord_rules'] += 1
+            if _pilot_to_joint(pb, j['b'].get('inst'), j):
+                summary['pilots_joint'] += 1
+            n_ch = _channel_holes_to_joint(pa, j['a'].get('inst'), j)
+            if n_ch:
+                summary['pilots_joint'] += n_ch
+                summary.setdefault('post_channels_joint', 0)
+                summary['post_channels_joint'] += n_ch
 
     # ۵) شیارهای پشت‌کار — سوراخ‌های مشترک spec (فایل‌های هم‌بایت یکی‌اند)
     seen_groove = set()
@@ -641,6 +876,9 @@ def parametrize_blueprint(panels, doc, panel_map=None):
                 summary['pilots_height'] += 1
             else:
                 summary['pilots_depth'] += 1
+
+    # ── گام ۷: سوراخ ثابتِ بیرون‌زننده در تغییر اندازه → لنگر به لبهٔ ثابت ──
+    _reanchor_breakout_holes(doc, panels, mapped, vals, summary)
 
     # ── §۵ مأموریت: منشأ + میزان اطمینان هر قاعده، و کاوش کنترل‌شده ──
     rules, review = _rule_provenance(doc)
