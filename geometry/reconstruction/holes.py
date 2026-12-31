@@ -165,7 +165,9 @@ def _loops_to_holes(verts, loops):
     all_pts = [verts[i] for loop in loops for i in loop]
     plane = _fit_plane(all_pts)
     if plane is None:
-        return [], ['حلقه‌های مرزی هم‌صفحه نیستند — تحلیل صفحه‌ای ممکن نیست']
+        return [], ['حلقه‌های مرزی یک صفحهٔ واحد نسازند (پل‌های صادرات '
+                    'polygon-with-hole یا مرز چند صفحه) — تحلیل حلقه‌ای '
+                    'صفحه‌ای انجام نشد؛ سوراخ از برازش استوانه می‌آید']
     nvec, d = plane
     u, v = _plane_basis(nvec)
     fitted = []
