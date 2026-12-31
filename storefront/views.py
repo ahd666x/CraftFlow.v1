@@ -227,6 +227,13 @@ def product_detail(request, slug):
         'related_by_name': related_by_name,
         'reviews': reviews,
         'user_review': user_review,
+        # P0 (§۱۶): محصول موتورِ هندسی دارد → برچسب ابعاد فرم با
+        # پیکربندی‌گر سه‌بعدی هم‌نام شود (پهنا/عمق/ارتفاع) تا مشتری دو
+        # نام مختلف برای یک عدد نبیند. نگاشت داده عین قرارداد سفارش
+        # می‌ماند: length↔W، width↔D، height↔H (سانتی‌متر).
+        'is_engine_product': bool(
+            product.model3d_enabled and hasattr(product, 'geometry_def')
+            and product.geometry_def is not None),
     }
     return render(request, 'storefront/product_detail.html', context)
 

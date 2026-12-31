@@ -7520,6 +7520,43 @@ def _m3d_error(code: str, message: str, status: int, *, errors=None,
     return JsonResponse(body, status=status)
 
 
+# پیام‌های کاربرپسند برای مشتری عمومی — جزئیات فنی (joints[j29]،
+# شناسهٔ نسخه، where/code، هشدارهای مهندسی) فقط برای مدیر/کارمند
+_M3D_PUBLIC_MSG = {
+    'solve_failed': 'نمایش سه‌بعدی این محصول موقتاً با مشکل '
+                    'روبه‌رو شده است.',
+    'bad_params': 'این اندازه در نمای سه‌بعدی قابل نمایش نیست؛ '
+                  'ابعاد را کمی تغییر دهید.',
+    'no_parts': 'نمای سه‌بعدی این محصول در حال حاضر در دسترس نیست.',
+    'not_published': 'نمایش سه‌بعدی این محصول در حال حاضر در دسترس نیست.',
+}
+
+
+def _m3d_error_for(request, code: str, message: str, status: int, *,
+                   errors=None, warnings=None, revision=None,
+                   log_ref=None) -> JsonResponse:
+    """خطای API مدل سه‌بعدی با تفکیک مخاطب (P0 — §۱۵ مأموریت).
+
+    مشتری عمومی: فقط پیام کاربرپسند — بدون where/code/جزئیات
+    Solver/هشدارهای مهندسی/شناسهٔ نسخه. مدیر (staff): جزئیات کامل.
+    جزئیات برای همه در لاگ سرور ثبت می‌شود (گزارش داخلی قابل ردیابی)."""
+    import logging
+    if request.user.is_staff:
+        return _m3d_error(code, message, status, errors=errors,
+                          warnings=warnings, revision=revision)
+    if errors or warnings:
+        logging.getLogger('geometry.shop').warning(
+            'm3d %s %s: %s', code, log_ref or '',
+            '؛ '.join(str(e.get('message', e)) for e in (errors or [])
+                      [:3]) or 'warnings only')
+    # مشتری عمومی: فقط پیام کاربرپسند — بدون شناسهٔ نسخه/جزئیات/هشدار
+    return JsonResponse({
+        'ok': False,
+        'error': {'code': code, 'message': _M3D_PUBLIC_MSG.get(
+            code, 'نمای سه‌بعدی این محصول در حال حاضر در دسترس نیست.')},
+    }, status=status)
+
+
 def product_model3d_json(request, slug):
     """دادهٔ JSON نمای سه‌بعدی؛ عمومی فقط برای محصول فعال و «منتشرشده».
 
@@ -7541,10 +7578,10 @@ def product_model3d_json(request, slug):
         raise Http404                     # وجود محصول غیرفعال فاش نمی‌شود
     if not product.model3d_enabled:
         # مدیر، نمایش عمومی را خاموش کرده (خروج از فروشگاه بدون حذف نقشه)
-        return _m3d_error(
-            'not_published',
+        return _m3d_error_for(
+            request, 'not_published',
             'نمایش سه‌بعدی این محصول در فروشگاه فعال نیست.',
-            403 if product.is_active else 404)
+            403 if product.is_active else 404, log_ref=slug)
     from geometry.services import (approved_revision, published_revision,
                                     solve_approved)
     defn = getattr(product, 'geometry_def', None)
@@ -7557,21 +7594,22 @@ def product_model3d_json(request, slug):
             approved_no = approved_revision(product).number \
                 if approved_revision(product) else None
             draft_no = defn.draft.number if defn.draft_id else None
-            return _m3d_error(
-                'not_published',
+            return _m3d_error_for(
+                request, 'not_published',
                 'این محصول نسخهٔ هندسیِ منتشرشده در فروشگاه ندارد'
                 + (f'؛ نسخهٔ تأییدشدهٔ #{approved_no} برای انتشار آماده است'
                    if approved_no else
                    '؛ نسخهٔ تأییدشده‌ای هم فعال نیست')
                 + '.',
                 409, revision={'approved': approved_no, 'draft': draft_no,
-                              'status': defn.status})
+                              'status': defn.status}, log_ref=slug)
         solved = solve_approved(product, request.GET)
         if not solved.get('ok'):
             only_params = bool(solved['errors']) and all(
                 str(e.get('where', '')).startswith('params[')
                 for e in solved['errors'])
-            return _m3d_error(
+            return _m3d_error_for(
+                request,
                 'bad_params' if only_params else 'solve_failed',
                 'پارامترهای ورودی در این اندازه قابل حل نیستند.'
                 if only_params else 'حل هندسی نقشهٔ منتشرشده در این اندازه '
@@ -7581,23 +7619,30 @@ def product_model3d_json(request, slug):
                 revision={'published': rev.number,
                           'approved': (defn.approved.number
                                        if defn.approved_id else None),
-                          'status': defn.status})
+                          'status': defn.status}, log_ref=slug)
         if not solved.get('instances'):
-            return _m3d_error(
-                'no_parts',
+            return _m3d_error_for(
+                request, 'no_parts',
                 'نقشه در این اندازه قطعه‌ای برای نمایش تولید نکرده است.',
                 422, warnings=solved.get('warnings', []),
-                revision={'published': rev.number})
+                revision={'published': rev.number}, log_ref=slug)
         from geometry.payload import build_blueprint_payload
         payload = build_blueprint_payload(product, solved, rev)
         if not payload:
-            return _m3d_error(
-                'no_parts',
+            return _m3d_error_for(
+                request, 'no_parts',
                 'هندسهٔ نمایشی از نقشه ساخته نشد.',
-                422, revision={'published': rev.number})
+                422, revision={'published': rev.number}, log_ref=slug)
+        # P0 (§۱۵): هشدارهای مهندسی (کاوش مرزی، اتصال پیشنهادیِ
+        # ناهم‌راستا و مانندش) مال گزارش داخلی است — به مشتری ارسال نمی‌شود
+        if not request.user.is_staff:
+            payload.pop('warnings', None)
         return JsonResponse(payload)
     payload = build_studio_payload(product, request.GET)
     if payload:
+        # همان تفکیک مخاطب برای مسیرهای قدیمی
+        if not request.user.is_staff:
+            payload.pop('warnings', None)
         return JsonResponse(payload)
     if product.model3d_family:
         payload = build_recipe_payload(product, request.GET)

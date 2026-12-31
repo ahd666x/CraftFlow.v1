@@ -80,7 +80,11 @@ def build_blueprint_payload(product, solved: dict, revision,
             continue
         params_def.append({
             'key': key, 'label': p.get('label') or key,
-            'min': mn, 'max': mx, 'step': p.get('step', 1),
+            'min': mn, 'max': mx,
+            # P0 (§۱۶): پارامترهای بدنه با گام ۱۰میلی‌متر — مقدار انتخابی
+            # مشتری همیشه در فیلد سانتی‌متری فرم سفارش قابل بازنمایی است
+            # (mm مضرب ۱۰) و نمایش پیکربندی‌گر با سفارش یکی می‌مانَد
+            'step': p.get('step', 10 if p.get('body') else 1),
             'unit': p.get('unit', ''), 'default': val, 'value': val,
             # پیکربندی‌گر صفحهٔ محصول با این نگاشت، پارامترهای بدنه را با
             # فیلدهای ابعاد فرم (طول/عرض/ارتفاع سانتی‌متر) هم‌گام می‌کند

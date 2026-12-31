@@ -391,9 +391,10 @@
                     {% csrf_token %}
 
                     <h3 class="font-medium">ابعاد (سانتی‌متر)</h3>
+                    {# P0 (§۱۶): محصول موتورِ هندسی → برچسب ابعاد همان نام پیکربندی‌گر سه‌بعدی می‌شود (پهنا/عمق/ارتفاع). نگاشت داده دست‌نخورده: length↔W، width↔D، height↔H. #}
                     <div class="grid grid-cols-3 gap-2">
                         <div>
-                            <label class="label" for="dim-length">طول</label>
+                            <label class="label" for="dim-length">{% if is_engine_product %}پهنا{% else %}طول{% endif %}</label>
                             <input id="dim-length" name="length" type="number" inputmode="numeric" min="1" max="1000"
                                    x-model.number="dims.length.value"
                                    :disabled="!dims.length.editable"
@@ -401,7 +402,7 @@
                                    class="input text-center px-1 disabled:bg-stone-100 disabled:cursor-not-allowed">
                         </div>
                         <div>
-                            <label class="label" for="dim-width">عرض</label>
+                            <label class="label" for="dim-width">{% if is_engine_product %}عمق{% else %}عرض{% endif %}</label>
                             <input id="dim-width" name="width" type="number" inputmode="numeric" min="1" max="1000"
                                    x-model.number="dims.width.value"
                                    :disabled="!dims.width.editable"
@@ -434,10 +435,14 @@
 
                     {# فیلدهای غیرفعال ارسال نمی‌شوند؛ سرور مقدار پیش‌فرض را خودش می‌گذارد #}
 
-                    {# P0 — پیکربندی موتور هندسی: مقادیر پیکربندی‌گر سه‌بعدی از
-                       رویداد m3d:params در این فیلد نوشته می‌شود؛ نسخه را سرور
-                       در لحظهٔ افزودن به سبد پین می‌کند (نمایش نسخه از مرورگر
-                       ارسال نمی‌شود). محصولات بدون موتور این فیلد را خالی می‌فرستند. #}
+                    {% comment %}
+                    P0 — پیکربندی موتور هندسی: مقادیر پیکربندی‌گر سه‌بعدی از
+                    رویداد m3d:params در این فیلد نوشته می‌شود؛ نسخه را سرور
+                    در لحظهٔ افزودن به سبد پین می‌کند (نمایش نسخه از مرورگر
+                    ارسال نمی‌شود). محصولات بدون موتور این فیلد را خالی می‌فرستند.
+                    (کامنت بلاکی است چون کامنت تک‌خطی {# #} جنگو در چند خط
+                    تطبیق نمی‌شود و متن خام در HTML نشت می‌کرد.)
+                    {% endcomment %}
                     <input type="hidden" name="bp_params" value="">
 
                     {# ---------- انتخاب کد رنگ بخش‌های رنگی (مانند ثبت سفارش پنل مدیریت) ---------- #}
@@ -473,8 +478,18 @@
                             <input id="qty" name="quantity" type="number" min="1" x-model.number="quantity" class="input w-20 text-center">
                         </div>
                         <div class="text-left">
-                            <span class="block text-xs text-stone-500">قیمت کل</span>
-                            <span class="text-xl font-bold" x-text="total().toLocaleString('fa-IR') + ' ریال'"></span>
+                            <template x-if="priceDefined()">
+                                <div>
+                                    <span class="block text-xs text-stone-500">قیمت کل</span>
+                                    <span class="text-xl font-bold" x-text="total().toLocaleString('fa-IR') + ' ریال'"></span>
+                                </div>
+                            </template>
+                            <template x-if="!priceDefined()">
+                                <div>
+                                    <span class="block text-xs text-stone-500">قیمت</span>
+                                    <span class="text-lg font-semibold text-stone-400">قیمت‌گذاری نشده — برای استعلام تماس بگیرید</span>
+                                </div>
+                            </template>
                         </div>
                     </div>
 
