@@ -344,6 +344,50 @@ def _through_hole(cyl, verts, axis):
 
 # ── ورودی اصلی ─────────────────────────────────────────────────────────
 
+def circles_from_polylines(component: dict) -> list[dict]:
+    """دایره‌های دوبعدیِ polyline بسته → نشانگر سوراخ (§۶ — ABF).
+
+    ابزار CNC مثل ABF سوراخ را به‌شکل دایرهٔ دوبعدی روی صفحهٔ قطعه
+    می‌کشد؛ در صادراتی که این لبه‌ها را می‌آورد (l) هر حلقهٔ بستهٔ
+    هم‌صفحه که روی دایره می‌نشیند (≥۶ رأس، خطای شعاع ≤۲٪) یک سوراخِ
+    «فقط-قطر و جایگاه» است — عمق/عبوری در دوبعدی معنا ندارد و
+    depth_unknown=True می‌ماند تا تطبیق، عمق را با SCX سخت نگیرد."""
+    out = []
+    for pl in component.get('polylines') or []:
+        pts = [component['vertices'][i] for i in pl]
+        if len(pts) < 6:
+            continue
+        plane = _fit_plane(pts)
+        if plane is None:
+            continue
+        nvec, d = plane
+        u, v = _plane_basis(nvec)
+        p2 = [(_dot(p, u), _dot(p, v)) for p in pts]
+        fit = _fit_circle(p2)
+        if fit is None:
+            continue
+        cx, cy, r = fit
+        if r < 0.8:
+            continue                      # قطر زیر ۱٫۶ میلی‌متر
+        resid = max(abs(math.hypot(p[0] - cx, p[1] - cy) - r)
+                    for p in p2)
+        if resid > max(0.3, 0.02 * r):
+            continue                      # دایره نیست (مستطیل/شکل آزاد)
+        center3 = [u[i] * cx + v[i] * cy + nvec[i] * d
+                   for i in range(3)]
+        out.append({
+            'type': 'drill',
+            'center': [round(c, 2) for c in center3],
+            'axis': [round(c, 4) for c in nvec],
+            'diameter': round(2 * r, 2),
+            'depth': None, 'through': None, 'face': None,
+            'local_position': None,
+            'depth_unknown': True,
+            'confidence': 0.7, 'method': 'polyline_circle',
+        })
+    return out
+
+
 def detect_holes(component: dict, feat: dict | None = None) -> dict:
     """مؤلفهٔ مش → {'holes': [...], 'notes': [...], 'has_hole_geometry': bool}
 

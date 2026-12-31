@@ -81,9 +81,10 @@ def mesh_signature(component: dict, feat: dict, holes: list) -> dict:
            and h.get('face') in ('z', '-z')]
     return {
         'dims': feat['dims_mm'],                      # [بزرگ، متوسط، نازک]
-        'bigface_holes': [                            # (dia, depth, u, v)
+        'bigface_holes': [                            # (dia, depth|None, u, v)
             (h['diameter'],
-             h['depth'] if h['depth'] is not None else feat['dims_mm'][2],
+             None if h.get('depth_unknown') else
+             (h['depth'] if h['depth'] is not None else feat['dims_mm'][2]),
              h['local_position'][0], h['local_position'][1])
             for h in big],
         'n_holes_total': len(holes),
@@ -112,10 +113,15 @@ def _match_holes(mesh_h, scx_h, su, tu, sv, tv):
             pos_err = math.hypot(u1t - u2, v1t - v2)
             if pos_err > HOLE_POS_TOL_MM:
                 continue
-            depth_err = abs(p1 - p2)
-            if depth_err > HOLE_DEPTH_TOL_MM:
-                continue
-            pairs.append((pos_err + 0.1 * depth_err, i, j))
+            # عمق دوبعدی (دایرهٔ ABF) معلوم نیست — قطر و جایگاه داوری
+            # می‌کنند، نه عمق
+            if p1 is not None and p2 is not None:
+                depth_err = abs(p1 - p2)
+                if depth_err > HOLE_DEPTH_TOL_MM:
+                    continue
+                pairs.append((pos_err + 0.1 * depth_err, i, j))
+            else:
+                pairs.append((pos_err + 0.5, i, j))
     pairs.sort()
     used_m, used_s, matched = set(), set(), []
     for err, i, j in pairs:
@@ -141,11 +147,14 @@ def best_orientation(mesh_sig: dict, panel) -> dict:
 
 
 def compare_component_scx(component: dict, feat: dict, holes: list,
-                          panel, world_pos: list | None = None) -> dict:
+                          panel, world_pos: list | None = None,
+                          centroid: list | None = None) -> dict:
     """نمرهٔ تطبیق یک مؤلفهٔ مش با یک پنل SCX + دلایل فارسی.
 
-    panel: ArcPanel (product.drill_archive). world_pos اختیاری: مرکز
-    جهانی نمونهٔ موتور برای امتیاز جایگاه (جدا/مونتاژ هر دو مجاز)."""
+    panel: ArcPanel (product.drill_archive). world_pos: مرکز جهانی
+    نمونهٔ موتور برای امتیاز جایگاه (جدا/مونتاژ هر دو مجاز). centroid:
+    مرکز مؤلفه در دستگاه موتور (خروجی تراز خودکار سرویس) — در نبود
+    تراز، مرکز خام مش مقایسه می‌شود که معنای فاصله ندارد."""
     reasons = []
     mesh_sig = mesh_signature(component, feat, holes)
     dims = mesh_sig['dims']
@@ -191,7 +200,8 @@ def compare_component_scx(component: dict, feat: dict, holes: list,
     # جایگاه جهانی — فقط امتیاز، هرگز شرط (مدل می‌تواند جدا باشد)
     pos_score = 0.0
     if world_pos is not None:
-        d = math.dist(mesh_sig['centroid'], world_pos)
+        c = centroid if centroid is not None else mesh_sig['centroid']
+        d = math.dist(c, world_pos)
         pos_score = 1.0 if d < 2.0 else max(0.0, 1.0 - (d - 2.0) / 200.0)
         reasons.append(f'فاصلهٔ مرکز از جایگاه نمونه: {d:.1f}mm')
 

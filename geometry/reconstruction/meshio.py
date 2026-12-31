@@ -38,7 +38,14 @@ def parse_obj(text: str) -> dict:
     رأس‌ها یک جدول سراسری‌اند؛ faceها به اندیس سراسری اشاره می‌کنند؛
     «رأس مشترک بین گروه‌ها» یعنی تماس هندسی — در segment از همان
     جوش‌خوردگی استفاده می‌شود (§۴-۲). face با اندیس نامعتبر → در
-    گزارش خطا، face حذف نمی‌شود مگر واقعاً نامعتبر باشد."""
+    گزارش خطا، face حذف نمی‌شود مگر واقعاً نامعتبر باشد.
+
+    عناصر l (polyline) هم خوانده می‌شوند — ابزارهای چوب/CNC (مثل
+    ABF) سوراخ‌ها را به‌شکل دایرهٔ دوبعدیِ لبه‌ای صادر می‌کنند؛ این
+    خطوط face نیستند و صادرکنندهٔ استاندارد SketchUp آنها را نمی‌آورد،
+    اما اگر باشند (خروجی‌های mtl/curve یا پلاگین) در
+    component.polylines ذخیره می‌شوند تا holes.py دایره‌های بسته را
+    به‌عنوان نشانگر سوراخ بخواند (§۶ — سوراخ دوبعدی ABF)."""
     if not isinstance(text, str) or not text.strip():
         raise ValueError('متن فایل OBJ خالی است')
     verts: list[tuple[float, float, float]] = []
@@ -47,6 +54,8 @@ def parse_obj(text: str) -> dict:
     group_names: list[str] = []
     materials: list[str] = []            # usemtl فعال هر face
     face_mat: list[str] = []
+    polylines: list[list[int]] = []      # l — اندیس سراسری ۰-مبنا
+    polyline_group: list[int] = []
     cur_group = -1                        # -1 = قبل از اولین g/o
     cur_mat = ''
     errors: list[str] = []
@@ -101,32 +110,58 @@ def parse_obj(text: str) -> dict:
             faces.append(idx)
             face_group.append(cur_group)
             face_mat.append(cur_mat)
+        elif key == 'l' and len(parts) >= 3:
+            idx = []
+            for tok in parts[1:]:
+                i = _face_index(tok, len(verts))
+                if i is None or not (0 <= i < len(verts)):
+                    errors.append(f'خط {ln_no}: اندیس polyline نامعتبر')
+                    idx = []
+                    break
+                idx.append(i)
+            if idx:
+                polylines.append(idx)
+                polyline_group.append(cur_group)
     if not verts:
         raise ValueError('در فایل OBJ رئسی (خط v) پیدا نشد')
 
-    # مؤلفهٔ خروجی: هر گروه یک «چانک» با faceهای خودش؛ رأس‌ها سراسری
-    # می‌مانند (اشتراک بین گروه‌ها حفظ می‌شود — مبنای تشخیص تماس).
+    # مؤلفهٔ خروجی: هر گروه یک «چانک» با faceها (و polylineهای خودش)؛
+    # رأس‌ها سراسری می‌مانند (اشتراک بین گروه‌ها حفظ می‌شود). گروهِ
+    # فقط-polyline (مثل دایرهٔ دوبعدی ABF) هم چانک خودش را می‌گیرد.
     chunks: list[dict] = []
     by_group: dict[int, dict] = {}
     for fi, g_idx in enumerate(face_group):
         c = by_group.get(g_idx)
         if c is None:
             c = {'name': group_names[g_idx] if g_idx >= 0 else '(بی‌گروه)',
-                 'group_idx': g_idx, 'face_idx': [], 'materials': set()}
+                 'group_idx': g_idx, 'face_idx': [], 'poly_idx': [],
+                 'materials': set()}
             by_group[g_idx] = c
             chunks.append(c)
         c['face_idx'].append(fi)
         if face_mat[fi]:
             c['materials'].add(face_mat[fi])
+    for pi, g_idx in enumerate(polyline_group):
+        c = by_group.get(g_idx)
+        if c is None:
+            c = {'name': group_names[g_idx] if g_idx >= 0 else '(بی‌گروه)',
+                 'group_idx': g_idx, 'face_idx': [], 'poly_idx': [],
+                 'materials': set()}
+            by_group[g_idx] = c
+            chunks.append(c)
+        c['poly_idx'].append(pi)
     components = []
     for c in chunks:
-        used = sorted({i for f in c['face_idx'] for i in faces[f]})
+        used = sorted({i for f in c['face_idx'] for i in faces[f]}
+                      | {i for p in c['poly_idx'] for i in polylines[p]})
         remap = {gi: local for local, gi in enumerate(used)}
         components.append({
             'name': c['name'],
             'groups': [c['name']],
             'vertices': [verts[gi] for gi in used],
             'faces': [[remap[i] for i in faces[fi]] for fi in c['face_idx']],
+            'polylines': [[remap[i] for i in polylines[pi]]
+                          for pi in c['poly_idx']],
             'global_vertex_ids': used,
             'materials': sorted(c['materials']),
             'errors': [],
@@ -140,6 +175,7 @@ def parse_obj(text: str) -> dict:
         'parse_report': {
             'format': 'obj', 'n_vertices': len(verts),
             'n_faces': len(faces), 'n_groups': len(group_names),
+            'n_polylines': len(polylines),
             'n_faces_before_first_group': face_group.count(-1),
             'n_materials': len({m for m in face_mat if m}),
             'n_unused_vertices': unused,

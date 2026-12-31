@@ -41,6 +41,107 @@ class GeometricImportError(ValueError):
     """خطای قابل‌نمایش به کارتر — پیام فارسی."""
 
 
+# ── تراز خودکار جهان OBJ → جهان موتور (§۹ — دادهٔ واقعی کارگاه) ────────
+# خروجی SketchUp مدل را در دستگاه مختصات اتاق می‌گذارد (مثلاً z منفی)؛
+# موتور مبدأ را گوشهٔ کابینت می‌گذارد (x راست، y بالا، z جلو). بدون تراز،
+# امتیاز جایگاه بی‌معناست و قطعات هم‌بعد (وادار چپ/راست، طبقه‌ها) که در
+# نبودِ سوراخ قابل‌تفکیک نیستند، همیشه «مبهم» می‌مانند.
+#
+# روش: همهٔ ۴۸ چینش محور (جایگشت × علامت، با بازتاب) + انتقال بهینه از
+# لنگرهای هم‌بعد؛ بهترین چینش با فاصلهٔ تخصیص بهینهٔ مراکز به نمونه‌ها
+# انتخاب می‌شود. فقط صلب — مقیاس واحد میلی‌متر است (قرارداد صادرات).
+
+def _signed_permutations():
+    """۴۸ ماتریس جایگشت علامت‌دار ۳×۳ (چرخش‌ها + بازتاب‌ها)."""
+    import itertools
+    out = []
+    for perm in itertools.permutations(range(3)):
+        for signs in itertools.product((1, -1), repeat=3):
+            m = [[0.0] * 3 for _ in range(3)]
+            for r in range(3):
+                m[r][perm[r]] = float(signs[r])
+            out.append(m)
+    return out
+
+
+def _apply_m(m, p):
+    return [sum(m[r][k] * p[k] for k in range(3)) for r in range(3)]
+
+
+def estimate_world_alignment(comp_infos, instances):
+    """مراکز مؤلفه‌های OBJ → جهان موتور؛ خروجی (تبدیل، گزارش).
+
+    تبدیل = (P، t): q = P·p + t. لنگر = جفت مؤلفه↔نمونه هم‌بعد؛ برای هر
+    چینش محور، انتقال از لنگر و نمره از فاصلهٔ تخصیص مراکز همهٔ
+    مؤلفه‌ها به نمونه‌ها (مجارستانی) می‌آید. مقیاس=۱ (mm)."""
+    import math as _m
+    from .assignment import hungarian
+    comps = [i for i in comp_infos if i['feat']['centroid']]
+    if not comps or not instances:
+        return None, {'ok': False, 'reason': 'مؤلفه/نمونه‌ای برای تراز نیست'}
+    inst_pos = [i['pos'] for i in instances]
+
+    def dims_of(inst):
+        return sorted((float(inst['L'] or 0), float(inst['Wd'] or 0),
+                       float(inst['T'] or 0)), reverse=True)
+
+    # جفت‌های لنگر هم‌بعد (±۱mm) — در نبود سوراخ، ابعاد تنها پیوند است
+    anchors = []
+    for ci, info in enumerate(comps):
+        for j, inst in enumerate(instances):
+            dd = max(abs(a - b) for a, b in
+                     zip(info['feat']['dims_mm'], dims_of(inst)))
+            if dd <= 1.0:
+                anchors.append((ci, j))
+    if not anchors:
+        return None, {'ok': False, 'reason': 'هیچ جفت هم‌بعدی برای لنگر نیست'}
+
+    def assignment_cost(P, t):
+        rows = [[_m.dist([P[r][0] * c['feat']['centroid'][0]
+                          + P[r][1] * c['feat']['centroid'][1]
+                          + P[r][2] * c['feat']['centroid'][2] + t[r]
+                          for r in range(3)], ip)
+                 for ip in inst_pos] for c in comps]
+        size = max(len(rows), len(inst_pos))
+        cost = [[(rows[i][j] if i < len(rows) and j < len(inst_pos)
+                  else 0.0) for j in range(size)] for i in range(size)]
+        for i in range(len(rows), size):
+            cost[i] = [0.0] * size
+        col = hungarian(cost)
+        total = sum(rows[i][col[i]] for i in range(len(rows))
+                     if col[i] < len(inst_pos))
+        return total / len(comps)
+
+    # جستجو: برای هر چینش محور و هر لنگر، انتقال تکی + امتیاز ارزان
+    # (کمینهٔ فاصله هر مرکز به نزدیک‌ترین نمونه — بدون تخصیص)؛ فقط
+    # برندهٔ نهایی با مجارستانی داوری می‌شود (سرعت + دقت)
+    def cheap_score(P, t):
+        s = 0.0
+        for c in comps:
+            q = [P[r][0] * c['feat']['centroid'][0]
+                 + P[r][1] * c['feat']['centroid'][1]
+                 + P[r][2] * c['feat']['centroid'][2] + t[r]
+                 for r in range(3)]
+            s += min(_m.dist(q, ip) for ip in inst_pos)
+        return s / len(comps)
+
+    best = None
+    for P in _signed_permutations():
+        for ci, j in anchors:
+            c0 = comps[ci]['feat']['centroid']
+            m0 = inst_pos[j]
+            t = [m0[r] - _apply_m(P, c0)[r] for r in range(3)]
+            score = cheap_score(P, t)
+            if best is None or score < best['score']:
+                best = {'P': P, 't': t, 'score': score}
+    # داوری نهایی + بهبود انتقال: میانگین جفت‌های تخصیص‌یافته
+    final = assignment_cost(best['P'], best['t'])
+    return {'P': best['P'], 't': best['t'], 'score': final}, {
+        'ok': True,
+        'residual_mm': round(final, 2),
+        'n_anchors': len(anchors)}
+
+
 class _DimOnlyPanel:
     """شبیهٔ ArcPanel برای نمونه‌های بدون فایل SCX — فقط ابعاد."""
 
@@ -108,6 +209,74 @@ def _allowed_scx_panels(product):
     return allowed, report
 
 
+def _find_host_panel(circle: dict, hosts: list) -> dict | None:
+    """دایرهٔ دوبعدی → قطعهٔ میزبان: مرکز روی یکی از صفحه‌های OBB و
+    محور دایره هم‌راستا با همان محور."""
+    from .features import _dot, _sub
+    c = circle['center']
+    for h in hosts:
+        obb = h['feat'].get('obb') or {}
+        if not obb:
+            continue
+        ax, org, ext = obb['axes'], obb['origin'], obb['extents']
+        rel = _sub(c, org)
+        d = [_dot(rel, ax[k]) for k in range(3)]
+        # مرکز باید داخل جعبهٔ میزبان باشد (۰٫۶mm تلورانس)
+        if any(abs(d[k]) > ext[k] / 2 + 0.6 for k in range(3)):
+            continue
+        # و روی یکی از صفحه‌های OBB بنشیند؛ محور دایره هم‌راستای همان محور
+        for k in range(3):
+            on_face = abs(abs(d[k]) - ext[k] / 2) <= 0.6
+            axn = abs(sum(circle['axis'][r] * ax[k][r] for r in range(3)))
+            if on_face and axn >= 0.9:
+                circle['local_position'] = [
+                    round(d[0], 2), round(d[1], 2), round(d[2], 2)]
+                circle['axis'] = [round(x, 4) for x in ax[k]]
+                circle['face'] = 'z' if d[k] > 0 else '-z'
+                circle['depth'] = None
+                return h
+    return None
+
+
+def _attach_polyline_circles(comp_infos: list) -> list:
+    """دایره‌های دوبعدی polyline (سوراخ ABF) را به قطعهٔ میزبان بچسبان.
+
+    مؤلفهٔ حامل (گروهِ فقط-polyline، بدون face) پس برداشتِ دایره‌ها از
+    فهرست مؤلفه‌ها حذف می‌شود — قطعهٔ فیزیکی نیست، نشانهٔ سوراخ است."""
+    from .holes import circles_from_polylines
+    notes = []
+    carriers = set()
+    circles = []
+    for info in comp_infos:
+        comp = info['component']
+        circs = circles_from_polylines(comp)
+        if circs:
+            circles.extend(circs)
+        if not comp['faces'] and comp.get('polylines'):
+            carriers.add(info['id'])
+    hosts = [i for i in comp_infos if i['id'] not in carriers]
+    n_ok = 0
+    for circ in circles:
+        host = _find_host_panel(circ, hosts)
+        if host is not None:
+            host['holes'].append(circ)
+            host['has_hole_geometry'] = True
+            n_ok += 1
+    for info in hosts:
+        info['holes'].sort(key=lambda h: (h.get('local_position') or [0]))
+    if circles:
+        notes.append(
+            f'{len(circles)} دایرهٔ دوبعدی (سوراخِ polyline) در خروجی بود؛ '
+            f'{n_ok} تا روی قطعهٔ میزبان نشست'
+            + (f' و {len(circles) - n_ok} تا میزبان نداشت (بی‌صاحب گزارش شد)'
+               if n_ok < len(circles) else ''))
+    if carriers:
+        notes.append(
+            f'{len(carriers)} گروهِ فقط-دایره (بدون face) حاملِ سوراخ‌های '
+            'دوبعدی‌اند — قطعهٔ فیزیکی حساب نمی‌شوند')
+    return notes, [i for i in comp_infos if i['id'] not in carriers]
+
+
 def analyze_visual_geometry(product, obj_text: str = '',
                             glb_data: bytes = b'',
                             user=None) -> dict:
@@ -152,6 +321,11 @@ def analyze_visual_geometry(product, obj_text: str = '',
             'has_hole_geometry': hd['has_hole_geometry'],
             'component': comp,
         })
+    # دایره‌های دوبعدی (سوراخ ABF به‌شکل polyline) → قطعهٔ میزبان
+    circle_notes, comp_infos = _attach_polyline_circles(comp_infos)
+    for info in comp_infos:
+        if info['holes']:
+            info['has_hole_geometry'] = True
 
     # نمونه‌های موتور — بازنگری در حال نمایش (پیش‌نویس اگر هست)
     rev = draft_revision(product) or approved_revision(product)
@@ -176,7 +350,22 @@ def analyze_visual_geometry(product, obj_text: str = '',
                      and panel_for_inst[i['id']].__class__.__name__
                      == 'ArcPanel')
 
-    # ماتریس نمره: مؤلفه (سطر) × نمونه (ستون)
+    # تراز خودکار جهان OBJ → موتور (در نبود سوراخ، جایگاه تنها سیگنال
+    # تفکیک قطعات هم‌بعد است؛ بدون تراز همهٔ مؤلفه‌ها «مبهم» می‌مانند)
+    align, align_report = estimate_world_alignment(comp_infos, instances)
+    if align:
+        for info in comp_infos:
+            info['centroid_engine'] = _apply_m(
+                align['P'], info['feat']['centroid'])
+            for r in range(3):
+                info['centroid_engine'][r] += align['t'][r]
+            info['centroid_engine'] = [round(c, 2)
+                                       for c in info['centroid_engine']]
+    else:
+        for info in comp_infos:
+            info['centroid_engine'] = info['feat']['centroid']
+
+    # ماتریس نمره: مؤلفه (سطر) × نمونه (ستون) — جایگاه با مرکزِ ترازشده
     score_rows = []
     for info in comp_infos:
         row = []
@@ -184,7 +373,8 @@ def analyze_visual_geometry(product, obj_text: str = '',
             panel = panel_for_inst[inst['id']]
             res = matching_mod.compare_component_scx(
                 info['component'], info['feat'], info['holes'], panel,
-                world_pos=inst['pos'])
+                world_pos=inst['pos'],
+                centroid=info.get('centroid_engine'))
             row.append(res['score'])
         score_rows.append(row)
     result = assignment_mod.assign_optimal(score_rows)
@@ -227,7 +417,8 @@ def analyze_visual_geometry(product, obj_text: str = '',
             inst = inst_by_idx[matched_j]
             cmp_res = matching_mod.compare_component_scx(
                 info['component'], info['feat'], info['holes'],
-                panel_for_inst[inst['id']], world_pos=inst['pos'])
+                panel_for_inst[inst['id']], world_pos=inst['pos'],
+                centroid=info.get('centroid_engine'))
             top = sorted(
                 ((score_rows[ci][k], inst_by_idx[k]) for k in range(len(instances))),
                 key=lambda t: -t[0])[:3]
@@ -273,6 +464,8 @@ def analyze_visual_geometry(product, obj_text: str = '',
            if has_hole else
            '؛ هیچ هندسهٔ سوراخی در مش نیست — تطبیق سوراخ با SCX انجام '
            'نشد (§۱۱)')
+        + (f'؛ تراز خودکار مختصات (خطای {align_report["residual_mm"]}mm)'
+           if align_report.get('ok') else '')
         + ('؛ مدل جدا (exploded) است' if assembly['exploded'] else ''))
 
     proposal = {
@@ -281,7 +474,10 @@ def analyze_visual_geometry(product, obj_text: str = '',
         'imported_by': getattr(user, 'username', None),
         'scale_note': scale_note,
         'parse_report': parsed['parse_report'],
-        'segment_notes': segmented['parse_report'].get('segment_notes') or [],
+        'segment_notes': (segmented['parse_report'].get('segment_notes')
+                          or []) + circle_notes,
+        'world_alignment': {**align_report,
+                             'applied': align is not None},
         'ownership': ownership_report,
         'components': comp_out,
         'assignment': {

@@ -32,6 +32,10 @@ def connected_components(component: dict) -> list[dict]:
     for f in faces:
         for i in range(1, len(f)):
             union(f[0], f[i])
+    # polylineها هم زنجیرهٔ رأسی‌اند (دایرهٔ دوبعدی ABF: حلقهٔ بسته)
+    for pl in component.get('polylines') or []:
+        for i in range(1, len(pl)):
+            union(pl[0], pl[i])
 
     roots = {}
     for i in range(len(verts)):
@@ -43,12 +47,17 @@ def connected_components(component: dict) -> list[dict]:
         for f in faces:
             if find(f[0]) == root:
                 cfaces.append([remap[i] for i in f])
+        cpoly = []
+        for pl in component.get('polylines') or []:
+            if pl and find(pl[0]) == root:
+                cpoly.append([remap[i] for i in pl])
         out.append({
             'name': component['name'],
             'groups': component.get('groups') or [component['name']],
             'parent_group': component['name'],
             'vertices': [verts[i] for i in members],
             'faces': cfaces,
+            'polylines': cpoly,
             'global_vertex_ids': [
                 component['global_vertex_ids'][i]
                 for i in members] if component.get('global_vertex_ids')
@@ -156,6 +165,7 @@ def _merge_touching(components: list[dict]):
         verts = list(base['vertices'])
         gvids = list(base.get('global_vertex_ids') or [])
         faces = list(base['faces'])
+        polys = list(base.get('polylines') or [])
         groups = list(base.get('groups') or [])
         errors = list(base.get('errors') or [])
         for ci in members[1:]:
@@ -164,11 +174,14 @@ def _merge_touching(components: list[dict]):
             verts.extend(c['vertices'])
             gvids.extend(c.get('global_vertex_ids') or [])
             faces.extend([[i + base_len for i in f] for f in c['faces']])
+            polys.extend([[i + base_len for i in pl]
+                          for pl in (c.get('polylines') or [])])
             for g in (c.get('groups') or []):
                 if g not in groups:
                     groups.append(g)
             errors.extend(c.get('errors') or [])
         out.append({**base, 'groups': groups, 'vertices': verts,
-                    'faces': faces, 'global_vertex_ids': gvids,
+                    'faces': faces, 'polylines': polys,
+                    'global_vertex_ids': gvids,
                     'errors': errors})
     return out, touch_notes
