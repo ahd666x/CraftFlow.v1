@@ -520,6 +520,35 @@ class GeneratorDayan32Test(TestCase):
         self.assertEqual(round(res['params']['W']), 650)
         self.assertEqual(round(res['params']['D']), 620)
 
+    def test_storefront_end_to_end(self):
+        """§۱۳ پذیرش: مولد → تأیید → انتشار → فروشگاهِ همان نقشه.
+
+        مشتری بدون ورود model3d.json همان نسخهٔ منتشرشده را می‌بیند و با
+        تغییر پارامتر (H+۲۰۰) مدل بازحل می‌شود — یک منبع حقیقت."""
+        from django.urls import reverse
+        from geometry.services import approve_revision, set_published
+        generate_blueprint_from_visual(self.p, obj_text=self.obj)
+        rev = draft_revision(self.p)
+        approve_revision(self.p, rev, override_reason='آزمون انتشار فروشگاه')
+        set_published(self.p, True)
+        self.client.logout()          # نمای مشتری (بدون ورود)
+        url = reverse('product_model3d_json', args=[self.p.slug])
+        res = self.client.get(url)
+        self.assertEqual(res.status_code, 200, res.content)
+        body = res.json()
+        self.assertTrue(body['ok'])
+        self.assertEqual(body['revision'], rev.number)
+        self.assertGreater(len(body['parts']), 10)
+        self.assertEqual(round(body['bounds']['h']), 2000)
+        # تغییر زندهٔ ابعاد توسط مشتری: ارتفاع +۲۰۰ → بازحل و بزرگ‌شدن
+        res2 = self.client.get(url, {'H': 2200})
+        body2 = res2.json()
+        self.assertTrue(body2['ok'], body2.get('errors'))
+        self.assertGreater(body2['bounds']['h'], body['bounds']['h'] + 150)
+        # ابعاد نامعتبر مشتری → ساختار خطای قابل‌نمایش، نه هندسه خراب
+        res3 = self.client.get(url, {'H': 'abc'})
+        self.assertEqual(res3.status_code, 422)
+
     def test_generated_blueprint_approvable(self):
         """چرخهٔ نسخه: مولد → تأیید (با اورراید اگر آیتم مبهم هست) → رویداد."""
         from geometry.models import ApprovalEvent
@@ -534,6 +563,90 @@ class GeneratorDayan32Test(TestCase):
         self.assertEqual(approved_revision(self.p).pk, rev.pk)
         self.assertTrue(ApprovalEvent.objects.filter(
             revision=rev, action__contains='approve').exists())
+
+
+def _glb_box_panel(size_local=(60.0, 300.0, 16.0), parent=None):
+    """GLB با Transform تو در تو (§۱۲): والد چرخش ۹۰° حول z + انتقال؛
+    فرزند مش جعبهٔ ۶×۳۰۰×۱۶ → در جهان ۳۰۰×۶۰×۱۶ می‌شود."""
+    import json as _json
+    import struct as _struct
+
+    dx, dy, dz = (s / 2 for s in size_local)
+    verts = []
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            for sz in (-1, 1):
+                verts.append((sx * dx, sy * dy, sz * dz))
+    quads = [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1),
+             (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)]
+    idx = []
+    for a, b, c, d in quads:
+        idx += [a, b, c, a, c, d]
+    pos = b''.join(_struct.pack('<3f', *v) for v in verts)
+    index = b''.join(_struct.pack('<H', i) for i in idx)
+    binary = pos + index
+    gltf = {
+        'scene': 0, 'scenes': [{'nodes': [0]}],
+        'nodes': [parent, {'name': 'panel', 'mesh': 0}],
+        'meshes': [{'primitives': [{
+            'attributes': {'POSITION': 0}, 'indices': 1, 'mode': 4}]}],
+        'accessors': [
+            {'bufferView': 0, 'componentType': 5126, 'count': len(verts),
+             'type': 'VEC3'},
+            {'bufferView': 1, 'componentType': 5123, 'count': len(idx),
+             'type': 'SCALAR'}],
+        'bufferViews': [
+            {'buffer': 0, 'byteOffset': 0, 'byteLength': len(pos)},
+            {'buffer': 0, 'byteOffset': len(pos),
+             'byteLength': len(index)}],
+        'buffers': [{'byteLength': len(binary)}],
+    }
+    js = _json.dumps(gltf).encode()
+    out = _struct.pack('<III', 0x46546C67, 2,
+                       12 + 8 + len(js) + 8 + len(binary))
+    out += _struct.pack('<II', len(js), 0x4E4F534A) + js
+    out += _struct.pack('<II', len(binary), 0x004E4942) + binary
+    return out
+
+
+@override_settings(DR_SOURCE_DIR=str(_TMP / 'empty-archive'))
+class GeneratorGlbTest(TestCase):
+    """GLB با والدِ چرخان + فرزند مش — مولد از همان خط استخراج می‌خواند."""
+
+    def setUp(self):
+        (Path(_TMP / 'empty-archive')).mkdir(parents=True, exist_ok=True)
+        cat, _ = ProductCategory.objects.get_or_create(name='مولد GLB')
+        mat, _ = Material.objects.get_or_create(name='melamin',
+                                                defaults={'thickness': 16})
+        self.product = Product.objects.create(
+            name='مولد GLB', category=cat, slug='gen-glb')
+        part = Part.objects.create(name='تخته GLB', f2='تخته GLB', f3='',
+                                   length=300, width=60, material=mat)
+        ProductBOM.objects.create(product=self.product, part=part, quantity=1)
+
+    def test_nested_transform_generation(self):
+        import math as _m
+        q = [0.0, 0.0, _m.sin(_m.pi / 4), _m.cos(_m.pi / 4)]   # ۹۰° حول z
+        parent = {'name': 'parent', 'children': [1],
+                  'rotation': q, 'translation': [300.0, 700.0, 230.0]}
+        glb = _glb_box_panel(parent=parent)
+        report, errors = generate_blueprint_from_visual(
+            self.product, glb_data=glb)
+        self.assertEqual(errors, [], errors)
+        self.assertEqual(report['format'], 'glb')
+        rev = draft_revision(self.product)
+        _, schema_errors = validate_blueprint(rev.data)
+        self.assertEqual(schema_errors, [], schema_errors)
+        solved = solve(rev.data)
+        self.assertTrue(solved['ok'], solved['errors'])
+        self.assertEqual(len(solved['instances']), 1)
+        it = solved['instances'][0]
+        # ابعاد پس از چرخشِ والد: ۳۰۰ در طول جهان — جعبهٔ ۶۰۰×۳۰۰ محلی
+        dims = sorted((it['size'][0], it['size'][1], it['size'][2]),
+                      reverse=True)
+        self.assertAlmostEqual(dims[0], 300.0, delta=1.0)
+        self.assertAlmostEqual(dims[1], 60.0, delta=1.0)
+        self.assertAlmostEqual(dims[2], 16.0, delta=1.0)
 
 
 # ══════════════════════════════════════════════════════════════════════
