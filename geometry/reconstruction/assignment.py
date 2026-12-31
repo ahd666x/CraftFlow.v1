@@ -79,7 +79,7 @@ def assign_optimal(score_rows: list[list[float]],
                 'total': 0.0}
     # مربعی‌سازی: بزرگ‌ترین بعد، ستون/سطر مجازی با هزینهٔ ۱ (نمرهٔ ۰)
     size = max(m, n)
-    cost = [[1.0 - (score_rows[i][j] if j < n else 0.0)
+    cost = [[1.0 - (score_rows[i][j] if i < m and j < n else 0.0)
              for j in range(size)]
             for i in range(size)]
     for i in range(m, size):

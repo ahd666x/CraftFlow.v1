@@ -714,13 +714,17 @@ def bootstrap_product_blueprint(product, user=None,
 # ── بازسازی پارامتریک از مدل سه‌بعدی (§۴ مأموریت — فاز E) ─────────────
 
 def _stored_geometric_overrides(product) -> list:
-    """Overrideهای ذخیره‌شدهٔ کاربر (§۷ — با اجرای مجدد از بین نمی‌روند)."""
-    defn = getattr(product, 'geometry_def', None)
+    """Overrideهای ذخیره‌شدهٔ کاربر (§۷ — با اجرای مجدد از بین نمی‌روند).
+
+    پرس‌وجوی تازه از دیتابیس — کش رابطهٔ Django درون فرایند می‌تواند
+    کهنه باشد (نوشتنِ فراخوان قبلی روی نمونهٔ دیگری از همان سطر)."""
+    from .models import ProductDefinition
+    defn = ProductDefinition.objects.filter(product=product).first()
     if defn is None:
         return []
     return [o for o in (((defn.visual_map or {}).get('geometric')
                         or {}).get('overrides') or [])
-            if isinstance(o, dict) and o.get('sig')]
+            if isinstance(o, dict) and (o.get('uid') or o.get('sig'))]
 
 
 def generate_blueprint_from_visual(product, obj_text: str = '',
@@ -739,11 +743,13 @@ def generate_blueprint_from_visual(product, obj_text: str = '',
     خروجی: (گزارش مولد، خطاهای اسکیما)."""
     from .reconstruction.blueprint_gen import generate_from_model
     from .reconstruction.service import GeometricImportError
-    merged = {str(o.get('sig')): o
+    # کلید ادغام = uid نمونه (تفکیک قطعات تکراری — سخت‌سازی §۲)؛
+    # عقب‌رو: Overrideهای قدیمیِ فقط-امضا نگه داشته می‌شوند
+    merged = {str(o.get('uid') or o.get('sig')): o
               for o in _stored_geometric_overrides(product)}
     for o in overrides or []:
-        if isinstance(o, dict) and o.get('sig'):
-            merged[str(o['sig'])] = o
+        if isinstance(o, dict) and (o.get('uid') or o.get('sig')):
+            merged[str(o.get('uid') or o.get('sig'))] = o
     overrides = list(merged.values())
     try:
         doc, report = generate_from_model(

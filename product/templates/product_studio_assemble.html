@@ -1013,9 +1013,9 @@ function geoApproveSubmit(form) {
     reportBox.querySelectorAll('select[data-gen-ov]').forEach((sel) => {
       const comp = sel.getAttribute('data-gen-ov');
       const m = byComp[comp];
-      if (!m || !m.sig) return;
+      if (!m || !(m.uid || m.sig)) return;
       if (sel.value !== m.file)
-        ovs.push({ sig: m.sig, target: sel.value });
+        ovs.push({ uid: m.uid, sig: m.sig, target: sel.value });
     });
     runGenerate(ovs);
   }
@@ -1049,13 +1049,14 @@ function geoApproveSubmit(form) {
       const payload = payloadEl
         ? JSON.parse(payloadEl.textContent || '{}') : {};
       const comp = (payload.components || []).find((c) => c.id === cid);
-      if (!comp || !comp.sig) return;
+      if (!comp || !(comp.uid || comp.sig)) return;
       const file = await readFile(f);
       lastFile = file;
       const { res, data } = await postJson(
         window.__GEO_VISUAL_URL__,
         bodyFor(file, { mode: 'geometry',
-                        overrides: [{ sig: comp.sig, target: sel.value }] }));
+                        overrides: [{ uid: comp.uid, sig: comp.sig,
+                                      target: sel.value }] }));
       if (res.ok && data?.ok) {
         window.location.reload();
       } else {

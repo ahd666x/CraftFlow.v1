@@ -69,6 +69,26 @@ def _apply_m(m, p):
     return [sum(m[r][k] * p[k] for k in range(3)) for r in range(3)]
 
 
+def _alignment_report_fields(align, align_report, fallback_reason=None):
+    """گزارش صادقانهٔ تراز (سخت‌سازی §۵) — فیلدهای استاندارد.
+
+    applied فقط وقتی True است که تبدیل واقعاً ساخته و استفاده شده؛
+    fallback صریح گزارش می‌شود، نه پنهان."""
+    ok = bool(align is not None and (align_report or {}).get('ok'))
+    return {
+        'attempted': True,
+        'applied': ok,
+        'success': ok,
+        'method': (align_report or {}).get('method') if ok else None,
+        'source_coordinate_system': 'model',
+        'target_coordinate_system': 'engine',
+        'residual_error': (align_report or {}).get('residual_mm'),
+        'fallback_used': bool(fallback_reason and not ok),
+        'fallback_reason': (fallback_reason if not ok else None),
+        'detail': align_report,
+    }
+
+
 def _comp_center(info):
     """مرکز قابل‌اتکای مؤلفه — مرکز OBB یا میانگین رئوس.
 
@@ -368,40 +388,81 @@ def _attach_polyline_circles(comp_infos: list) -> list:
 
 
 def _assign_with_overrides(score_rows, comp_infos, instances, overrides):
-    """تخصیص بهینهٔ سراسری + جفت‌های اجباری کاربر (§۷ مأموریت).
+    """تخصیص بهینهٔ سراسری + جفت‌های اجباری کاربر (§۷ و سخت‌سازی §۲).
 
-    Override بر اساس «امضای هندسی» مؤلفه پین می‌شود — مستقل از نام
-    گروه‌ها و ترتیب مؤلفه‌ها؛ سطر/ستونِ پین‌شده از ماتریس خارج می‌شود تا
-    مجارستانی روی بقیهٔ آزاد بهینه بماند. جفت پین‌شده آستانهٔ پذیرش
-    را دور می‌زند (تصمیم صریح کاربر است) ولی در گزارش «override»
-    علامت می‌خورد تا صادقانه دیده شود.
-    خروجی: (نتیجهٔ تخصیص کامل، گزارش applied/ignored، امضاهای مؤلفه‌ها)."""
+    هویت هندسی (امضا) از هویت «نمونه» (uid) تفکیک شده است:
+    - Override با «uid» پین می‌شود — شناسهٔ پایدار نمونه که برای قطعات
+      تکراری/قرینه متمایز است (امضا + جایگاه در مدل) و به نام/ترتیب
+      گروه‌ها وابسته نیست؛ سطر/ستونِ پین‌شده از ماتریس خارج می‌شود تا
+      مجارستانی روی بقیهٔ آزاد بهینه بماند.
+    - سازگاری عقب‌رو: Overrideهای قدیمیِ فقط-امضا فقط وقتی اعمال می‌شوند
+      که امضا در مدل «یکتا» باشد؛ امضای مشترک بین چند مؤلفه = ابهام
+      واقعی → نادیده با دلیل صریح، هرگز rows[0] تصادفی.
+    - هدفِ تکراری (دو Override روی یک نمونه) = نادیده با دلیل.
+    جفت پین‌شده آستانهٔ پذیرش را دور می‌زند (تصمیم صریح کاربر است) ولی
+    در گزارش «override» علامت می‌خورد تا صادقانه دیده شود.
+    خروجی: (نتیجهٔ تخصیص، گزارش applied/ignored، امضاها، uidها)."""
     n_comp = len(comp_infos)
     n_inst = len(instances)
     sigs = [matching_mod.component_signature(i['feat'], i['holes'])
             for i in comp_infos]
+    uids = [matching_mod.component_uid(i) for i in comp_infos]
     if not score_rows:
         empty = {'pairs': [], 'unassigned': [], 'ambiguous': [],
                  'total': 0.0}
-        return empty, {'applied': [], 'ignored': [], 'n_pinned': 0}, sigs
+        return (empty, {'applied': [], 'ignored': [], 'n_pinned': 0,
+                       'pinned': []}, sigs, uids)
     inst_cols = {inst['id']: k for k, inst in enumerate(instances)}
     pinned, applied, ignored = [], [], []
     drop_rows, drop_cols = set(), set()
     for o in overrides or []:
+        if not isinstance(o, dict):
+            continue
+        uid = str(o.get('uid') or '')
         sig = str(o.get('sig') or '')
         target = o.get('inst') or o.get('target')
-        rows = [r for r in range(n_comp)
-                if sigs[r] == sig and r not in drop_rows]
         col = inst_cols.get(target)
-        if rows and col is not None and col not in drop_cols:
-            pinned.append((rows[0], col))
-            drop_rows.add(rows[0])
-            drop_cols.add(col)
-            applied.append({'sig': sig, 'inst': target})
+        if col is None or col in drop_cols:
+            ignored.append({
+                'uid': uid or None, 'sig': sig or None, 'target': target,
+                'reason': ('هدف در این اندازه وجود ندارد یا قبلاً توسط '
+                           'اصلاح دیگری مصرف شده است')})
+            continue
+        if uid:
+            rows = [r for r in range(n_comp)
+                    if uids[r] == uid and r not in drop_rows]
+            if not rows:
+                ignored.append({
+                    'uid': uid, 'sig': sig or None, 'target': target,
+                    'reason': ('نمونهٔ موردنظر در مدل فعلی نیست — قطعه '
+                               'جابه‌جا/حذف شده یا فایل عوض شده است')})
+                continue
+        elif sig:
+            rows = [r for r in range(n_comp)
+                    if sigs[r] == sig and r not in drop_rows]
+            if not rows:
+                ignored.append({
+                    'uid': None, 'sig': sig, 'target': target,
+                    'reason': 'امضای هندسی این مؤلفه در مدل نیست'})
+                continue
+            if len(rows) > 1:
+                ignored.append({
+                    'uid': None, 'sig': sig, 'target': target,
+                    'reason': (f'امضای هندسی بین {len(rows)} مؤلفهٔ '
+                               'تکراری مشترک است و مشخص نیست اصلاح برای '
+                               'کدام است — با uid نمونه تکرار کنید؛ '
+                               'تصادفی اعمال نمی‌شود')})
+                continue
         else:
-            ignored.append({'sig': sig, 'target': target,
-                            'reason': 'امضای هندسی در مدل نیست یا هدف '
-                                      'نامعتبر/تکراری است'})
+            ignored.append({
+                'uid': None, 'sig': None, 'target': target,
+                'reason': 'اصلاح بدون شناسهٔ نمونه (uid) یا امضا است'})
+            continue
+        pinned.append((rows[0], col))
+        drop_rows.add(rows[0])
+        drop_cols.add(col)
+        applied.append({'uid': uids[rows[0]], 'sig': sigs[rows[0]],
+                        'inst': target})
     keep_rows = [r for r in range(n_comp) if r not in drop_rows]
     keep_cols = [c for c in range(n_inst) if c not in drop_cols]
     sub = [[score_rows[r][c] for c in keep_cols] for r in keep_rows]
@@ -425,10 +486,10 @@ def _assign_with_overrides(score_rows, comp_infos, instances, overrides):
             {'applied': applied, 'ignored': ignored,
              'n_pinned': len(pinned),
              'pinned': [{'comp_row': r, 'inst_col': c,
-                         'comp': f'c{r}',
+                         'comp': f'c{r}', 'uid': uids[r],
                          'inst': instances[c]['id'] if instances else None}
                         for r, c in pinned]},
-            sigs)
+            sigs, uids)
 
 
 def analyze_visual_geometry(product, obj_text: str = '',
@@ -475,19 +536,21 @@ def analyze_visual_geometry(product, obj_text: str = '',
                      == 'ArcPanel')
 
     # تراز خودکار جهان OBJ → موتور (در نبود سوراخ، جایگاه تنها سیگنال
-    # تفکیک قطعات هم‌بعد است؛ بدون تراز همهٔ مؤلفه‌ها «مبهم» می‌مانند)
+    # تفکیک قطعات هم‌بعد است؛ بدون تراز همهٔ مؤلفه‌ها «مبهم» می‌مانند).
+    # مرکز مؤلفه = مرکز OBB (سخت‌سازی §۲) — میانگین رئوس با تراکم رئوس
+    # دور سوراخ‌ها سوگیرانه است و جایگاه را ضعیف می‌کند
     align, align_report = estimate_world_alignment(comp_infos, instances)
     if align:
         for info in comp_infos:
             info['centroid_engine'] = _apply_m(
-                align['P'], info['feat']['centroid'])
+                align['P'], _comp_center(info))
             for r in range(3):
                 info['centroid_engine'][r] += align['t'][r]
             info['centroid_engine'] = [round(c, 2)
                                        for c in info['centroid_engine']]
     else:
         for info in comp_infos:
-            info['centroid_engine'] = info['feat']['centroid']
+            info['centroid_engine'] = _comp_center(info)
 
     # ماتریس نمره: مؤلفه (سطر) × نمونه (ستون) — جایگاه با مرکزِ ترازشده
     score_rows = []
@@ -506,19 +569,22 @@ def analyze_visual_geometry(product, obj_text: str = '',
     # ذخیره‌شده‌های قبلی visual_map با ورودی تازه ادغام می‌شوند تا اصلاح
     # با اجرای مجدد تشخیص از بین نرود
     from geometry.models import ProductDefinition as _PD
-    _defn = getattr(product, 'geometry_def', None)
+    # پرس‌وجوی تازه: نوشتنِ فراخوان قبل روی نمونهٔ دیگری از سطر بوده و
+    # کش رابطهٔ Django ممکن است کهنه باشد (تست‌ها/فرایند درون‌حافظه‌ای)
+    _defn = _PD.objects.filter(product=product).first()
     stored_ovs = []
     if _defn is not None:
         stored_ovs = ((_defn.visual_map or {}).get('geometric')
                       or {}).get('overrides') or []
-    merged_ovs = {str(o.get('sig')): o for o in stored_ovs
-                  if isinstance(o, dict) and o.get('sig')}
+    # کلید = uid نمونه (متمایز برای تکراری‌ها)؛ عقب‌رو: sig
+    merged_ovs = {str(o.get('uid') or o.get('sig')): o for o in stored_ovs
+                  if isinstance(o, dict) and (o.get('uid') or o.get('sig'))}
     for o in overrides or []:
-        if isinstance(o, dict) and o.get('sig'):
-            merged_ovs[str(o['sig'])] = o
+        if isinstance(o, dict) and (o.get('uid') or o.get('sig')):
+            merged_ovs[str(o.get('uid') or o.get('sig'))] = o
     merged_ovs = list(merged_ovs.values())
 
-    result, ov_report, sigs = _assign_with_overrides(
+    result, ov_report, sigs, uids = _assign_with_overrides(
         score_rows, comp_infos, instances, merged_ovs)
     inst_by_idx = instances
     pinned_pairs = {(p['comp_row'], p['inst_col'])
@@ -551,6 +617,7 @@ def analyze_visual_geometry(product, obj_text: str = '',
                           if not (info['holes'] and n.startswith(
                               'هیچ هندسهٔ سوراخ‌کاری در مش'))],
             'sig': sigs[info['index']],
+            'uid': uids[info['index']],
         }
         wire = _wireframe(info['component']['vertices'],
                           info['component']['faces'])
@@ -633,8 +700,10 @@ def analyze_visual_geometry(product, obj_text: str = '',
         'scale_note': scale_note,
         'parse_report': parse_report,
         'segment_notes': segment_notes,
-        'world_alignment': {**align_report,
-                             'applied': align is not None},
+        'world_alignment': _alignment_report_fields(
+            align, align_report,
+            'بدون لنگرِ معتبر، مراکز در دستگاه موتور تراز نشدند — '
+            'امتیاز جایگاه معنای مطلق ندارد و ابهام صادقانه می‌ماند'),
         'ownership': ownership_report,
         'components': comp_out,
         'assignment': {

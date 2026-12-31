@@ -118,13 +118,16 @@ def _heuristic_alignment(comp_infos):
                        'مدل، ویرایشگر جهت‌ها را اصلاح می‌کند')}
 
 
-def _extent_alignment(model_bounds, an):
-    """قرارداد محورها از تطبیق گسترهٔ مدل با ابعاد بدنهٔ آرشیو.
+def _extent_alignment(model_bounds, an, comp_infos=None):
+    """قرارداد محورها از تطبیق گسترهٔ مدل با ابعاد بدنهٔ آرشیو (§۴).
 
     مدلِ مونتاژ واقعی است: امتداد هر محورش ≈ بعد متناظر بدنه (W/H/D —
     از خود قطعه‌ها، مستقل از جهت‌گیری‌های فریم r55 که گاهی پیش‌فرض
-    نادرست دارد). جایگشتِ با کمینهٔ ناهمخوانی؛ علامت‌ها مثبت و انتقال
-    از گوشهٔ کمینه (قرارداد کارگاه: مبدأ = پایین-عقب-چپ)."""
+    نادرست دارد). جایگشت از گستره؛ «علامت‌ها» از شواهد جایگاه: چرخش‌های
+    ۹۰/۱۸۰/۲۷۰ درجهٔ صادرکننده فقط با علامت‌های درست بازمی‌گردند (سخت‌سازی
+    §۴) — برای هر ترکیب علامتِ راست‌دست، هزینهٔ تخصیص مجارستانی مراکز
+    مؤلفه‌ها به جای پنل‌های r55 اندازه گرفته می‌شود و کمینه انتخاب می‌گردد.
+    بدون شواهد کافی، علامت‌ها حداکثر مثبت می‌مانند و فرض گزارش می‌شود."""
     import itertools
     ext = list(model_bounds['size'])
     dims = [float(an['W']), float(an['H']), float(an['D'])]
@@ -143,13 +146,87 @@ def _extent_alignment(model_bounds, an):
             'reason': (f'گسترهٔ مدل ({ext[0]:g}×{ext[1]:g}×{ext[2]:g}) با '
                        f'ابعاد بدنهٔ آرشیو ({dims[0]:g}×{dims[1]:g}×'
                        f'{dims[2]:g}) نمی‌خواند — اختلاف {mism:.0f}میلی')}
-    P = [[0.0] * 3 for _ in range(3)]
-    for i, k in enumerate(perm):        # محور مدل i → محور موتور k
-        P[k][i] = 1.0
-    t = [-v for v in _apply_m(P, model_bounds['lo'])]
+    perm_sign = (1 if perm in ((0, 1, 2), (1, 2, 0), (2, 0, 1)) else -1)
+    ref_panels = None
+    if comp_infos is not None:
+        ref_panels = [pn for pn in (an.get('panels') or [])
+                      if pn.frame is not None and pn.role != 'alt']
+    lo, hi = model_bounds['lo'], model_bounds['hi']
+    if lo is None or hi is None:
+        return None, {'ok': False,
+                       'reason': 'مدل بدون گسترهٔ قابل‌اندازه‌گیری است'}
+    variants = []
+    for signs in itertools.product((1, -1), repeat=3):
+        if perm_sign * (signs[0] * signs[1] * signs[2]) < 0:
+            continue                   # فقط راست‌دست — آینه ممنوع
+        P = [[0.0] * 3 for _ in range(3)]
+        for i, k in enumerate(perm):
+            P[k][i] = float(signs[i])
+        # گوشهٔ کمینه در جهان موتور: با علامت منفی، بیشینهٔ محور مدل
+        # به کمینهٔ محور موتور می‌رود — وگرنه مدل به طرف منفی می‌رود
+        corner = [lo[i] if signs[i] > 0 else hi[i] for i in range(3)]
+        t = [-v for v in _apply_m(P, corner)]
+        score = (_sign_variant_score(comp_infos, P, t, ref_panels)
+                if ref_panels else 0.0)
+        variants.append((score, P, t, signs))
+    if not variants:                   # ناممکن — دفاعی
+        P = [[1.0 if k == i else 0.0 for k in range(3)] for i in range(3)]
+        return {'P': P, 't': [-v for v in model_bounds['lo']]}, {
+            'ok': True, 'method': 'extents', 'residual_mm': round(mism, 2),
+            'mismatch_mm': round(mism, 2), 'n_anchors': 3}
+    if ref_panels:
+        # بهترین علامت = کمترین هزینهٔ جایگاه؛ هم‌تساوی → علامت مثبت‌تر
+        variants.sort(key=lambda v: (round(v[0], 3),
+                                     -sum(v[3])))
+        score, P, t, signs = variants[0]
+        return {'P': P, 't': t}, {
+            'ok': True, 'method': 'extents', 'residual_mm': round(mism, 2),
+            'mismatch_mm': round(mism, 2), 'n_anchors': 3,
+            'sign_score_mm': round(score, 2), 'signs': list(signs),
+            'sign_evidence': 'positions'}
+    score, P, t, signs = min(variants, key=lambda v: -sum(v[3]))
     return {'P': P, 't': t}, {
         'ok': True, 'method': 'extents', 'residual_mm': round(mism, 2),
-        'mismatch_mm': round(mism, 2), 'n_anchors': 3}
+        'mismatch_mm': round(mism, 2), 'n_anchors': 3,
+        'signs': list(signs),
+        'sign_evidence': 'assumed',
+        'assumption': ('شواهد جایگاه برای تعیین علامت محورها کافی نبود — '
+                       'علامت‌ها حداکثر مثبت فرض شدند؛ اگر مدل آینه/چرخش '
+                       'دارد، جهت‌ها را در ویرایشگر اصلاح کنید')}
+
+
+def _sign_variant_score(comp_infos, P, t, ref_panels):
+    """فاصلهٔ مؤلفه‌ها (تبدیل‌شده) تا نزدیک‌ترین پنلِ هم‌بعد r55 (§۴).
+
+    محدود به «هم‌بعد» (±۱٫۵میلی روی هر سه بعد) — قطعهٔ بدون مرجع هم‌بعد
+    (مثل تسمهٔ بی‌فایل) آلوده نمی‌کند؛ وگرنه واریانت آینه‌ای می‌تواند
+    تصادفاً بهتر از واریانت درست امتیاز بگیرد (اثبات: چرخش ۹۰z روی
+    کابینت آزمایشی). علامت درست، قطعات هم‌بعد را روی جای آرشیو می‌گذارد
+    و هزینهٔ نزدیک صفر می‌دهد؛ علامت غلط (میرور) طرف مقابل."""
+    import math as _m
+    if not ref_panels:
+        return 0.0
+    total = 0.0
+    n = 0
+    for info in (comp_infos or []):
+        dims = info['feat'].get('dims_mm') or []
+        if not dims:
+            continue
+        c = _transform(P, t, _comp_center(info))
+        best = None
+        for pn in ref_panels:
+            pd = sorted((float(pn.length), float(pn.width),
+                         float(pn.thickness)), reverse=True)
+            if max(abs(a - b) for a, b in zip(dims, pd)) > 1.5:
+                continue          # مرجع هم‌بعد نیست
+            d = _m.dist(c, pn.frame.pos)
+            if best is None or d < best:
+                best = d
+        if best is None:
+            continue              # بدون مرجع هم‌بعد — بی‌طرف
+        total += best
+        n += 1
+    return total / n if n else 0.0
 
 
 # ── انتخاب جهت‌گیری D4 با سازگاری ابعاد ─────────────────────────────────
@@ -314,7 +391,11 @@ def generate_from_model(product, obj_text: str = '',
             pn.cand_key = pn.file_id
         entries = list(an['entries'])
         # ردیف‌های BOM بدون فایل scx و غیر-نازک: کاندید ابعادی — مش
-        # هندسه‌اش را می‌دهد؛ عضویت BOM هویتش را (تسمه/تختهٔ بی‌فایل)
+        # هندسه‌اش را می‌دهد؛ عضویت BOM هویتش را (تسمه/تختهٔ بی‌فایل).
+        # «به تعداد quantity»: entries در match_bom از قبل برای هر کپی یک
+        # اندیس دارد؛ left_parts همان کپی‌های بی‌فایل است → هر عنصر آن
+        # یک کاندید مستقل (سخت‌سازی §۳)؛ ضرب دوباره در quantity = کپیٔ
+        # کپی‌ها (باگ: ردیف qty=3 با ۳ کپیِ left_parts → ۹ کاندید).
         part_pks = {getattr(pn.part, 'pk', None) for pn in panels}
         for i, part in enumerate(an.get('left_parts') or []):
             if getattr(part, 'pk', None) in part_pks:
@@ -324,17 +405,28 @@ def generate_from_model(product, obj_text: str = '',
             L, W = _part_dims(part)
             if not L or not W:
                 continue
-            candidates.append(_bom_panel(part, i))
+            pn = _bom_panel(part, i)
+            pn.cand_key = f'bom:{part.pk}#{i}'
+            candidates.append(pn)
     else:
-        # بدون آرشیو: کاندید = همهٔ ردیف‌های BOM (ابعاد قطعهٔ ثبت‌شده)
-        for i, pb in enumerate(product.bom.all()):
+        # بدون آرشیو: کاندید = همهٔ ردیف‌های BOM «به تعداد quantity» —
+        # هر نمونهٔ مش در مدل به یک کپی مستقل از همان Part تخصیص می‌یابد
+        # (سخت‌سازی §۳): کپی‌ها هویت یکسان (بارکد/BOM) و ستون‌های مجزا در
+        # تخصیص سراسری دارند؛ مازاد/کمبود جداگانه گزارش می‌شود.
+        for pb in product.bom.all():
             part = pb.part
             L, W = _part_dims(part)
             if not L or not W:
                 continue
-            pn = _bom_panel(part, i)
-            candidates.append(pn)
-            entries.append((i, part))
+            try:
+                qty = max(1, int(pb.quantity))
+            except (TypeError, ValueError):
+                qty = 1
+            for k in range(qty):
+                pn = _bom_panel(part, len(entries))
+                pn.cand_key = f'bom:{part.pk}#{k}'
+                candidates.append(pn)
+                entries.append((len(entries), part))
     for pn in candidates:
         if not getattr(pn, 'cand_key', ''):
             pn.cand_key = pn.file_id or f'bom:{getattr(pn.part, "pk", 0)}'
@@ -350,7 +442,7 @@ def generate_from_model(product, obj_text: str = '',
     align = None
     align_report = {'ok': False, 'reason': 'مرجعی برای تراز نیست'}
     if archive_mode:
-        align, align_report = _extent_alignment(model_bounds, an)
+        align, align_report = _extent_alignment(model_bounds, an, comp_infos)
     else:
         align, align_report = _heuristic_alignment(comp_infos)
         if align is None:
@@ -382,7 +474,7 @@ def generate_from_model(product, obj_text: str = '',
         score_rows.append(row)
 
     cand_dicts = [{'id': pn.cand_key} for pn in candidates]
-    result, ov_report, sigs = _assign_with_overrides(
+    result, ov_report, sigs, uids = _assign_with_overrides(
         score_rows, comp_infos, cand_dicts, overrides or [])
     pair_cand = {i: j for i, j, _s in result['pairs']}
     matched_cols = set(pair_cand.values())
@@ -440,15 +532,32 @@ def generate_from_model(product, obj_text: str = '',
             pn.holes = _mesh_holes_to_arc(info, pn, P, frame, orient['d4'])
             pn.holes_from_mesh = True
 
-    # پنل‌های BOM-تنهای تطبیق‌خورده وارد صحنه می‌شوند (قطعه در نقشه می‌آید) —
-    # فقط وقتی فریم مدل معتبر است (در حالت جدا، فاقد جای‌گذاری‌اند)
-    if archive_mode and use_model_frames:
-        for j in sorted(matched_cols):
+    gen_notes = []          # یادداشت‌های قابل‌فهم برای گزارش (§۵)
+    missing_panels = []      # کپی‌های BOM بدون تصویر در مدل (§۳)
+
+    # پنل‌های BOM-تنها: تطبیق‌خورده وارد صحنه می‌شوند (فریم مدل معتبر)؛
+    # کپی‌های بی‌تصویر «مفقود» گزارش و به‌صورت پیشنهادیِ loose وارد می‌شوند
+    # — در حالت جدا (exploded) جای‌گذاری از مدل بی‌اعتبار است → فقط گزارش
+    if archive_mode:
+        from product.drill_archive import _loose_frame as _lf
+        for j in sorted(set(list(matched_cols)
+                            + [jj for jj in range(len(candidates))
+                               if getattr(candidates[jj], 'cand_key', '')
+                               .startswith('bom:')])):
             pn = candidates[j]
             if not getattr(pn, 'cand_key', '').startswith('bom:'):
                 continue
-            if pn not in panels:
-                panels.append(pn)
+            if j in matched_cols:
+                if use_model_frames and pn not in panels:
+                    panels.append(pn)
+            else:
+                missing_panels.append(pn)
+                if use_model_frames and pn.frame is None:
+                    _lf(pn, float(an['W']), float(an['H']),
+                        float(an['D']))
+                    if pn not in panels:
+                        panels.append(pn)
+                        pn.missing_from_model = True
 
     if archive_mode:
         # اتصال‌ها با فریم‌های تازه (موقعیت واقعی مدل) دوباره ساخته می‌شوند
@@ -464,7 +573,11 @@ def generate_from_model(product, obj_text: str = '',
             _body_dims, _loose_frame, build_connections, detect_roles)
         from collections import Counter
         from product.drill_archive import fa_num
-        panels = list(candidates)      # پنل‌های تطبیق‌خورده از BOM
+        panels = list(candidates)      # کپی‌های BOM (تطبیق‌یافته + مانده)
+        # کپی‌های بی‌تصویر: نمونهٔ مفقود از مدل — پیشنهادی، نه فرض
+        for j, pn in enumerate(candidates):
+            if j not in matched_cols:
+                pn.missing_from_model = True
         for info in comp_infos:
             ci = info['index']
             if pair_cand.get(ci) is not None:
@@ -497,14 +610,24 @@ def generate_from_model(product, obj_text: str = '',
                 else f'{base} {fa_num(seen[base])}'
             pn.label = pn.name
         H, D, T, IW, W = _body_dims(panels)
-        # W/H/D از خود مدل (frames) — سازگار با لنگرهای side
+        # W/H/D از گسترهٔ «ترازشده» (سخت‌سازی §۴): جهت محورها پس از تراز
+        # عوض شده باشد، ابعاد اولیهٔ مدل دیگر ملاک نیست — مبنای لنگرهای
+        # side و بدنه، هندسهٔ تبدیل‌شده به دستگاه استاندارد موتور است.
+        aligned_bounds = _model_bounds(comp_infos, P, t) \
+            if (P is not None) else model_bounds
+        # کپی‌های بی‌تصویر (فریم None) — جای‌گذاری loose پیشنهادی؛ بدون
+        # این، سند قابل ساخت نیست و گزینه‌ای جز فرض جای‌گذاری نداریم —
+        # وضعیت نمونه proposed می‌ماند (پیش از تولید باید تأیید شود)
+        for pn in panels:
+            if pn.frame is None:
+                _loose_frame(pn, W, H, D)
         an = {
             'files': [], 'panels': panels, 'entries': entries,
             'left_files': [], 'left_parts': [], 'thin_parts': [],
             'version_notes': [], 'ownership': None,
-            'W': float(round(model_bounds['size'][0], 1)),
-            'H': float(round(model_bounds['size'][1], 1)),
-            'D': float(round(model_bounds['size'][2], 1)),
+            'W': float(round(aligned_bounds['size'][0], 1)),
+            'H': float(round(aligned_bounds['size'][1], 1)),
+            'D': float(round(aligned_bounds['size'][2], 1)),
             'T': T, 'IW': IW, 'openings': [],
             'conns': None, 'open_channels': None,
             'lonely_rows': None, 'free_rows': None,
@@ -513,6 +636,18 @@ def generate_from_model(product, obj_text: str = '',
             panels)
         an.update(conns=conns, open_channels=open_channels,
                   lonely_rows=lonely_rows, free_rows=free_rows)
+        missing_panels = [pn for pn in candidates
+                          if getattr(pn, 'missing_from_model', False)]
+
+    if missing_panels:
+        gen_notes.append(
+            f'{len(missing_panels)} نمونه از ردیف‌های BOM در مدل '
+            'سه‌بعدی دیده نشد — به‌عنوان نمونهٔ پیشنهادیِ بدون تصویر '
+            'وارد نقشه می‌شوند؛ تعداد مدل با quantity هم‌خوان نیست')
+        for pn in missing_panels:
+            gen_notes.append(
+                f'قطعهٔ «{pn.part_name}» ({getattr(pn.part, "pk", "?")}) '
+                'کمبود نمونه دارد')
 
     # ── گراف مونتاژ (§۵) از اتصال‌های بازسازی‌شده ────────────────────
     graph = _graph_from_conns(an, origin='model' if use_model_frames
@@ -529,6 +664,11 @@ def generate_from_model(product, obj_text: str = '',
                                               panel_map=panel_map)
     # سوراخ‌های مش (بدون فایل scx) هرگز خودکار تأیید نمی‌شوند (§۶)
     _demote_mesh_holes(doc, an, panel_map)
+    # سوراخ‌های مستقل هر نمونه (§۳): کپی‌های هم‌Part با الگوی سوراخِ
+    # متفاوت در مش → بازنویسی مختصات روی همان نمونه
+    _apply_instance_hole_overrides(doc, an, panel_map, gen_notes)
+    # نمونه‌های مفقود از مدل → وضعیت proposed (تأیید انسانی لازم)
+    _mark_missing_copies_proposed(doc, panel_map, missing_panels)
 
     # پارامتری‌سازی (فاز ۳ — همان موتور، بدون بازنویسی)
     from geometry.core.parametrize import parametrize_blueprint
@@ -575,7 +715,25 @@ def generate_from_model(product, obj_text: str = '',
                       'source': ('model' if not archive_mode
                                  else 'archive')},
         'model_bounds_mm': model_bounds['size'],
-        'world_alignment': {**align_report, 'applied': True},
+        'aligned_bounds_mm': (_model_bounds(comp_infos, P, t)['size']
+                              if P is not None else model_bounds['size']),
+        'world_alignment': _alignment_report(
+            True, align, align_report,
+            ('چیدمان آرشیو ملاک جای‌گذاری شد — گسترهٔ مدل با ابعاد '
+             'بدنهٔ آرشیو هم‌خوان نبود (مدل جدا/ناهم‌خوان)'
+             if archive_mode and not use_model_frames else None),
+            {'lo': model_bounds['lo'], 'size': model_bounds['size']},
+            {'size': (_model_bounds(comp_infos, P, t)['size']
+                      if P is not None else model_bounds['size'])}),
+        'bom_missing': [
+            {'file': pn.cand_key, 'name': pn.part_name,
+             'part_id': getattr(pn.part, 'pk', None)}
+            for pn in missing_panels],
+        'model_extra_components': [
+            {'comp': info['id'], 'dims': info['feat']['dims_mm']}
+            for info in comp_infos
+            if info['index'] in result['unassigned'] and not archive_mode],
+        'notes': gen_notes,
         'exploded': exploded,
         'frame_notes': frame_notes,
         'position_drift_mm': (round(sum(drifts) / len(drifts), 1)
@@ -635,8 +793,101 @@ def _demote_mesh_holes(doc, an, panel_map):
     return n
 
 
+def _apply_instance_hole_overrides(doc, an, panel_map, gen_notes):
+    """سوراخ‌های مستقل هر نمونه (سخت‌سازی §۳).
+
+    کپی‌های یک Part (quantity>1) هندسهٔ مش‌شان می‌تواند متفاوت باشد
+    (مثلاً قرینه). Part پایه سوراخ‌های «نخستین» پنل را می‌گیرد؛ برای هر
+    نمونهٔ دیگر، مختصات x/y متفاوت به‌صورت بازنویسی سطح همان نمونه
+    (hole_rules) نوشته می‌شود — هندسه (قطر/عمق) مال Part می‌ماند.
+    ناهم‌خوانی شمار سوراخ گزارش می‌شود؛ حدس زده نمی‌شود."""
+    part_docs = {p['id']: p for p in doc.get('parts') or []}
+    panels_by_pid = {}
+    for pn in an.get('panels') or []:
+        pid, iid = panel_map.get(id(pn), (None, None))
+        if pid:
+            panels_by_pid.setdefault(pid, []).append((iid, pn))
+    for pid, pd in part_docs.items():
+        insts = pd.get('instances') or []
+        if len(insts) < 2 or not pd.get('holes'):
+            continue
+        for iid, pn in panels_by_pid.get(pid, []):
+            it = next((x for x in insts if x.get('id') == iid), None)
+            if it is None:
+                continue
+            own = list(pn.holes or [])
+            base = pd['holes']
+            if len(own) != len(base):
+                gen_notes.append(
+                    f"قطعهٔ {pd.get('name') or pid} نمونهٔ {iid}: "
+                    f'{len(own)} سوراخ در مش اما Part {len(base)} سوراخ '
+                    'دارد — تطبیق تک‌به‌تک ممکن نیست؛ سوراخ‌های این نمونه '
+                    'بازبینی دستی می‌خواهد')
+                continue
+            rules = it.setdefault('hole_rules', {})
+            for k, (bh, oh) in enumerate(zip(base, own), 1):
+                if not isinstance(bh, dict):
+                    continue
+                try:
+                    bx, by = float(bh.get('x')), float(bh.get('y'))
+                    ox, oy = float(oh.x), float(oh.y)
+                except (TypeError, ValueError):
+                    continue
+                if abs(bx - ox) > 0.05 or abs(by - oy) > 0.05:
+                    rules[bh.get('k') or f'h{k}'] = {
+                        'rule': bh.get('rule') or 'fixed',
+                        'ref': dict(bh.get('ref') or {}),
+                        'x': round(ox, 2), 'y': round(oy, 2),
+                        'origin': 'auto', 'tag': 'instance-holes',
+                    }
+
+
+def _mark_missing_copies_proposed(doc, panel_map, missing_panels):
+    """نمونه‌های BOM بدون تصویر در مدل → status=proposed (§۳).
+
+    قطعه ممکن است به‌خاطر عضویت BOM تأیید شده باشد؛ نمونهٔ مفقود
+    جای‌گذاری loose دارد و تا تأیید طراح قطعی نمی‌شود."""
+    part_docs = {p['id']: p for p in doc.get('parts') or []}
+    marked = 0
+    for pn in missing_panels or []:
+        pid, iid = panel_map.get(id(pn), (None, None))
+        pd = part_docs.get(pid)
+        if pd is None or iid is None:
+            continue
+        it = next((x for x in pd.get('instances') or []
+                   if x.get('id') == iid), None)
+        if it is not None and it.get('status') != 'approved':
+            it['status'] = 'proposed'
+            it.setdefault('origin', 'auto')
+            marked += 1
+    return marked
+
+
+def _alignment_report(att, align, align_report, fallback_reason,
+                      original_bounds, transformed_bounds):
+    """گزارش صادقانهٔ تراز (سخت‌سازی §۵) — منعکس‌کنندهٔ نتیجهٔ واقعی.
+
+    applied=True فقط وقتی تبدیل واقعاً روی فریم‌ها اعمال شده؛ بازگشت به
+    چیدمان آرشیو هرگز «تراز موفق» گزارش نمی‌شود — fallback صریح است."""
+    ok = bool(align is not None and (align_report or {}).get('ok'))
+    return {
+        'attempted': bool(att),
+        'applied': ok,
+        'success': ok,
+        'method': (align_report or {}).get('method') if ok else None,
+        'source_coordinate_system': 'model',
+        'target_coordinate_system': 'engine',
+        'original_bounds': original_bounds,
+        'transformed_bounds': transformed_bounds,
+        'residual_error': (align_report or {}).get('residual_mm'),
+        'fallback_used': bool(fallback_reason),
+        'fallback_reason': fallback_reason,
+        'detail': align_report,
+    }
+
+
 def _matched_entry(info, pn, ci, j, score_rows, frame_src,
-                   drift_mm=None, orient=None, top_cands=None):
+                   drift_mm=None, orient=None, top_cands=None, uid=None):
     return {
         'comp': info['id'],
         'file': getattr(pn, 'cand_key', '') or None,
@@ -649,6 +900,7 @@ def _matched_entry(info, pn, ci, j, score_rows, frame_src,
         'frame': frame_src,                   # model | archive | none
         'drift_mm': drift_mm,
         'sig': matching_mod.component_signature(info['feat'], info['holes']),
+        'uid': uid or matching_mod.component_uid(info),
         'candidates': [{'file': k, 'name': n, 'score': round(s, 4)}
                        for s, k, n in (top_cands or [])],
     }

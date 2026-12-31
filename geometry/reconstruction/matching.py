@@ -297,6 +297,29 @@ def component_signature(feat: dict, holes: list) -> str:
             + '|P' + ';'.join(f'{a}~{b}~{c}' for a, b, c in pair))
 
 
+def component_uid(info: dict) -> str:
+    """شناسهٔ پایدار «نمونه» — متمایز از امضای هندسی (سخت‌سازی §۲).
+
+    امضا (component_signature) هندسه را توصیف می‌کند و برای قطعات
+    تکراری/قرینه یکی است؛ uid علاوه بر آن «جای‌گاه مؤلفه در خود مدل»
+    (bbox در دستگاه مختصات فایل) را وارد هش می‌کند — پس:
+    - با تغییر نام گروه‌ها یا ترتیب Meshها عوض نمی‌شود؛
+    - دو قطعهٔ هم‌امضا در جاهای مختلف مدل، uidهای متفاوت می‌گیرند؛
+    - اگر قطعه در فایل بعدی جابه‌جا شده باشد، uid عوض می‌شود و Override
+      «قابل اعمال نیست» گزارش می‌شود — نه اینکه روی قطعهٔ اشتباه بنشیند.
+
+    info = comp_info خط لوله (feat/holes) — وابسته به هیچ نامی نیست."""
+    import hashlib
+    sig = component_signature(info['feat'], info['holes'])
+    bbox = (info['feat'] or {}).get('bbox') or {}
+    lo = [round(float(v), 1) for v in (bbox.get('lo') or (0, 0, 0))]
+    hi = [round(float(v), 1) for v in (bbox.get('hi') or (0, 0, 0))]
+    payload = '|'.join([sig,
+                        ','.join(f'{v:g}' for v in lo),
+                        ','.join(f'{v:g}' for v in hi)])
+    return 'u' + hashlib.sha1(payload.encode()).hexdigest()[:16]
+
+
 def compare_component_cut(feat: dict, cut_shape: dict) -> dict:
     """تطبیق ابعادی با ردیف CUT/BOM (§۷-ب) — تلورانس مستند."""
     dims = sorted((float(cut_shape['length']), float(cut_shape['width'])),
