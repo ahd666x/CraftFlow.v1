@@ -26,7 +26,7 @@ import math
 from . import assignment as assignment_mod
 from . import matching as matching_mod
 from . import meshio, segment as segment_mod
-from .assembly import reconstruct as reconstruct_assembly
+from .assembly import build_assembly_graph, reconstruct as reconstruct_assembly
 from .features import features as compute_features
 from .holes import detect_holes
 
@@ -69,15 +69,27 @@ def _apply_m(m, p):
     return [sum(m[r][k] * p[k] for k in range(3)) for r in range(3)]
 
 
-def estimate_world_alignment(comp_infos, instances):
+def _comp_center(info):
+    """مرکز قابل‌اتکای مؤلفه — مرکز OBB یا میانگین رئوس.
+
+    میانگین رئوس با تراکم رئوس دور سوراخ‌ها سوگیرانه است؛ مرکز OBB
+    مرکز هندسی واقعی تخته است (در تست مصنوعی اختلاف تا ~۲۰۰میلی)."""
+    obb = (info['feat'].get('obb') or {})
+    return obb.get('origin') or info['feat']['centroid']
+
+
+def estimate_world_alignment(comp_infos, instances, proper_only=False):
     """مراکز مؤلفه‌های OBJ → جهان موتور؛ خروجی (تبدیل، گزارش).
 
     تبدیل = (P، t): q = P·p + t. لنگر = جفت مؤلفه↔نمونه هم‌بعد؛ برای هر
     چینش محور، انتقال از لنگر و نمره از فاصلهٔ تخصیص مراکز همهٔ
-    مؤلفه‌ها به نمونه‌ها (مجارستانی) می‌آید. مقیاس=۱ (mm)."""
+    مؤلفه‌ها به نمونه‌ها (مجارستانی) می‌آید. مقیاس=۱ (mm). مرکز مؤلفه =
+    مرکز OBB — سوگیریِ میانگین رئوس را ندارد.
+    proper_only=True فقط چرخش‌های راست‌دست (det=+1) را می‌آزماید — برای
+    مولد نقشه که آینه‌کردن مدل هرگز درست نیست (چیرالیتی مدل واقعی است)."""
     import math as _m
     from .assignment import hungarian
-    comps = [i for i in comp_infos if i['feat']['centroid']]
+    comps = [i for i in comp_infos if _comp_center(i)]
     if not comps or not instances:
         return None, {'ok': False, 'reason': 'مؤلفه/نمونه‌ای برای تراز نیست'}
     inst_pos = [i['pos'] for i in instances]
@@ -98,9 +110,9 @@ def estimate_world_alignment(comp_infos, instances):
         return None, {'ok': False, 'reason': 'هیچ جفت هم‌بعدی برای لنگر نیست'}
 
     def assignment_cost(P, t):
-        rows = [[_m.dist([P[r][0] * c['feat']['centroid'][0]
-                          + P[r][1] * c['feat']['centroid'][1]
-                          + P[r][2] * c['feat']['centroid'][2] + t[r]
+        rows = [[_m.dist([P[r][0] * _comp_center(c)[0]
+                          + P[r][1] * _comp_center(c)[1]
+                          + P[r][2] * _comp_center(c)[2] + t[r]
                           for r in range(3)], ip)
                  for ip in inst_pos] for c in comps]
         size = max(len(rows), len(inst_pos))
@@ -119,17 +131,22 @@ def estimate_world_alignment(comp_infos, instances):
     def cheap_score(P, t):
         s = 0.0
         for c in comps:
-            q = [P[r][0] * c['feat']['centroid'][0]
-                 + P[r][1] * c['feat']['centroid'][1]
-                 + P[r][2] * c['feat']['centroid'][2] + t[r]
+            q = [P[r][0] * _comp_center(c)[0]
+                 + P[r][1] * _comp_center(c)[1]
+                 + P[r][2] * _comp_center(c)[2] + t[r]
                  for r in range(3)]
             s += min(_m.dist(q, ip) for ip in inst_pos)
         return s / len(comps)
 
     best = None
-    for P in _signed_permutations():
+    for P in (_signed_permutations() if not proper_only
+              else [m for m in _signed_permutations()
+                    if (m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
+                        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
+                        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]))
+                    > 0]):
         for ci, j in anchors:
-            c0 = comps[ci]['feat']['centroid']
+            c0 = _comp_center(comps[ci])
             m0 = inst_pos[j]
             t = [m0[r] - _apply_m(P, c0)[r] for r in range(3)]
             score = cheap_score(P, t)
@@ -143,9 +160,77 @@ def estimate_world_alignment(comp_infos, instances):
         'n_anchors': len(anchors)}
 
 
+def _extract_mesh_components(obj_text: str, glb_data: bytes,
+                             dxf_text: str) -> tuple:
+    """مرحلهٔ مشترک خط لولهٔ هندسی: تجزیهٔ OBJ/GLB/DXF + تفکیک مؤلفه‌ها +
+    ویژگی‌ها + سوراخ‌ها + دایره‌های polyline.
+
+    خروجی: (comp_infos، فرمت، یادداشت مقیاس، گزارش تجزیه، یادداشت‌های
+    تفکیک+دایره). هر comp_info = {'id','index','groups','feat','holes',
+    'hole_notes','has_hole_geometry','component'} — مبنای مشترک تحلیل
+    نقشهٔ موجود (service.analyze_visual_geometry) و مولد نقشه از مدل
+    (blueprint_gen.generate_from_model)."""
+    has_obj = bool(obj_text and obj_text.strip())
+    has_glb = bool(glb_data)
+    has_dxf = bool(dxf_text and dxf_text.strip())
+    if sum(1 for x in (has_obj, has_glb, has_dxf) if x) != 1:
+        raise GeometricImportError(
+            'دقیقاً یکی از فایل‌های OBJ، GLB یا DXF لازم است')
+    if has_glb:
+        if len(glb_data) > MAX_GLB_BYTES:
+            raise GeometricImportError(
+                f'فایل GLB بزرگ‌تر از سقف {MAX_GLB_BYTES // 1024}KB است')
+        parsed = meshio.parse_glb(glb_data)
+        fmt = 'glb'
+    elif has_dxf:
+        if len(dxf_text.encode('utf-8')) > MAX_DXF_BYTES:
+            raise GeometricImportError(
+                f'فایل DXF بزرگ‌تر از سقف {MAX_DXF_BYTES // 1024}KB است')
+        parsed = meshio.parse_dxf(dxf_text)
+        fmt = 'dxf'
+    else:
+        if not isinstance(obj_text, str) or not obj_text.strip():
+            raise GeometricImportError('متن فایل OBJ خالی است')
+        if len(obj_text.encode('utf-8')) > MAX_OBJ_BYTES:
+            raise GeometricImportError(
+                f'فایل OBJ بزرگ‌تر از سقف {MAX_OBJ_BYTES // 1024}KB است')
+        parsed = meshio.parse_obj(obj_text)
+        fmt = 'obj'
+
+    scale_note = _normalize_scale(parsed['components'])
+    segmented = segment_mod.segment(parsed)
+    components = segmented['components']
+    if not components:
+        raise GeometricImportError('در فایل هیچ مؤلفهٔ مش‌داری نیست')
+
+    # ویژگی‌ها + سوراخ‌های هر مؤلفهٔ فیزیکی
+    comp_infos = []
+    for ci, comp in enumerate(components):
+        feat = compute_features(comp)
+        hd = detect_holes(comp, feat)
+        comp_infos.append({
+            'id': f'c{ci}', 'index': ci,
+            'groups': comp.get('groups') or [],
+            'feat': feat, 'holes': hd['holes'], 'hole_notes': hd['notes'],
+            'has_hole_geometry': hd['has_hole_geometry'],
+            'component': comp,
+        })
+    # دایره‌های دوبعدی (سوراخ ABF به‌شکل polyline) → قطعهٔ میزبان
+    circle_notes, comp_infos = _attach_polyline_circles(comp_infos)
+    # حامل‌های فقط-دایره حذف شدند → شماره‌گذاری ردیف‌ها تازه می‌شود؛
+    # ماتریس نمره/تخصیص/مونتاژ همه با همین شماره‌ها کار می‌کنند
+    for row, info in enumerate(comp_infos):
+        info['index'] = row
+    for info in comp_infos:
+        if info['holes']:
+            info['has_hole_geometry'] = True
+    segment_notes = (segmented['parse_report'].get('segment_notes')
+                     or []) + circle_notes
+    return comp_infos, fmt, scale_note, parsed['parse_report'], segment_notes
+
+
 class _DimOnlyPanel:
     """شبیهٔ ArcPanel برای نمونه‌های بدون فایل SCX — فقط ابعاد."""
-
     def __init__(self, inst):
         self.file_id = (inst.get('source') or {}).get('file') or ''
         self.length = float(inst.get('L') or 0)
@@ -282,70 +367,89 @@ def _attach_polyline_circles(comp_infos: list) -> list:
     return notes, [i for i in comp_infos if i['id'] not in carriers]
 
 
+def _assign_with_overrides(score_rows, comp_infos, instances, overrides):
+    """تخصیص بهینهٔ سراسری + جفت‌های اجباری کاربر (§۷ مأموریت).
+
+    Override بر اساس «امضای هندسی» مؤلفه پین می‌شود — مستقل از نام
+    گروه‌ها و ترتیب مؤلفه‌ها؛ سطر/ستونِ پین‌شده از ماتریس خارج می‌شود تا
+    مجارستانی روی بقیهٔ آزاد بهینه بماند. جفت پین‌شده آستانهٔ پذیرش
+    را دور می‌زند (تصمیم صریح کاربر است) ولی در گزارش «override»
+    علامت می‌خورد تا صادقانه دیده شود.
+    خروجی: (نتیجهٔ تخصیص کامل، گزارش applied/ignored، امضاهای مؤلفه‌ها)."""
+    n_comp = len(comp_infos)
+    n_inst = len(instances)
+    sigs = [matching_mod.component_signature(i['feat'], i['holes'])
+            for i in comp_infos]
+    if not score_rows:
+        empty = {'pairs': [], 'unassigned': [], 'ambiguous': [],
+                 'total': 0.0}
+        return empty, {'applied': [], 'ignored': [], 'n_pinned': 0}, sigs
+    inst_cols = {inst['id']: k for k, inst in enumerate(instances)}
+    pinned, applied, ignored = [], [], []
+    drop_rows, drop_cols = set(), set()
+    for o in overrides or []:
+        sig = str(o.get('sig') or '')
+        target = o.get('inst') or o.get('target')
+        rows = [r for r in range(n_comp)
+                if sigs[r] == sig and r not in drop_rows]
+        col = inst_cols.get(target)
+        if rows and col is not None and col not in drop_cols:
+            pinned.append((rows[0], col))
+            drop_rows.add(rows[0])
+            drop_cols.add(col)
+            applied.append({'sig': sig, 'inst': target})
+        else:
+            ignored.append({'sig': sig, 'target': target,
+                            'reason': 'امضای هندسی در مدل نیست یا هدف '
+                                      'نامعتبر/تکراری است'})
+    keep_rows = [r for r in range(n_comp) if r not in drop_rows]
+    keep_cols = [c for c in range(n_inst) if c not in drop_cols]
+    sub = [[score_rows[r][c] for c in keep_cols] for r in keep_rows]
+    sub_result = assignment_mod.assign_optimal(sub)
+    row_of = {sr: r for sr, r in enumerate(keep_rows)}
+    col_of = {sc: c for sc, c in enumerate(keep_cols)}
+    pairs = [(row_of[i], col_of[j], s) for i, j, s in sub_result['pairs']]
+    unassigned = [row_of[i] for i in sub_result['unassigned']]
+    ambiguous = []
+    for a in sub_result['ambiguous']:
+        a2 = dict(a)
+        a2['component'] = row_of[a['component']]
+        if a.get('instance') in col_of:
+            a2['instance'] = col_of[a['instance']]
+        ambiguous.append(a2)
+    for r, c in pinned:
+        pairs.append((r, c, score_rows[r][c]))
+    total = round(sum(p[2] for p in pairs), 4)
+    return ({'pairs': pairs, 'unassigned': unassigned,
+             'ambiguous': ambiguous, 'total': total},
+            {'applied': applied, 'ignored': ignored,
+             'n_pinned': len(pinned),
+             'pinned': [{'comp_row': r, 'inst_col': c,
+                         'comp': f'c{r}',
+                         'inst': instances[c]['id'] if instances else None}
+                        for r, c in pinned]},
+            sigs)
+
+
 def analyze_visual_geometry(product, obj_text: str = '',
                             glb_data: bytes = b'',
                             dxf_text: str = '',
-                            user=None) -> dict:
-    """خط لولهٔ کامل تحلیل هندسی → پیشنهاد (هیچ بازنگری‌ای تغییر نمی‌کند)."""
+                            user=None,
+                            overrides: list | None = None) -> dict:
+    """خط لولهٔ کامل تحلیل هندسی → پیشنهاد (هیچ بازنگری‌ای تغییر نمی‌کند).
+
+    overrides (§۷ مأموریت — اصلاح کاربر): [{'sig': امضای هندسی مؤلفه,
+    'inst': شناسهٔ نمونه}] — جفت‌های اجباری پیش از تخصیص سراسری پین
+    می‌شوند؛ امضا هندسی است نه شمارهٔ ردیف، پس با تغییر ترتیب گروه‌ها
+    یا اجرای مجدد تشخیص، اصلاح کاربر از بین نمی‌رود. Overrideهای اعمال
+    و نادیده‌شده در پیشنهاد و در visual_map ذخیره می‌شوند."""
     from geometry.models import ProductDefinition
     from geometry.services import approved_revision, draft_revision
     from geometry.core.solve import solve
     from geometry.visual import _wireframe
 
-    has_obj = bool(obj_text and obj_text.strip())
-    has_glb = bool(glb_data)
-    has_dxf = bool(dxf_text and dxf_text.strip())
-    if sum(1 for x in (has_obj, has_glb, has_dxf) if x) != 1:
-        raise GeometricImportError(
-            'دقیقاً یکی از فایل‌های OBJ، GLB یا DXF لازم است')
-    if has_glb:
-        if len(glb_data) > MAX_GLB_BYTES:
-            raise GeometricImportError(
-                f'فایل GLB بزرگ‌تر از سقف {MAX_GLB_BYTES // 1024}KB است')
-        parsed = meshio.parse_glb(glb_data)
-        fmt = 'glb'
-    elif has_dxf:
-        if len(dxf_text.encode('utf-8')) > MAX_DXF_BYTES:
-            raise GeometricImportError(
-                f'فایل DXF بزرگ‌تر از سقف {MAX_DXF_BYTES // 1024}KB است')
-        parsed = meshio.parse_dxf(dxf_text)
-        fmt = 'dxf'
-    else:
-        if not isinstance(obj_text, str) or not obj_text.strip():
-            raise GeometricImportError('متن فایل OBJ خالی است')
-        if len(obj_text.encode('utf-8')) > MAX_OBJ_BYTES:
-            raise GeometricImportError(
-                f'فایل OBJ بزرگ‌تر از سقف {MAX_OBJ_BYTES // 1024}KB است')
-        parsed = meshio.parse_obj(obj_text)
-        fmt = 'obj'
-
-    scale_note = _normalize_scale(parsed['components'])
-    segmented = segment_mod.segment(parsed)
-    components = segmented['components']
-    if not components:
-        raise GeometricImportError('در فایل هیچ مؤلفهٔ مش‌داری نیست')
-
-    # ویژگی‌ها + سوراخ‌های هر مؤلفهٔ فیزیکی
-    comp_infos = []
-    for ci, comp in enumerate(components):
-        feat = compute_features(comp)
-        hd = detect_holes(comp, feat)
-        comp_infos.append({
-            'id': f'c{ci}', 'index': ci,
-            'groups': comp.get('groups') or [],
-            'feat': feat, 'holes': hd['holes'], 'hole_notes': hd['notes'],
-            'has_hole_geometry': hd['has_hole_geometry'],
-            'component': comp,
-        })
-    # دایره‌های دوبعدی (سوراخ ABF به‌شکل polyline) → قطعهٔ میزبان
-    circle_notes, comp_infos = _attach_polyline_circles(comp_infos)
-    # حامل‌های فقط-دایره حذف شدند → شماره‌گذاری ردیف‌ها تازه می‌شود؛
-    # ماتریس نمره/تخصیص/مونتاژ همه با همین شماره‌ها کار می‌کنند
-    for row, info in enumerate(comp_infos):
-        info['index'] = row
-    for info in comp_infos:
-        if info['holes']:
-            info['has_hole_geometry'] = True
+    comp_infos, fmt, scale_note, parse_report, segment_notes = \
+        _extract_mesh_components(obj_text, glb_data, dxf_text)
 
     # نمونه‌های موتور — بازنگری در حال نمایش (پیش‌نویس اگر هست)
     rev = draft_revision(product) or approved_revision(product)
@@ -397,8 +501,28 @@ def analyze_visual_geometry(product, obj_text: str = '',
                 centroid=info.get('centroid_engine'))
             row.append(res['score'])
         score_rows.append(row)
-    result = assignment_mod.assign_optimal(score_rows)
+
+    # Override کاربر (§۷): جفت‌های اجباری پیش از تخصیص پین می‌شوند؛
+    # ذخیره‌شده‌های قبلی visual_map با ورودی تازه ادغام می‌شوند تا اصلاح
+    # با اجرای مجدد تشخیص از بین نرود
+    from geometry.models import ProductDefinition as _PD
+    _defn = getattr(product, 'geometry_def', None)
+    stored_ovs = []
+    if _defn is not None:
+        stored_ovs = ((_defn.visual_map or {}).get('geometric')
+                      or {}).get('overrides') or []
+    merged_ovs = {str(o.get('sig')): o for o in stored_ovs
+                  if isinstance(o, dict) and o.get('sig')}
+    for o in overrides or []:
+        if isinstance(o, dict) and o.get('sig'):
+            merged_ovs[str(o['sig'])] = o
+    merged_ovs = list(merged_ovs.values())
+
+    result, ov_report, sigs = _assign_with_overrides(
+        score_rows, comp_infos, instances, merged_ovs)
     inst_by_idx = instances
+    pinned_pairs = {(p['comp_row'], p['inst_col'])
+                    for p in ov_report['pinned']}
     pair_inst = {i: j for i, j, _ in result['pairs']}
     ambiguous_by_comp = {a['component']: a for a in result['ambiguous']}
 
@@ -426,6 +550,7 @@ def analyze_visual_geometry(product, obj_text: str = '',
             'hole_notes': [n for n in info['hole_notes']
                           if not (info['holes'] and n.startswith(
                               'هیچ هندسهٔ سوراخ‌کاری در مش'))],
+            'sig': sigs[info['index']],
         }
         wire = _wireframe(info['component']['vertices'],
                           info['component']['faces'])
@@ -457,6 +582,7 @@ def analyze_visual_geometry(product, obj_text: str = '',
                 'reasons': cmp_res['reasons'],
                 'd4': cmp_res['d4'],
                 'n_holes_matched': cmp_res['n_holes_matched'],
+                'override': (ci, matched_j) in pinned_pairs,
                 'candidates': [
                     {'inst': t[1]['id'], 'name': t[1]['name'],
                      'score': round(t[0], 4)} for t in top],
@@ -471,6 +597,14 @@ def analyze_visual_geometry(product, obj_text: str = '',
         comp_holes,
         [(i, instances[j]['id'], s) for i, j, s in result['pairs']],
         solved.get('joints') or [])
+    # گراف مونتاژ (§۵ مأموریت): node = نمونه، edge = رابطهٔ اتصال با
+    # سوراخ‌ها/نوع/جهت/موقعیت/فاصله/اطمینان/منشأ — همه «پیشنهاد»
+    inst_labels = {i['id']: {'name': i['name'], 'part': i['part'],
+                             'role': i.get('role')}
+                   for i in instances}
+    assembly_graph = build_assembly_graph(
+        comp_holes, result['pairs'], solved.get('joints') or [],
+        inst_labels)
 
     matched_ids = {c['match'].get('inst') for c in comp_out
                    if c['match']['status'] != 'unmatched'}
@@ -497,9 +631,8 @@ def analyze_visual_geometry(product, obj_text: str = '',
         'revision': rev.number,
         'imported_by': getattr(user, 'username', None),
         'scale_note': scale_note,
-        'parse_report': parsed['parse_report'],
-        'segment_notes': (segmented['parse_report'].get('segment_notes')
-                          or []) + circle_notes,
+        'parse_report': parse_report,
+        'segment_notes': segment_notes,
         'world_alignment': {**align_report,
                              'applied': align is not None},
         'ownership': ownership_report,
@@ -512,6 +645,12 @@ def analyze_visual_geometry(product, obj_text: str = '',
             'n_ambiguous': len(result['ambiguous']),
         },
         'assembly': assembly,
+        'assembly_graph': assembly_graph,
+        'overrides': merged_ovs,
+        'override_report': {
+            'applied': ov_report['applied'], 'ignored': ov_report['ignored'],
+            'n_pinned': ov_report['n_pinned'],
+        },
         'missing': missing,
         'report': {
             'n_components': len(comp_out),

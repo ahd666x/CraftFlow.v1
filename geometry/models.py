@@ -17,6 +17,7 @@ from django.db import models
 
 ORIGIN_CHOICES = [
     ('bootstrap', 'ساخت خودکار از آرشیو'),
+    ('geometric', 'بازسازی پارامتریک از مدل سه‌بعدی'),
     ('manual', 'اصلاح دستی طراح'),
     ('edit', 'ویرایش نقشه'),
     ('item_ok', 'تأیید آیتم مبهم'),

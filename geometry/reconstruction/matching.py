@@ -27,8 +27,35 @@ HOLE_DEPTH_TOL_MM = 1.5   # عمق سوراخ (کور/عبوری)
 MIN_ACCEPT_SCORE = 0.55   # زیر این، کاندید قابل‌پیشنهاد نیست
 AMBIGUITY_GAP = 0.03      # اختلاف کمتر از این با رتبهٔ بعد = مبهم
 
-# وزن‌های نمرهٔ ترکیبی
-W_DIMS, W_THICK, W_HOLES, W_COUNT, W_POS = 0.34, 0.16, 0.30, 0.10, 0.10
+# وزن‌های نمرهٔ ترکیبی (§۴-د مأموریت — قابل تنظیم؛ پیش‌فرض = مقادیر
+# آزموده‌شده روی دادهٔ واقعی کارگاه). کلیدهای مجاز GEOMETRY_MATCH_WEIGHTS:
+# dims / thickness / holes / count / position — مقادیر نامعتبر نادیده
+# گرفته می‌شوند و مجموعِ وزن‌ها به ۱ نرمال می‌شود.
+_W_DEFAULTS = {'dims': 0.34, 'thickness': 0.16, 'holes': 0.30,
+               'count': 0.10, 'position': 0.10}
+_W_KEYS = ('dims', 'thickness', 'holes', 'count', 'position')
+
+
+def _weights():
+    """وزن‌های نمره — پیش‌فرض یا GEOMETRY_MATCH_WEIGHTS (نرمال‌شده)."""
+    from django.conf import settings
+    raw = dict(_W_DEFAULTS)
+    override = getattr(settings, 'GEOMETRY_MATCH_WEIGHTS', None)
+    if isinstance(override, dict):
+        for k in _W_KEYS:
+            try:
+                v = float(override[k])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if v >= 0:
+                raw[k] = v
+    total = sum(raw.values()) or 1.0
+    return {k: v / total for k, v in raw.items()}
+
+
+W_DIMS, W_THICK, W_HOLES, W_COUNT, W_POS = (
+    _W_DEFAULTS['dims'], _W_DEFAULTS['thickness'], _W_DEFAULTS['holes'],
+    _W_DEFAULTS['count'], _W_DEFAULTS['position'])
 
 # چرخش/انعکاس‌های D4 روی صفحهٔ (u, v): (su, tu, sv, tv) برای
 # [u', v'] = [su*u + tu*v, sv*u + tv*v]
@@ -218,9 +245,10 @@ def compare_component_scx(component: dict, feat: dict, holes: list,
         pos_score = 1.0 if d < 2.0 else max(0.0, 1.0 - (d - 2.0) / 200.0)
         reasons.append(f'فاصلهٔ مرکز از جایگاه نمونه: {d:.1f}mm')
 
-    score = (W_DIMS * dim_score + W_THICK * thick_score
-             + W_HOLES * hole_score + W_COUNT * count_score
-             + W_POS * pos_score)
+    w = _weights()
+    score = (w['dims'] * dim_score + w['thickness'] * thick_score
+             + w['holes'] * hole_score + w['count'] * count_score
+             + w['position'] * pos_score)
     # اگر ابعاد نگیرد، امتیاز جایگاه و سوراخِ خوب نباید قطعی کند
     if not dim_ok or not thick_ok:
         score = min(score, 0.49)
@@ -239,6 +267,34 @@ def compare_component_scx(component: dict, feat: dict, holes: list,
         'reasons': reasons,
         'panel_file': panel.file_id,
     }
+
+
+def component_signature(feat: dict, holes: list) -> str:
+    """امضای هندسی پایدار یک مؤلفه — کلید Override کاربر (§۷ مأموریت).
+
+    مستقل از نام گروه، ترتیب مؤلفه‌ها و دستگاه مختصات صادرکننده:
+    - ابعاد مرتب‌شدهٔ OBB
+    - تعداد سوراخ + قطرها
+    - چندمجموعهٔ فاصله‌های زوجی سوراخ‌ها (ناوردای چرخش/انعکاس D4)
+
+    دو مؤلفهٔ هم‌امضا از نظر هندسه قابل‌تعویض‌اند؛ Override روی یکی از
+    آن‌ها معنایش «این هندسه به این هدف» است — نه «این شمارهٔ ردیف»."""
+    dims = sorted(round(float(d), 1) for d in (feat.get('dims_mm') or []))
+    ds = [h for h in (holes or []) if h.get('type') == 'drill']
+    pts, dias = [], []
+    for h in ds:
+        lp = h.get('local_position')
+        if not lp:
+            continue
+        pts.append((round(float(lp[0]), 1), round(float(lp[1]), 1)))
+        dias.append(round(float(h.get('diameter') or 0), 1))
+    pair = sorted(
+        (dias[i], dias[j],
+         round(math.dist(pts[i], pts[j]), 1))
+        for i in range(len(pts)) for j in range(i + 1, len(pts)))
+    return ('D' + 'x'.join(str(d) for d in dims)
+            + f'|H{len(ds)}'
+            + '|P' + ';'.join(f'{a}~{b}~{c}' for a, b, c in pair))
 
 
 def compare_component_cut(feat: dict, cut_shape: dict) -> dict:
