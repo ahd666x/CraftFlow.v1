@@ -204,12 +204,30 @@
         در حالت نقشه، صحنه از سند نسخه‌دار می‌آید (یک منبع حقیقت)؛
         ویرایش اتصال‌ها از طریق بازنگری‌ها انجام می‌شود، نه ویرایشگر قدیمی.
       </div>
-      {# r74: لایهٔ نگاشت هندسهٔ ظاهری (SketchUp/OBJ) — گزارش پوشش + درِ ایمپورت #}
-      {% with vm=geometry_card.visual_map %}
+      {# r74: لایهٔ نگاشت هندسهٔ ظاهری — گزارش پوشش + درِ ایمپورت #}
+      {# §۱۲: حالت هندسی (بدون نام) + جدول مؤلفه‌ها و نمایشگر #}
+      {% with vm=geometry_card.visual_map gv=geometry_card.visual_map.geometric %}
       <div class="mt-2 pt-2 border-top small" id="geo-visual-block">
         <div class="d-flex flex-wrap align-items-center gap-2">
           <b>هندسهٔ ظاهری (SketchUp/OBJ):</b>
-          {% if vm %}
+          {% if gv %}
+          <span class="badge bg-success">هندسی: {{ gv.report.summary }}</span>
+          <span class="badge bg-secondary">بازنگری #{{ gv.revision }}</span>
+          {% if gv.report.has_hole_geometry %}
+          <span class="badge bg-info text-dark">{{ gv.report.n_holes_found }} سوراخ استخراج شد</span>
+          {% else %}
+          <span class="badge bg-warning text-dark">بدون هندسهٔ سوراخ — تطبیق سوراخ انجام نشد</span>
+          {% endif %}
+          {% if gv.report.exploded %}
+          <span class="badge bg-secondary">مدل جدا (exploded)</span>
+          {% endif %}
+          {% if gv.report.n_ambiguous %}
+          <span class="badge bg-warning text-dark">{{ gv.report.n_ambiguous }} مؤلفهٔ مبهم</span>
+          {% endif %}
+          {% if gv.report.n_unmatched %}
+          <span class="badge bg-danger">{{ gv.report.n_unmatched }} مؤلفهٔ بی‌تطبیق</span>
+          {% endif %}
+          {% elif vm and vm.report %}
           <span class="badge bg-success">{{ vm.report.summary }}</span>
           <span class="badge bg-secondary">بازنگری #{{ vm.revision }}</span>
           {% if vm.report.n_bad_drift %}
@@ -219,19 +237,106 @@
           <span class="badge bg-warning text-dark">{{ vm.report.n_weak_name_match }} تطبیق فقط-نامی</span>
           {% endif %}
           {% else %}
-          <span class="text-muted">مدل ظاهری نگاشت نشده — خروجی OBJ یا GLB از SketchUp (میلی‌متر، مبدأ گوشهٔ عقب، بدون چرخش/مقیاس) با گروه‌های
-            <code dir="ltr">cf__inst__&lt;شناسهٔ نمونه&gt;</code> بارگذاری کنید.</span>
+          <span class="text-muted">مدل ظاهری نگاشت نشده — خروجی OBJ یا GLB از SketchUp (میلی‌متر، مبدأ گوشهٔ عقب) بارگذاری کنید؛
+            حالت هندسی به نام گروه‌ها وابسته نیست (Mesh1/Untitled هم کار می‌کند).</span>
           {% endif %}
+          <select id="geo-visual-mode" class="form-select form-select-sm" style="max-width: 190px;">
+            <option value="geometry" selected>حالت هندسی (بدون نام)</option>
+            <option value="names">حالت نام‌گذاری قدیمی</option>
+          </select>
           <input type="file" id="geo-visual-file" accept=".obj,.glb,text/plain,application/octet-stream" class="form-control form-control-sm" style="max-width: 260px;">
           <button type="button" id="geo-visual-import" class="btn btn-sm btn-outline-primary">نگاشت فایل OBJ/GLB</button>
         </div>
-        {% if vm and vm.unmatched %}
+        {% if not gv and vm and vm.unmatched %}
         <div class="text-warning-emphasis mt-1">گروه‌های بی‌تطبیق:
           {% for u in vm.unmatched %}<code dir="ltr">{{ u.group|default:"(بی‌نام)" }}</code>{% if not forloop.last %}، {% endif %}{% endfor %}
         </div>
         {% endif %}
-        {% if vm and vm.missing %}
+        {% if not gv and vm and vm.missing %}
         <div class="text-secondary mt-1">نمونه‌های بی‌تصویر: {{ vm.missing|length }}</div>
+        {% endif %}
+        {% if gv %}
+        <div class="alert alert-light border py-2 px-3 mt-2 mb-1">
+          <b>پیشنهاد تطبیق هندسی</b> — نتایج «پیشنهاد» است؛ تأیید نهایی با طراح است و هیچ بازنگری تأییدشده‌ای تغییر نمی‌کند.
+          {% if gv.scale_note %}<div class="text-secondary mt-1">{{ gv.scale_note }}</div>{% endif %}
+          {% if gv.segment_notes %}
+          <div class="text-secondary mt-1">{% for n in gv.segment_notes %}• {{ n }}{% if not forloop.last %} {% endif %}{% endfor %}</div>
+          {% endif %}
+        </div>
+        <div class="row g-2 mt-0">
+          {{ gv|json_script:"id-geo-import-payload" }}
+          <div class="col-lg-7">
+            <div class="table-responsive" style="max-height: 340px; overflow-y: auto;">
+              <table class="table table-sm table-hover align-middle mb-0" id="geo-comp-table">
+                <thead class="sticky-top bg-light">
+                  <tr>
+                    <th>مؤلفه</th><th>ابعاد (mm)</th><th>سوراخ</th>
+                    <th>کاندید نمونه</th><th>SCX</th><th>نمره</th><th>وضعیت</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for c in gv.components %}
+                  <tr data-geo-comp="{{ c.id }}" class="geo-comp-row">
+                    <td>
+                      {% for g in c.groups %}<code dir="ltr">{{ g|default:"(بی‌نام)" }}</code>{% if not forloop.last %}،{% endif %}{% endfor %}
+                    </td>
+                    <td dir="ltr">{{ c.dims_mm.0 }}×{{ c.dims_mm.1 }}×{{ c.dims_mm.2 }}</td>
+                    <td>{{ c.n_holes }}</td>
+                    <td>
+                      {% if c.match.status == 'unmatched' %}
+                      <span class="text-muted">—</span>
+                      {% else %}
+                      {{ c.match.inst_name }}
+                      <div class="text-secondary">{{ c.match.role|default:"" }}</div>
+                      {% endif %}
+                    </td>
+                    <td dir="ltr" class="text-secondary">{{ c.match.scx|default:"—" }}</td>
+                    <td>{% if c.match.status != 'unmatched' %}{{ c.match.score }}{% else %}—{% endif %}</td>
+                    <td>
+                      {% if c.match.status == 'matched' %}<span class="badge bg-success">تطبیق‌شده</span>
+                      {% elif c.match.status == 'ambiguous' %}<span class="badge bg-warning text-dark">مبهم</span>
+                      {% else %}<span class="badge bg-danger">بی‌تطبیق</span>{% endif %}
+                    </td>
+                  </tr>
+                  <tr data-geo-comp-detail="{{ c.id }}" hidden>
+                    <td colspan="7" class="bg-light-subtle">
+                      {% if c.match.reasons %}
+                      <b>دلایل:</b>
+                      <ul class="mb-1">{% for r in c.match.reasons %}<li>{{ r }}</li>{% endfor %}</ul>
+                      {% endif %}
+                      {% if c.match.candidates %}
+                      <b>بهترین کاندیدها:</b>
+                      {% for k in c.match.candidates %}<code>{{ k.name }}</code> ({{ k.score }}){% if not forloop.last %}،{% endif %}{% endfor %}
+                      {% endif %}
+                      {% if c.match.status != 'unmatched' %}
+                      <div>سوراخ‌های جفت‌شده با SCX: {{ c.match.n_holes_matched|default:0 }} از {{ c.n_holes }}</div>
+                      {% endif %}
+                      {% if c.hole_notes %}
+                      <div class="text-secondary">{% for n in c.hole_notes %}{{ n }}{% endfor %}</div>
+                      {% endif %}
+                    </td>
+                  </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="col-lg-5">
+            <div id="geo-import-canvas-host" style="height: 340px; border: 1px solid #dee2e6; border-radius: 6px; background: #f4f1ea;"></div>
+            <div class="text-muted mt-1" id="geo-import-hint">
+              روی ردیف جدول کلیک کنید تا همان مؤلفه در نمایشگر هایلایت شود؛
+              دوباره کلیک = جزئیات دلایل تطبیق.
+            </div>
+          </div>
+        </div>
+        {% if gv.assembly and gv.assembly.notes %}
+        <div class="text-secondary mt-1">{% for n in gv.assembly.notes %}• {{ n }}{% endfor %}</div>
+        {% endif %}
+        {% if gv.missing %}
+        <div class="text-secondary mt-1">نمونه‌های بی‌تصویر:
+          {% for m in gv.missing %}{{ m.name }}{% if not forloop.last %}،{% endif %}{% endfor %}
+        </div>
+        {% endif %}
         {% endif %}
       </div>
       {% endwith %}
@@ -688,6 +793,8 @@ function geoApproveSubmit(form) {
   btn.addEventListener('click', async () => {
     const f = fileEl.files[0];
     if (!f) { alert('ابتدا فایل OBJ یا GLB را انتخاب کنید.'); return; }
+    const modeSel = document.getElementById('geo-visual-mode');
+    const mode = modeSel ? modeSel.value : 'geometry';
     btn.disabled = true;
     try {
       // OBJ متنی؛ GLB باینری → base64 در فیلد glb (§۸ فرمت تبادلی)
@@ -701,9 +808,9 @@ function geoApproveSubmit(form) {
           bin += String.fromCharCode.apply(
             null, buf.subarray(i, i + 0x8000));
         }
-        body = JSON.stringify({ glb: btoa(bin) });
+        body = JSON.stringify({ glb: btoa(bin), mode });
       } else {
-        body = JSON.stringify({ obj: await f.text() });
+        body = JSON.stringify({ obj: await f.text(), mode });
       }
       const res = await fetch(window.__GEO_VISUAL_URL__, {
         method: 'POST',
@@ -715,7 +822,9 @@ function geoApproveSubmit(form) {
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok) {
-        alert('نگاشت ظاهری ثبت شد: ' + data.visual_map.report.summary);
+        const rep = data.visual_map?.geometric?.report
+          || data.visual_map?.report;
+        alert('نگاشت ظاهری ثبت شد: ' + (rep?.summary || 'بدون گزارش'));
         window.location.reload();
       } else {
         alert((data?.errors || []).map((e) => e.message || e).join('\n') ||
@@ -727,6 +836,7 @@ function geoApproveSubmit(form) {
   });
 })();
 </script>
+<script type="module" src="{% static 'model3d/geoimport.js' %}?v=1"></script>
 {% endif %}
 <script>
 (function () {

@@ -666,7 +666,11 @@ class CustomerViewParityTest(TestCase):
 
     def test_draft_only_never_falls_back_to_legacy(self):
         """سناریوی ۲ مأموریت: محصولِ موتورِ فقط-پیش‌نویس با وجود رسپی قدیمی
-        هرگز به رسپی برنمی‌گردد — خطای ساختاریافتهٔ no_approved_revision."""
+        هرگز به رسپی برنمی‌گردد — خطای ساختاریافتهٔ no_approved_revision.
+
+        P0 (§۱۵): جزئیات ساختاریافته (revision/errors) فقط برای مدیر؛
+        مشتری عمومی همان پیام کاربرپسند را می‌گیرد — این‌جا هر دو
+        مخاطب بررسی می‌شوند."""
         # این محصول رسپی قدیمی هم دارد؛ باز هم fallback ممنوع است
         self.p.model3d_recipe = {
             'params': [{'key': 'w', 'label': 'پهنا', 'expr': 500,
@@ -684,6 +688,21 @@ class CustomerViewParityTest(TestCase):
         defn.status = 'draft'
         defn.save(update_fields=['approved', 'published', 'status',
                                  'updated_at'])
+        # مشتری عمومی: پیام کاربرپسند بدون جزئیات داخلی
+        r = self._get()
+        self.assertEqual(r.status_code, 409)
+        data = r.json()
+        self.assertFalse(data['ok'])
+        self.assertEqual(data['error']['code'], 'not_published')
+        self.assertNotIn('revision', data)
+        self.assertNotIn('errors', data)
+        self.assertNotIn('parts', data)
+        self.assertNotIn('source', data)
+        # مدیر: همان خطا با جزئیات ساختاریافتهٔ نسخه
+        from django.contrib.auth import get_user_model
+        get_user_model().objects.create_superuser('p4admin',
+                                                  password='x1')
+        self.client.login(username='p4admin', password='x1')
         r = self._get()
         self.assertEqual(r.status_code, 409)
         data = r.json()
@@ -696,7 +715,19 @@ class CustomerViewParityTest(TestCase):
         self.assertNotIn('source', data)
 
     def test_bad_params_structured_error(self):
-        """پارامتر ورودی نامعتبر → کد bad_params با خطاهای solve (§۴)."""
+        """پارامتر ورودی نامعتبر → کد bad_params با خطاهای solve (§۴).
+
+        P0 (§۱۵): جزئیات where فقط برای مدیر؛ مشتری پیام دوستانه می‌گیرد."""
+        r = self._get('?H=abc')
+        self.assertEqual(r.status_code, 422)
+        data = r.json()
+        self.assertFalse(data['ok'])
+        self.assertEqual(data['error']['code'], 'bad_params')
+        self.assertNotIn('errors', data)
+        from django.contrib.auth import get_user_model
+        get_user_model().objects.create_superuser('p4admin2',
+                                                  password='x1')
+        self.client.login(username='p4admin2', password='x1')
         r = self._get('?H=abc')
         self.assertEqual(r.status_code, 422)
         data = r.json()

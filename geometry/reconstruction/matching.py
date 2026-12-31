@@ -71,9 +71,14 @@ def _scx_kind_counts(panel):
 
 
 def mesh_signature(component: dict, feat: dict, holes: list) -> dict:
-    """امضای مش برای مقایسه: ابعاد مرتب + سوراخ‌های صفحهٔ بزرگ."""
+    """امضای مش برای مقایسه: ابعاد مرتب + سوراخ‌های صفحهٔ بزرگ.
+
+    فقط سوراخ‌هایی که محورشان در امتداد ضخامت است (face z/−z نسبت به
+    OBB) با سوراخ‌های صورت بزرگ SCX مقایسه می‌شوند؛ سوراخ لبه/شیار
+    (محور در صفحه) فقط در شمار درشت می‌آید."""
     big = [h for h in holes
-           if h.get('local_position') is not None and h['type'] == 'drill']
+           if h.get('local_position') is not None and h['type'] == 'drill'
+           and h.get('face') in ('z', '-z')]
     return {
         'dims': feat['dims_mm'],                      # [بزرگ، متوسط، نازک]
         'bigface_holes': [                            # (dia, depth, u, v)

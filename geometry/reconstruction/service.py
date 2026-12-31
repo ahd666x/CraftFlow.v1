@@ -253,7 +253,9 @@ def analyze_visual_geometry(product, obj_text: str = '',
     for info in comp_infos:
         comp_holes[info['index']] = info['holes']
     assembly = reconstruct_assembly(
-        comp_holes, result['pairs'], solved.get('joints') or [])
+        comp_holes,
+        [(i, instances[j]['id'], s) for i, j, s in result['pairs']],
+        solved.get('joints') or [])
 
     matched_ids = {c['match'].get('inst') for c in comp_out
                    if c['match']['status'] != 'unmatched'}

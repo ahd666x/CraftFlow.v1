@@ -423,14 +423,18 @@ def detect_holes(component: dict, feat: dict | None = None) -> dict:
         try:
             ax = feat['obb']['axes']
             org = feat['obb']['origin']
+            thick = feat.get('thickness') or 0.0
             for h in holes:
                 rel = _sub(h['center'], org)
+                lz = _dot(rel, ax[2])
                 h['local_position'] = [
                     round(_dot(rel, ax[0]), 2), round(_dot(rel, ax[1]), 2),
-                    round(_dot(rel, ax[2]), 2)]
-                ai = max(range(3), key=lambda k: abs(h['axis'][k]))
-                h['face'] = ['x', 'y', 'z'][ai] if h['axis'][ai] > 0 \
-                    else '-x' if ai == 0 else ('-y' if ai == 1 else '-z')
+                    round(lz, 2)]
+                # محور به امتداد ضخامت OBB تراز می‌شود (علامت جهت از
+                # صادرکننده قابل‌اتکا نیست؛ بازسازی اتصال با |ضرب‌دربی|
+                # محورها کار می‌کند — assembly.py)
+                h['axis'] = [round(c, 4) for c in ax[2]]
+                h['face'] = 'z'
         except (KeyError, TypeError):
             for h in holes:
                 h.setdefault('local_position', None)

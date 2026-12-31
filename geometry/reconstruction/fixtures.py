@@ -168,16 +168,21 @@ def reorder_groups(text):
     if not blocks:
         return text
     # رئوس OBJ سراسری‌اند؛ بلوک nام رئوس [start_n+1 .. start_n+len] دارد.
-    # با معکوس‌کردن ترتیب بلوک‌ها، شمارهٔ سراسری هر رأس جابه‌جا می‌شود.
+    # با معکوس‌کردن ترتیب بلوک‌ها، شمارهٔ سراسری هر رأس جابه‌جا می‌شود:
+    # شروعِ تازهٔ هر بلوک = جمع طول بلوک‌هایی که در چیدمانِ جدید قبلش‌اند.
     starts, total = [], 0
     for b in blocks:
         starts.append(total)
         total += len(b['v'])
+    new_start = {}                  # بلوک → شروع در چیدمان معکوس
+    acc = 0
+    for b in reversed(blocks):
+        new_start[id(b)] = acc
+        acc += len(b['v'])
     old2new = {}
     for bi in range(len(blocks)):
         for k in range(len(blocks[bi]['v'])):
-            old2new[starts[bi] + k + 1] = \
-                starts[len(blocks) - 1 - bi] + k + 1
+            old2new[starts[bi] + k + 1] = new_start[id(blocks[bi])] + k + 1
     out = []
     for b in reversed(blocks):
         out.append(f'g {b["name"]}')

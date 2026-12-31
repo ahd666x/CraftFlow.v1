@@ -17,7 +17,9 @@ from __future__ import annotations
 import math
 
 COAXIAL_TOL_MM = 2.5        # تلورانس هم‌محوری سوراخ‌های دو قطعه در مش
-AXIS_ANTI_DOT = -0.85       # محورهای دو سوراخ اتصال تقریباً متضادند
+AXIS_PAR_DOT = 0.85         # محورهای دو سوراخ اتصال تقریباً هم‌خط‌اند
+                            # (جهت علامت‌شده از صادرکننده قابل‌اتکا نیست؛
+                            # هم‌راستا و متضاد هر دو = یک خط سوراخ)
 EXPLODED_RATIO = 0.25       # کمتر از این نسبت هم‌محور = مدل جدا
 
 
@@ -47,8 +49,9 @@ def mesh_joints(comp_holes: dict) -> list[dict]:
             ca, cb = ids[ai], ids[bi]
             for ia, ha in enumerate(comp_holes[ca]):
                 for ib, hb in enumerate(comp_holes[cb]):
-                    dot = sum(ha['axis'][k] * hb['axis'][k] for k in range(3))
-                    if dot > AXIS_ANTI_DOT:      # باید تقریباً متضاد باشند
+                    dot = abs(sum(ha['axis'][k] * hb['axis'][k]
+                                  for k in range(3)))
+                    if dot < AXIS_PAR_DOT:       # باید تقریباً هم‌خط باشند
                         continue
                     d = _line_dist(hb['center'], ha['center'], ha['axis'])
                     if d > COAXIAL_TOL_MM:
@@ -78,14 +81,13 @@ def detect_exploded(comp_holes: dict, joints: list) -> bool:
 def reconstruct(comp_holes: dict, pairs: list, engine_joints: list) -> dict:
     """بازسازی اتصال‌ها + مقایسه با نقشه.
 
-    pairs: خروجی assign_optimal [(i, j, score)] با نگاشت i→مؤلفه.
-    engine_joints: اتصال‌های solve با a.inst/b.inst."""
+    pairs: [(شمارهٔ مؤلفه، شناسهٔ نمونه، نمره)] — تخصیص نهایی.
+    engine_joints: اتصال‌های solve با a.inst/b.inst (شناسهٔ نمونه)."""
 
     # نگاشت مؤلفه ↔ نمونه (از تخصیص)
     comp_to_inst = {}
     for i, j, _s in pairs:
         comp_to_inst[i] = j
-    inst_to_comp = {j: i for i, j, _ in pairs}
 
     mj = mesh_joints(comp_holes)
     exploded = detect_exploded(comp_holes, mj)

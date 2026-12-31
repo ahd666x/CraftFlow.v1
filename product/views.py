@@ -8076,14 +8076,20 @@ def product_geometry_approve_item(request, product_id):
 @login_required
 @admin_required
 def product_geometry_visual(request, product_id):
-    """لایهٔ نگاشت هندسهٔ ظاهری (مرحلهٔ سوم ممیزی — r74؛ GLB در r82).
+    """لایهٔ نگاشت هندسهٔ ظاهری (r74؛ GLB در r82؛ حالت هندسی §۲).
 
     GET  → گزارش نگاشت ذخیره‌شده (VisualMap یا 404 اگر نقشه نیست)
-    POST → ایمپورت خروجی ظاهری SketchUp با قرارداد نام‌گذاری
-    (cf__inst__<شناسه> / cf__part__<شناسهٔ قطعه> / نام نمایشی):
+    POST → ایمپورت خروجی ظاهری SketchUp:
+      - mode=geometry (پیشنهادی): تشخیص هندسی کامل — تفکیک مؤلفه‌های
+        فیزیکی از مش، ویژگی‌ها، سوراخ‌ها، تطبیق امضا با SCX/CUT،
+        تخصیص بهینه و بازسازی اتصال؛ نتایج «پیشنهاد» در
+        visual_map.geometric ذخیره می‌شود و به هیچ نام گروهی وابسته
+        نیست (Mesh1/Mesh2/Untitled همه کار می‌کنند)
+      - mode=names (پیش‌فرض برای سازگاری): قرارداد نام‌گذاری قدیمی
+        (cf__inst__<شناسه> / cf__part__<شناسهٔ قطعه> / نام نمایشی)
       - OBJ: بدنهٔ JSON با فیلد obj یا بدنهٔ text/plain
       - GLB: بدنهٔ JSON با فیلد glb (base64) یا بدنهٔ application/octet-stream
-    نگاشت روی نمونه‌های نقشه + گزارش پوشش و دریفت؛ نقشه هرگز تغییر نمی‌کند."""
+    نقشه/بازنگری هرگز تغییر نمی‌کند."""
     from geometry.visual import VisualMapError, import_visual_map
     product = get_object_or_404(Product, pk=product_id)
     defn = getattr(product, 'geometry_def', None)
@@ -8099,6 +8105,7 @@ def product_geometry_visual(request, product_id):
             {'where': '', 'message': 'فقط GET یا POST مجاز است'}]}, status=405)
     obj_text = None
     glb_data = b''
+    mode = 'names'
     ctype = (request.content_type or '').lower()
     if 'json' in ctype:
         body, err = _geometry_json_body(request)
@@ -8106,6 +8113,8 @@ def product_geometry_visual(request, product_id):
             return err
         if isinstance(body, dict):
             obj_text = body.get('obj')
+            if body.get('mode') == 'geometry':
+                mode = 'geometry'
             glb_b64 = body.get('glb')
             if isinstance(glb_b64, str) and glb_b64:
                 import base64
@@ -8123,6 +8132,17 @@ def product_geometry_visual(request, product_id):
         return JsonResponse({'ok': False, 'errors': [
             {'where': '', 'message': 'فایل لازم است — OBJ (فیلد obj یا '
              'text/plain) یا GLB (فیلد glb یا octet-stream)'}]}, status=400)
+    if mode == 'geometry':
+        from geometry.reconstruction.service import (
+            GeometricImportError, analyze_visual_geometry)
+        try:
+            stored = analyze_visual_geometry(
+                product, obj_text=obj_text or '', glb_data=glb_data,
+                user=request.user)
+        except GeometricImportError as e:
+            return JsonResponse({'ok': False, 'errors': [
+                {'where': '', 'message': str(e)}]}, status=400)
+        return JsonResponse({'ok': True, 'visual_map': {'geometric': stored}})
     try:
         stored = import_visual_map(product, obj_text=obj_text or '',
                                    glb_data=glb_data, user=request.user)

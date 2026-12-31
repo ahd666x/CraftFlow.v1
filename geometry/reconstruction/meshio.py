@@ -164,12 +164,18 @@ def _mat_mul(a, b):
 
 
 def _trs_matrix(node: dict) -> list[list[float]] | None:
-    """matrix یا TRS → ماتریس ۴×۴؛ None = تبدیل صریح ندارد."""
+    """matrix یا TRS → ماتریس ۴×۴ (ردیف-اصلی)؛ None = تبدیل صریح ندارد.
+
+    glTF ماتریس را ستون-اصلی می‌نویسد (ستون‌های ۴تایی پشت‌سرهم)؛
+    این‌جا به ردیف-اصلی پیاده می‌شود."""
     if 'matrix' in node:
         m = [float(v) for v in node['matrix']]
         if len(m) != 16:
             raise ValueError('ماتریس node باید ۱۶ عدد باشد')
-        return [m[0:4], m[4:8], m[8:12], m[12:16]]
+        return [[m[0], m[4], m[8], m[12]],
+                [m[1], m[5], m[9], m[13]],
+                [m[2], m[6], m[10], m[14]],
+                [m[3], m[7], m[11], m[15]]]
     t = [float(v) for v in (node.get('translation') or (0, 0, 0))]
     q = [float(v) for v in (node.get('rotation') or (0, 0, 0, 1))]
     s = [float(v) for v in (node.get('scale') or (1, 1, 1))]
