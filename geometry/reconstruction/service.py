@@ -33,6 +33,7 @@ from .holes import detect_holes
 # سقف اندازهٔ فایل — همان سیاست ایمپورت قبلی
 MAX_OBJ_BYTES = 2 * 1024 * 1024
 MAX_GLB_BYTES = 8 * 1024 * 1024
+MAX_DXF_BYTES = 8 * 1024 * 1024
 # مقیاس: glTF رسماً متر است؛ مبلمان کوچک‌تر از ۲۰ واحد = متر
 GLB_METERS_MAX_DIAG = 20.0
 
@@ -232,7 +233,7 @@ def _find_host_panel(circle: dict, hosts: list) -> dict | None:
                 circle['local_position'] = [
                     round(d[0], 2), round(d[1], 2), round(d[2], 2)]
                 circle['axis'] = [round(x, 4) for x in ax[k]]
-                circle['face'] = 'z' if d[k] > 0 else '-z'
+                circle['face'] = ('-' if d[k] < 0 else '') + 'xyz'[k]
                 circle['depth'] = None
                 return h
     return None
@@ -246,6 +247,7 @@ def _attach_polyline_circles(comp_infos: list) -> list:
     from .holes import circles_from_polylines
     notes = []
     carriers = set()
+    carriers_with_circles = 0
     circles = []
     for info in comp_infos:
         comp = info['component']
@@ -254,6 +256,8 @@ def _attach_polyline_circles(comp_infos: list) -> list:
             circles.extend(circs)
         if not comp['faces'] and comp.get('polylines'):
             carriers.add(info['id'])
+            if circs:
+                carriers_with_circles += 1
     hosts = [i for i in comp_infos if i['id'] not in carriers]
     n_ok = 0
     for circ in circles:
@@ -272,13 +276,15 @@ def _attach_polyline_circles(comp_infos: list) -> list:
                if n_ok < len(circles) else ''))
     if carriers:
         notes.append(
-            f'{len(carriers)} گروهِ فقط-دایره (بدون face) حاملِ سوراخ‌های '
-            'دوبعدی‌اند — قطعهٔ فیزیکی حساب نمی‌شوند')
+            f'{len(carriers)} گروهِ فقط-خط/دایره (بدون face) — '
+            f'{carriers_with_circles} تا حامل سوراخ دوبعدی بودند و بقیه '
+            'حاشیه (متن/نشانگر)؛ هیچ‌کدام قطعهٔ فیزیکی حساب نمی‌شوند')
     return notes, [i for i in comp_infos if i['id'] not in carriers]
 
 
 def analyze_visual_geometry(product, obj_text: str = '',
                             glb_data: bytes = b'',
+                            dxf_text: str = '',
                             user=None) -> dict:
     """خط لولهٔ کامل تحلیل هندسی → پیشنهاد (هیچ بازنگری‌ای تغییر نمی‌کند)."""
     from geometry.models import ProductDefinition
@@ -286,14 +292,24 @@ def analyze_visual_geometry(product, obj_text: str = '',
     from geometry.core.solve import solve
     from geometry.visual import _wireframe
 
-    if bool(obj_text and obj_text.strip()) == bool(glb_data):
-        raise GeometricImportError('دقیقاً یکی از فایل OBJ یا GLB لازم است')
-    if glb_data:
+    has_obj = bool(obj_text and obj_text.strip())
+    has_glb = bool(glb_data)
+    has_dxf = bool(dxf_text and dxf_text.strip())
+    if sum(1 for x in (has_obj, has_glb, has_dxf) if x) != 1:
+        raise GeometricImportError(
+            'دقیقاً یکی از فایل‌های OBJ، GLB یا DXF لازم است')
+    if has_glb:
         if len(glb_data) > MAX_GLB_BYTES:
             raise GeometricImportError(
                 f'فایل GLB بزرگ‌تر از سقف {MAX_GLB_BYTES // 1024}KB است')
         parsed = meshio.parse_glb(glb_data)
         fmt = 'glb'
+    elif has_dxf:
+        if len(dxf_text.encode('utf-8')) > MAX_DXF_BYTES:
+            raise GeometricImportError(
+                f'فایل DXF بزرگ‌تر از سقف {MAX_DXF_BYTES // 1024}KB است')
+        parsed = meshio.parse_dxf(dxf_text)
+        fmt = 'dxf'
     else:
         if not isinstance(obj_text, str) or not obj_text.strip():
             raise GeometricImportError('متن فایل OBJ خالی است')
@@ -323,6 +339,10 @@ def analyze_visual_geometry(product, obj_text: str = '',
         })
     # دایره‌های دوبعدی (سوراخ ABF به‌شکل polyline) → قطعهٔ میزبان
     circle_notes, comp_infos = _attach_polyline_circles(comp_infos)
+    # حامل‌های فقط-دایره حذف شدند → شماره‌گذاری ردیف‌ها تازه می‌شود؛
+    # ماتریس نمره/تخصیص/مونتاژ همه با همین شماره‌ها کار می‌کنند
+    for row, info in enumerate(comp_infos):
+        info['index'] = row
     for info in comp_infos:
         if info['holes']:
             info['has_hole_geometry'] = True
@@ -401,7 +421,11 @@ def analyze_visual_geometry(product, obj_text: str = '',
             'bbox': info['feat']['bbox'],
             'n_holes': len(info['holes']),
             'has_hole_geometry': info['has_hole_geometry'],
-            'hole_notes': info['hole_notes'],
+            # یادداشتِ «سوراخ در مش نیست» فقط وقتی می‌ماند که هیچ
+            # سوراخی (سیلندر یا دایرهٔ دوبعدی) به این قطعه نچسبیده باشد
+            'hole_notes': [n for n in info['hole_notes']
+                          if not (info['holes'] and n.startswith(
+                              'هیچ هندسهٔ سوراخ‌کاری در مش'))],
         }
         wire = _wireframe(info['component']['vertices'],
                           info['component']['faces'])

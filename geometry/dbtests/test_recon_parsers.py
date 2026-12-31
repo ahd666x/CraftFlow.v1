@@ -289,8 +289,8 @@ class GlbParserTest(unittest.TestCase):
                                  [[0, 1, 2]])
 
     def test_c16_limits_rejected_honestly(self):
-        """mode غیرمثلثی، buffer≠0، POSITION غیر FLOAT → خطای صریح؛
-        نه سکوت، نه تفسیر اشتباه."""
+        """mode پشتیبانی‌نشده، buffer≠0، POSITION غیر FLOAT → خطای صریح؛
+        نه سکوت، نه تفسیر اشتباه (mode 1 خط پشتیبانی می‌شود — C2)."""
         pos, idx, _ = _tri_binary()
         # mode 6 (line strip) با mesh معتبر
         def _mesh(mode):
@@ -310,7 +310,7 @@ class GlbParserTest(unittest.TestCase):
             return _glb([node], meshes, accessors, bvs, pos + idx)
         parsed = meshio.parse_glb(_mesh(6))
         self.assertEqual(parsed['parse_report']['n_components'], 0)
-        self.assertTrue(any('مثلثی' in e for e in
+        self.assertTrue(any('mode 6' in e for e in
                             parsed['parse_report']['errors']))
         # فایل بدون هیچ node مش‌دار → خطا
         with self.assertRaises(ValueError):
@@ -327,6 +327,298 @@ class GlbParserTest(unittest.TestCase):
 
 
 # ── D: تشخیص هندسی ─────────────────────────────────────────────────────
+
+# ── B2/C2: پارسر DXF و خطوط GLB (سوراخ‌های ABF) ───────────────────────
+
+def _dxf(entities):
+    """موجودیت‌های DXF → متن کامل با بخش ENTITIES.
+
+    هر موجودیت: ('TYPE', [(کد, مقدار), …]) یا ('SEQEND',)."""
+    out = ['  0', 'SECTION', '  2', 'ENTITIES']
+    for ent in entities:
+        out.append('  0')
+        out.append(ent[0])
+        for code, val in (ent[1] if len(ent) > 1 else []):
+            out.append(str(code))
+            out.append(str(val))
+    out += ['  0', 'ENDSEC', '  0', 'EOF']
+    return '\r\n'.join(out) + '\r\n'
+
+
+def _dxf_panel(layer, lo, hi):
+    """پنل جعبه‌ای: ۲ کانتور صورت بزرگ (z=lo.z و z=hi.z) — قرارداد ABF."""
+    x0, y0, z0 = lo
+    x1, y1, z1 = hi
+    ents = []
+    for z in (z0, z1):
+        pts = [(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)]
+        ents.append(('POLYLINE', [('8', layer), ('70', 8)]))
+        for p in pts + [pts[0]]:
+            ents.append(('VERTEX', [('10', p[0]), ('20', p[1]),
+                                    ('30', p[2]), ('70', 32)]))
+        ents.append(('SEQEND',))
+    return ents
+
+
+def _dxf_circle_lines(layer, cx, cy, cz, r, n=24):
+    """دایرهٔ n-پاره‌ای به‌شکل LINEهای ABF (مختصات ۳بعدی)."""
+    ents = []
+    for i in range(n):
+        a0 = 2 * math.pi * i / n
+        a1 = 2 * math.pi * (i + 1) / n
+        ents.append(('LINE', [
+            ('8', layer),
+            ('10', round(cx + r * math.cos(a0), 4)),
+            ('20', round(cy + r * math.sin(a0), 4)), ('30', cz),
+            ('11', round(cx + r * math.cos(a1), 4)),
+            ('21', round(cy + r * math.sin(a1), 4)), ('31', cz)]))
+    return ents
+
+
+class DxfParserTest(unittest.TestCase):
+
+    def test_b2_panel_and_circle_and_labels(self):
+        """پنل از POLYLINE، دایرهٔ سوراخ از LINE، متن لیبل فقط شمار."""
+        ents = (_dxf_panel('__A', (0, 0, 0), (300, 200, 16))
+                + _dxf_circle_lines('_ABF_hingeCup', 100, 100, 0, 17.5)
+                + _dxf_circle_lines('_ABF_minifixBolts', 250, 100, 0, 7.5)
+                # متن لیبل: خطوط باز — دایره حساب نمی‌شود
+                + [('LINE', [('8', '_ABF_Label'), ('10', 1), ('20', 1),
+                             ('30', 0), ('11', 2), ('21', 2), ('31', 0)]),
+                   ('LINE', [('8', '_ABF_Label'), ('10', 2), ('20', 2),
+                             ('30', 0), ('11', 3), ('21', 1), ('31', 0)])])
+        parsed = meshio.parse_dxf(_dxf(ents))
+        rep = parsed['parse_report']
+        self.assertEqual(rep['format'], 'dxf')
+        self.assertEqual(rep['n_panel_layers'], 1)
+        self.assertEqual(rep['n_line_entities'], 50)
+        self.assertEqual(rep['n_closed_loops'], 2)
+        # پنل: ۸ گوشهٔ جعبه، ۲ وجه، ابعاد دقیق
+        panel = [c for c in parsed['components']
+                 if c['name'] == '__A'][0]
+        self.assertEqual(len(panel['vertices']), 8)
+        self.assertEqual(len(panel['faces']), 2)
+        self.assertEqual(features(panel)['dims_mm'], [300.0, 200.0, 16.0])
+        # حامل دایره: polyline بسته، دایرهٔ Ø35 و Ø15
+        from geometry.reconstruction.holes import circles_from_polylines
+        carriers = {c['name']: c for c in parsed['components']
+                    if c['name'].startswith('_ABF')}
+        self.assertEqual(set(carriers),
+                         {'_ABF_hingeCup', '_ABF_minifixBolts'})
+        circles = circles_from_polylines(carriers['_ABF_hingeCup'])
+        self.assertEqual(len(circles), 1)
+        self.assertAlmostEqual(circles[0]['diameter'], 35.0, places=1)
+        self.assertAlmostEqual(circles[0]['center'][0], 100.0, places=1)
+        self.assertTrue(circles[0]['depth_unknown'])
+        # لیبل: خط باز → حلقهٔ بسته نیست → حامل نیست
+        self.assertNotIn('_ABF_Label', carriers)
+        self.assertEqual(rep['layer_stats']['_ABF_Label']['n_open_edges'], 2)
+
+    def test_b2_intersect_report_only(self):
+        """کانتور _ABF_Intersect درون جعبهٔ پنل — گزارش، نه مؤلفه."""
+        ents = (_dxf_panel('__A', (0, 0, 0), (300, 200, 16))
+                # مستطیل تخت کامل درون جعبه
+                + [('POLYLINE', [('8', '_ABF_Intersect'), ('70', 8)])]
+                + [('VERTEX', [('10', 10), ('20', 10), ('30', 0),
+                               ('70', 32)]),
+                   ('VERTEX', [('10', 20), ('20', 10), ('30', 0),
+                               ('70', 32)]),
+                   ('VERTEX', [('10', 20), ('20', 30), ('30', 0),
+                               ('70', 32)]),
+                   ('VERTEX', [('10', 10), ('20', 30), ('30', 0),
+                               ('70', 32)]),
+                   ('VERTEX', [('10', 10), ('20', 10), ('30', 0),
+                               ('70', 32)]),
+                   ('SEQEND',)])
+        parsed = meshio.parse_dxf(_dxf(ents))
+        names = [c['name'] for c in parsed['components']]
+        self.assertEqual(names, ['__A'])       # هیچ مؤلفهٔ قلابی
+        self.assertTrue(any('_ABF_Intersect' in n
+                            for n in parsed['parse_report']['notes']))
+
+    def test_b2_empty_rejected(self):
+        with self.assertRaises(ValueError):
+            meshio.parse_dxf('')
+        with self.assertRaises(ValueError):
+            meshio.parse_dxf('garbage\ntext\nhere\n!!')
+
+
+def _glb_lines_node(points, name='poly', mesh=1):
+    """node با primitive خطی (mode 1): جفت‌های همسایه = یال."""
+    return {'name': name, 'mesh': mesh}, points
+
+
+class GlbLinesParserTest(unittest.TestCase):
+
+    def _lines_glb(self, segs, name='poly'):
+        """segs = [(p1, p2), …] → GLB با یک node خطی (mode 1)."""
+        pts = []
+        for a, b in segs:
+            pts.extend([a, b])
+        pos = b''.join(struct.pack('<3f', *p) for p in pts)
+        idx = struct.pack('<%dH' % len(pts), *range(len(pts)))
+        nodes = [{'name': name, 'mesh': 0}]
+        meshes = [{'primitives': [
+            {'attributes': {'POSITION': 0}, 'indices': 1, 'mode': 1}]}]
+        accessors = [
+            {'bufferView': 0, 'componentType': 5126, 'type': 'VEC3',
+             'count': len(pts)},
+            {'bufferView': 1, 'componentType': 5123, 'type': 'SCALAR',
+             'count': len(pts)},
+        ]
+        bvs = [
+            {'buffer': 0, 'byteOffset': 0, 'byteLength': len(pos)},
+            {'buffer': 0, 'byteOffset': len(pos), 'byteLength': len(idx)},
+        ]
+        return _glb(nodes, meshes, accessors, bvs, pos + idx)
+
+    def test_c2_closed_circle_loop(self):
+        """حلقهٔ بستهٔ ۲۴پاره‌ای → polyline؛ دایرهٔ Ø35 قابل برداشت."""
+        n, r = 24, 17.5
+        segs = []
+        for i in range(n):
+            a0 = 2 * math.pi * i / n
+            a1 = 2 * math.pi * (i + 1) / n
+            segs.append(((r * math.cos(a0), r * math.sin(a0), 0.0),
+                         (r * math.cos(a1), r * math.sin(a1), 0.0)))
+        parsed = meshio.parse_glb(self._lines_glb(segs))
+        rep = parsed['parse_report']
+        self.assertEqual(rep['n_components_line_only'], 1)
+        self.assertEqual(rep['n_polylines'], 1)
+        comp = parsed['components'][0]
+        self.assertEqual(len(comp['polylines']), 1)
+        self.assertEqual(len(comp['polylines'][0]), 24)
+        from geometry.reconstruction.holes import circles_from_polylines
+        circles = circles_from_polylines(comp)
+        self.assertEqual(len(circles), 1)
+        self.assertAlmostEqual(circles[0]['diameter'], 35.0, places=1)
+
+    def test_c2_open_and_closed_in_one_node(self):
+        """حلقهٔ بسته → polyline؛ خط باز (متن/نشانگر) همان‌جا گزارش
+        می‌شود و دایره حساب نمی‌شود."""
+        n, r = 24, 17.5
+        segs = []
+        for i in range(n):
+            a0 = 2 * math.pi * i / n
+            a1 = 2 * math.pi * (i + 1) / n
+            segs.append(((r * math.cos(a0), r * math.sin(a0), 0.0),
+                         (r * math.cos(a1), r * math.sin(a1), 0.0)))
+        segs += [((100.0, 100.0, 0.0), (101.0, 100.0, 0.0)),
+                 ((101.0, 100.0, 0.0), (101.0, 101.0, 0.0))]
+        parsed = meshio.parse_glb(self._lines_glb(segs))
+        comp = parsed['components'][0]
+        self.assertEqual(len(comp['polylines']), 1)   # فقط حلقهٔ بسته
+        self.assertTrue(any('خط باز' in e for e in comp['errors']))
+
+    def test_c2_vertex_weld(self):
+        """دو مثلث با گوشه‌های هم‌مقدار ولی اندیس جدا → جوش رأس؛
+        بدون جوش، تفکیک اتصال رأسی جعبه را ورقه‌ورقه می‌کند."""
+        # کف پنل ۳۰۰×۲۰۰: دو مثلث با رأس مشترکِ مقداری (نه اندیسی)
+        tri1 = [(0, 0, 0), (300, 0, 0), (300, 200, 0)]
+        tri2 = [(300, 200, 0), (0, 200, 0), (0, 0, 0)]
+        segs_tri = []
+        # به‌شکل mode 4 نمی‌سازیم — جوش در سطح مؤلفه است؛ دو primitive
+        # مثلثی در یک mesh:
+        pos = b''.join(struct.pack('<3f', *p)
+                       for t in (tri1, tri2) for p in t)
+        idx = struct.pack('<6H', 0, 1, 2, 3, 4, 5)
+        nodes = [{'name': 'panel', 'mesh': 0}]
+        meshes = [{'primitives': [
+            {'attributes': {'POSITION': 0}, 'indices': 1, 'mode': 4},
+            {'attributes': {'POSITION': 0}, 'indices': 1, 'mode': 4,
+             'material': 0}]}]
+        accessors = [
+            {'bufferView': 0, 'componentType': 5126, 'type': 'VEC3',
+             'count': 6},
+            {'bufferView': 1, 'componentType': 5123, 'type': 'SCALAR',
+             'count': 6},
+        ]
+        bvs = [
+            {'buffer': 0, 'byteOffset': 0, 'byteLength': len(pos)},
+            {'buffer': 0, 'byteOffset': len(pos), 'byteLength': len(idx)},
+        ]
+        parsed = meshio.parse_glb(_glb(nodes, meshes, accessors, bvs,
+                                       pos + idx))
+        comp = parsed['components'][0]
+        self.assertEqual(len(comp['vertices']), 4)   # ۶ → ۴ (جوش)
+        # اتصال رأسی برقرار → یک مؤلفهٔ یکپارچه
+        seg = segment(parsed)
+        self.assertEqual(len(seg['components']), 1)
+
+    def test_c2_flat_sheet_inside_box_reported(self):
+        """ورقهٔ تختِ درون جعبهٔ دیگر = لبهٔ مشترک؛ فقط گزارش می‌شود."""
+        # جعبه با ۲ وجه (بالا/پایین) — گوشه‌های مشترکِ مقداری
+        x0, y0, z0, x1, y1, z1 = 0, 0, 0, 300, 200, 16
+        quads = [
+            [(x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0)],
+            [(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)],
+        ]
+        tris = []
+        for q in quads:
+            tris.append((q[0], q[1], q[2]))
+            tris.append((q[0], q[2], q[3]))
+        # ورقهٔ تخت کامل درون جعبه
+        sheet = [(50, 50, 8), (60, 50, 8), (60, 60, 8), (50, 60, 8)]
+        all_pts = [p for t in tris for p in t] + sheet
+        pos = b''.join(struct.pack('<3f', *p) for p in all_pts)
+        idx_box = struct.pack('<%dH' % (len(tris) * 3),
+                              *range(len(tris) * 3))
+        off = len(tris) * 3
+        idx_sheet = struct.pack('<6H', off, off + 1, off + 2,
+                                off, off + 2, off + 3)
+        nodes = [{'name': 'box', 'mesh': 0}, {'name': 'strip', 'mesh': 1}]
+        meshes = [
+            {'primitives': [{'attributes': {'POSITION': 0}, 'indices': 1,
+                             'mode': 4}]},
+            {'primitives': [{'attributes': {'POSITION': 0},
+                             'indices': 2, 'mode': 4}]},
+        ]
+        accessors = [
+            {'bufferView': 0, 'componentType': 5126, 'type': 'VEC3',
+             'count': len(all_pts)},
+            {'bufferView': 1, 'componentType': 5123, 'type': 'SCALAR',
+             'count': len(tris) * 3},
+            {'bufferView': 2, 'componentType': 5123, 'type': 'SCALAR',
+             'count': 6},
+        ]
+        bvs = [
+            {'buffer': 0, 'byteOffset': 0, 'byteLength': len(pos)},
+            {'buffer': 0, 'byteOffset': len(pos),
+             'byteLength': len(idx_box)},
+            {'buffer': 0, 'byteOffset': len(pos) + len(idx_box),
+             'byteLength': len(idx_sheet)},
+        ]
+        parsed = meshio.parse_glb(_glb(nodes, meshes, accessors, bvs,
+                                       pos + idx_box + idx_sheet))
+        self.assertEqual(len(parsed['components']), 1)   # فقط جعبه
+        self.assertTrue(any('لبهٔ مشترک' in n
+                            for n in parsed['parse_report']['notes']))
+
+
+class StitchLoopsTest(unittest.TestCase):
+
+    def test_stitch_closed_and_open(self):
+        """چهارگوشهٔ بسته + یک زنجیرهٔ باز؛ هر یال یک‌بار مصرف می‌شود."""
+        square = [((0, 0, 0), (1, 0, 0)), ((1, 0, 0), (1, 1, 0)),
+                  ((1, 1, 0), (0, 1, 0)), ((0, 1, 0), (0, 0, 0))]
+        chain = [((5, 5, 5), (6, 5, 5)), ((6, 5, 5), (6, 6, 5))]
+        loops, n_open = meshio.stitch_loops(square + chain, tol=1e-3)
+        closed = [pts for pts, c in loops if c]
+        self.assertEqual(len(closed), 1)
+        self.assertEqual(len(closed[0]), 4)
+        self.assertEqual(n_open, 2)
+
+    def test_stitch_tolerant_endpoints(self):
+        """سرها با نویز شناور (sub-tol) یکی می‌شوند — یک زنجیرهٔ باز."""
+        segs = [((0, 0, 0), (1, 0, 0)),
+                ((1.0004, 0.0003, 0), (2, 0, 0))]
+        loops, n_open = meshio.stitch_loops(segs, tol=1e-3)
+        self.assertEqual(n_open, 2)     # ۲ یال، هر دو باز
+        self.assertEqual(len(loops), 1)  # ولی یک زنجیرهٔ یکپارچه
+        self.assertFalse(loops[0][1])
+
+
+# ── D: تشخیص هندسی ────────────────────────────────────────────────────
 
 class GeometricDetectionTest(unittest.TestCase):
 

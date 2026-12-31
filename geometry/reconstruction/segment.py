@@ -79,7 +79,9 @@ def segment(parsed: dict) -> dict:
     notes = []
     for comp in parsed['components']:
         parts = connected_components(comp)
-        if len(parts) > 1:
+        # گروهِ فقط-polyline (دایره‌های سوراخ ABF) که به حلقه‌های مجزا
+        # می‌شکند = رفتار موردنظر حامل‌ها، نه نقص تفکیک — بی‌یادداشت
+        if len(parts) > 1 and comp['faces']:
             notes.append(
                 f'گروه «{comp["name"]}» شامل {len(parts)} جسم مجزاست '
                 f'({len(comp["vertices"])} رأس → '
@@ -90,13 +92,6 @@ def segment(parsed: dict) -> dict:
     # (merge مؤلفه‌های همبند بین‌گروهی — فقط جوش واقعی، نه تماس گوشه)
     merged, touch_notes = _merge_touching(physical)
     notes.extend(touch_notes)
-    for c in merged:
-        if len(c['groups']) > 1:
-            notes.append(
-                'گروه‌های ' + '، '.join(f'«{g}»' for g in c['groups'])
-                + ' با ' + str(MERGE_MIN_SHARED_VERTS) + '+ رأس مشترک به '
-                  'هم جوش خورده‌اند و یک قطعهٔ فیزیکی به‌شمار می‌آیند — '
-                  'اگر قطعات جدا هستند، خروجی SketchUp باید جدا صادر شود')
     merged.sort(key=lambda c: -len(c['vertices']))
     rep = dict(parsed['parse_report'])
     rep['n_physical'] = len(merged)
@@ -162,6 +157,15 @@ def _merge_touching(components: list[dict]):
         if len(members) == 1:
             out.append(base)
             continue
+        # یادداشت فقط برای ادغام واقعی — مسیر درخت GLB (چند نام در
+        # groups) جوش نیست و نباید این یادداشت را بیاورد
+        touch_notes.append(
+            'گروه‌های ' + '، '.join(
+                f'«{(components[ci].get("groups") or ["?"])[0]}»'
+                for ci in members)
+            + ' با ' + str(MERGE_MIN_SHARED_VERTS) + '+ رأس مشترک به هم '
+              'جوش خورده‌اند و یک قطعهٔ فیزیکی به‌شمار می‌آیند — اگر '
+              'قطعات جدا هستند، خروجی SketchUp باید جدا صادر شود')
         verts = list(base['vertices'])
         gvids = list(base.get('global_vertex_ids') or [])
         faces = list(base['faces'])

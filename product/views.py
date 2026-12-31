@@ -8092,6 +8092,8 @@ def product_geometry_visual(request, product_id):
         (cf__inst__<شناسه> / cf__part__<شناسهٔ قطعه> / نام نمایشی)
       - OBJ: بدنهٔ JSON با فیلد obj یا بدنهٔ text/plain
       - GLB: بدنهٔ JSON با فیلد glb (base64) یا بدنهٔ application/octet-stream
+      - DXF (فقط mode=geometry): بدنهٔ JSON با فیلد dxf — پنل‌ها از
+        POLYLINE و سوراخ‌های ABF از LINEهای دایره‌ای خوانده می‌شوند
     نقشه/بازنگری هرگز تغییر نمی‌کند."""
     from geometry.visual import VisualMapError, import_visual_map
     product = get_object_or_404(Product, pk=product_id)
@@ -8108,6 +8110,7 @@ def product_geometry_visual(request, product_id):
             {'where': '', 'message': 'فقط GET یا POST مجاز است'}]}, status=405)
     obj_text = None
     glb_data = b''
+    dxf_text = None
     mode = 'names'
     ctype = (request.content_type or '').lower()
     if 'json' in ctype:
@@ -8118,6 +8121,9 @@ def product_geometry_visual(request, product_id):
             obj_text = body.get('obj')
             if body.get('mode') == 'geometry':
                 mode = 'geometry'
+            dxf_field = body.get('dxf')
+            if isinstance(dxf_field, str) and dxf_field.strip():
+                dxf_text = dxf_field
             glb_b64 = body.get('glb')
             if isinstance(glb_b64, str) and glb_b64:
                 import base64
@@ -8128,20 +8134,41 @@ def product_geometry_visual(request, product_id):
                         {'where': '', 'message': 'فیلد glb باید base64 '
                          'معتبر باشد'}]}, status=400)
     elif ctype == 'text/plain':
-        obj_text = request.body.decode('utf-8', errors='strict')
+        body_text = request.body.decode('utf-8', errors='strict')
+        # تشخیص خودکار: DXF با جفت (0, SECTION)/(2, ENTITIES) شروع می‌شود؛
+        # OBJ با v/g/mtllib — هرگز با 0
+        head = body_text[:400].lstrip('﻿').lstrip()
+        if head.startswith('0') and ('SECTION' in head[:200]
+                                     or 'ENTITIES' in head[:200]):
+            dxf_text = body_text
+        else:
+            obj_text = body_text
     elif 'octet-stream' in ctype or 'gltf-binary' in ctype:
         glb_data = request.body
-    if (not isinstance(obj_text, str) or not obj_text.strip()) and not glb_data:
+    has_obj = isinstance(obj_text, str) and bool(obj_text.strip())
+    has_glb = bool(glb_data)
+    has_dxf = isinstance(dxf_text, str) and bool(dxf_text.strip())
+    if not (has_obj or has_glb or has_dxf):
         return JsonResponse({'ok': False, 'errors': [
             {'where': '', 'message': 'فایل لازم است — OBJ (فیلد obj یا '
-             'text/plain) یا GLB (فیلد glb یا octet-stream)'}]}, status=400)
+             'text/plain)، GLB (فیلد glb یا octet-stream) یا DXF '
+             '(فیلد dxf یا text/plain)'}]}, status=400)
+    if sum(1 for x in (has_obj, has_glb, has_dxf) if x) > 1:
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'فقط یکی از فایل‌های OBJ، GLB یا '
+             'DXF ارسال شود'}]}, status=400)
+    if has_dxf and mode != 'geometry':
+        return JsonResponse({'ok': False, 'errors': [
+            {'where': '', 'message': 'DXF فقط در حالت هندسی (mode='
+             'geometry) معنا دارد — پنل‌ها و سوراخ‌های ABF از هندسه '
+             'تشخیص داده می‌شوند، نه از نام گروه'}]}, status=400)
     if mode == 'geometry':
         from geometry.reconstruction.service import (
             GeometricImportError, analyze_visual_geometry)
         try:
             stored = analyze_visual_geometry(
                 product, obj_text=obj_text or '', glb_data=glb_data,
-                user=request.user)
+                dxf_text=dxf_text or '', user=request.user)
         except GeometricImportError as e:
             return JsonResponse({'ok': False, 'errors': [
                 {'where': '', 'message': str(e)}]}, status=400)

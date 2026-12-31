@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
-"""تجزیهٔ OBJ/GLB — خواندن کامل، بدون وابستگی به نام گروه‌ها.
+"""تجزیهٔ OBJ/DXF/GLB — خواندن کامل، بدون وابستگی به نام گروه‌ها.
 
-قرارداد خروجی (مشترک برای OBJ و GLB — بعد از Normalize):
+قرارداد خروجی (مشترک برای OBJ و DXF و GLB — بعد از Normalize):
     {
       'name': str,                      # نام نمایشی (فقط گزارش/ردیابی)
-      'groups': [str, …],                # نام گروه(های) OBJ که مؤلفه در آن‌ها بود
+      'groups': [str, …],                # نام گروه/لایه‌ای که مؤلفه در آن بود
       'vertices': [(x, y, z), …],        # مختصات جهانی (میلی‌متر)
       'faces': [[i, j, …], …],          # اندیس رأس‌ها (چندضلعی مجاز)
+      'polylines': [[i, j, …], …],      # حلقهٔ بسته (دایرهٔ سوراخ ABF)
       'errors': [str, …],                # خطاهای تجزیهٔ این مؤلفه
     }
     + 'parse_report': {…} در سطح فایل
@@ -186,6 +187,307 @@ def parse_obj(text: str) -> dict:
     }
 
 
+# ── دوختن یال‌های مجزا → حلقه (مشترک DXF و GLB) ─────────────────────
+
+def stitch_loops(segs, tol=1e-3):
+    """یال‌های مجزا → حلقه‌های پیوسته؛ خروجی ([(نقاط, بسته)], شمار یال باز).
+
+    سرهای یال‌ها با خوشه‌بندی تلرانسی (شبکهٔ مکانی با خانهٔ tol) یکی
+    می‌شوند — مختصات صادرات واقعی همیشه بیتی-یکسان نیست. هر یال دقیقاً
+    یک‌بار مصرف می‌شود؛ پیمایش حریصانه است (در دادهٔ دایره‌ای ABF درجهٔ
+    هر رأس ۲ است و ابهامی ندارد). حلقهٔ بسته = گشت کامل تا نقطهٔ آغاز."""
+    reps: list[tuple[float, float, float]] = []
+    grid: dict[tuple, list[int]] = {}
+
+    def _cluster(p):
+        cx, cy, cz = (int(math.floor(v / tol)) for v in p)
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for ci in grid.get((cx + dx, cy + dy, cz + dz), ()):
+                        q = reps[ci]
+                        if (abs(p[0] - q[0]) <= tol
+                                and abs(p[1] - q[1]) <= tol
+                                and abs(p[2] - q[2]) <= tol):
+                            return ci
+        reps.append(p)
+        grid.setdefault((cx, cy, cz), []).append(len(reps) - 1)
+        return len(reps) - 1
+
+    edges = [(_cluster(a), _cluster(b)) for a, b in segs]
+    adj: dict[int, list[int]] = {}
+    for i, (a, b) in enumerate(edges):
+        adj.setdefault(a, []).append(i)
+        adj.setdefault(b, []).append(i)
+    used = [False] * len(edges)
+    loops = []
+    n_open_edges = 0
+    for start_e in range(len(edges)):
+        if used[start_e]:
+            continue
+        a, b = edges[start_e]
+        used[start_e] = True
+        pts = [a, b]
+        prev, cur = a, b
+        while True:
+            nxt_e, nxt_v = None, None
+            for ei in adj.get(cur, ()):
+                if used[ei]:
+                    continue
+                x, y = edges[ei]
+                other = y if x == cur else x
+                if other != prev:
+                    nxt_e, nxt_v = ei, other
+                    break
+            if nxt_e is None:
+                break
+            used[nxt_e] = True
+            prev, cur = cur, nxt_v
+            pts.append(cur)
+        closed = pts[0] == pts[-1]
+        if closed:
+            pts = pts[:-1]               # نقطهٔ آغاز تکراری حذف
+        else:
+            n_open_edges += len(pts) - 1
+        loops.append(([reps[i] for i in pts], closed))
+    return loops, n_open_edges
+
+
+# ── DXF (خروجی ABF/SketchUp — پنل + دایره‌های سوراخ) ──────────────────
+
+def _dxf_pairs(text: str) -> list[tuple[str, str]]:
+    """متن DXF → جفت‌های (کد، مقدار)؛ ترتیب خطوط جفت‌بندی ساده است."""
+    lines = text.splitlines()
+    if len(lines) < 4:
+        raise ValueError('فایل DXF خیلی کوتاه است')
+    out = []
+    for i in range(0, len(lines) - 1, 2):
+        code = lines[i].strip()
+        if not code.lstrip('-').isdigit():
+            raise ValueError('ساختار جفت کد/مقدار DXF معتبر نیست')
+        out.append((code, lines[i + 1]))
+    return out
+
+
+def _dxf_entities(pairs: list[tuple[str, str]]):
+    """جفت‌ها → موجودیت‌های بخش ENTITIES [(type, {کد: مقدار})].
+
+    فقط بخش ENTITIES خوانده می‌شود (BLOCKS/TABLES نادیده — INSERT
+    پشتیبانی نمی‌شود). فایل‌های «فقط-ENTITIES» بدون نشان SECTION هم
+    قبول‌اند: در آن حالت همهٔ موجودیت‌ها خوانده می‌شوند."""
+    start = None
+    for i in range(len(pairs) - 1):
+        if (pairs[i] == ('0', 'SECTION') and pairs[i + 1][0] == '2'
+                and pairs[i + 1][1].strip() == 'ENTITIES'):
+            start = i + 2
+            break
+    body = pairs if start is None else pairs[start:]
+    ents: list[tuple[str, dict]] = []
+    cur = None
+    for code, val in body:
+        if code == '0':
+            if cur is not None:
+                ents.append(cur)
+            cur = (val.strip(), {})
+        elif cur is not None:
+            cur[1][code] = val
+        if code == '0' and val.strip() == 'ENDSEC' and start is not None:
+            break
+    if cur is not None:
+        ents.append(cur)
+    return ents
+
+
+def parse_dxf(text: str) -> dict:
+    """DXF کامل → همان قرارداد parse_obj.
+
+    ساختاری که خوانده می‌شود (صادرات واقعی ABF تأیید شده):
+      - POLYLINE+VERTEX+SEQEND: کانتور بستهٔ هر وجه قطعه. لایه‌های خارج
+        از فضانام «_ABF_*» پنل‌اند — هر لایه یک قطعهٔ فیزیکی است و همهٔ
+        کانتورهایش وجه‌های همان قطعه (نمونهٔ واقعی: ۶ کانتور = جعبهٔ
+        کامل قطعه). کانتورهای لایهٔ «_ABF_Intersect» (لبهٔ مشترک دو
+        قطعه در تقاطع SketchUp) به کوچک‌ترین پنلِ دربرگیرنده می‌چسبند.
+      - LINE: خطوط سوراخ ABF. یال‌ها دوخته می‌شوند؛ حلقهٔ بستهٔ دایره‌ای
+        → polyline حامل سوراخ (طبقهٔ لایه در نام می‌ماند) و خطوط باز
+        (متن لیبل، نشانگر عمق) فقط شمرده می‌شوند — دایره حساب نمی‌شوند.
+
+    برخلاف OBJ، رأس مشترکی بین پنل‌ها فرض نمی‌شود: لایهٔ DXF خودِ
+    صادرکننده، مرز فیزیکی قطعه است."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError('متن فایل DXF خالی است')
+    if text.startswith('﻿'):            # BOM (صادرات ویندوز)
+        text = text[1:]
+    pairs = _dxf_pairs(text)
+    ents = _dxf_entities(pairs)
+
+    # ── POLYLINE: کانتور وجه‌ها ──
+    outlines: dict[str, list[list[tuple]]] = {}   # لایه → [کانتور]
+    i = 0
+    while i < len(ents):
+        etype, props = ents[i]
+        if etype != 'POLYLINE':
+            i += 1
+            continue
+        layer = (props.get('8') or '').strip()
+        pts: list[tuple[float, float, float]] = []
+        j = i + 1
+        while j < len(ents) and ents[j][0] not in ('SEQEND', 'POLYLINE'):
+            vt, vp = ents[j]
+            if vt == 'VERTEX':
+                try:
+                    pts.append((float(vp.get('10', '0')),
+                                float(vp.get('20', '0')),
+                                float(vp.get('30', '0'))))
+                except ValueError:
+                    pass                       # رأس خراب — نادیده
+            j += 1
+        # حذف رأس‌های پیاپی یکسان (کانتور بستهٔ ABF نقطهٔ آغاز را تکرار می‌کند)
+        dedup = []
+        for p in pts:
+            if not dedup or math.dist(dedup[-1], p) > 1e-6:
+                dedup.append(p)
+        if len(dedup) >= 4 and math.dist(dedup[0], dedup[-1]) <= 1e-6:
+            dedup.pop()
+        if len(dedup) >= 3:
+            outlines.setdefault(layer, []).append(dedup)
+        i = j
+
+    # پنل‌ها = لایه‌های غیر-_ABF؛ کانتورهای _ABF_* (Intersect و مانندش)
+    # بعد از ساخت bbox به پنل دربرگیرنده می‌چسبند
+    panels: dict[str, dict] = {}
+    for layer, contours in outlines.items():
+        if layer.startswith('_ABF'):
+            continue
+        p = {'verts': [], 'faces': [], 'map': {}}
+        for pts in contours:
+            ids = []
+            for q in pts:
+                k = (round(q[0], 4), round(q[1], 4), round(q[2], 4))
+                if k not in p['map']:
+                    p['map'][k] = len(p['verts'])
+                    p['verts'].append(q)
+                ids.append(p['map'][k])
+            p['faces'].append(ids)
+        panels[layer] = p
+
+    def _bbox(p):
+        xs = [v[0] for v in p['verts']]
+        ys = [v[1] for v in p['verts']]
+        zs = [v[2] for v in p['verts']]
+        return min(xs), max(xs), min(ys), max(ys), min(zs), max(zs)
+
+    merge_notes = []
+    for layer, contours in outlines.items():
+        if not layer.startswith('_ABF'):
+            continue
+        hosts = []
+        for name, p in panels.items():
+            x0, x1, y0, y1, z0, z1 = _bbox(p)
+            ok = all(x0 - 0.6 <= q[0] <= x1 + 0.6
+                     and y0 - 0.6 <= q[1] <= y1 + 0.6
+                     and z0 - 0.6 <= q[2] <= z1 + 0.6
+                     for pts in contours for q in pts)
+            if ok:
+                vol = (x1 - x0) * (y1 - y0) * (z1 - z0)
+                hosts.append((vol, name))
+        if not hosts:
+            merge_notes.append(
+                f'لایهٔ «{layer}» ({len(contours)} کانتور) پنل دربرگیرنده '
+                'نداشت — خوانده نشد')
+            continue
+        _, name = min(hosts)
+        # این کانتورها لبهٔ مشترک دو قطعه در تقاطع SketchUp‌اند و به‌طور
+        # کامل درون جعبهٔ پنل‌اند — هندسهٔ جدیدی اضافه نمی‌کنند. اگر به
+        # مش پنل چسبانده شوند، اتصال رأسی ندارند و پنل را در تفکیک
+        # مؤلفه‌ها می‌شکنند؛ پس فقط گزارش می‌شوند.
+        merge_notes.append(
+            f'لایهٔ «{layer}» ({len(contours)} کانتور لبهٔ مشترک) درون '
+            f'جعبهٔ پنل «{name}» است — هندسهٔ تکراری؛ فقط گزارش شد')
+
+    # ── LINE: خطوط سوراخ (دایره‌های ABF) ──
+    line_layers: dict[str, list] = {}
+    for etype, props in ents:
+        if etype != 'LINE':
+            continue
+        try:
+            a = (float(props.get('10', '0')), float(props.get('20', '0')),
+                 float(props.get('30', '0')))
+            b = (float(props.get('11', '0')), float(props.get('21', '0')),
+                 float(props.get('31', '0')))
+        except ValueError:
+            continue
+        line_layers.setdefault((props.get('8') or '').strip(), []).append((a, b))
+
+    carriers = []
+    layer_stats = {}
+    for layer, segs in line_layers.items():
+        loops, n_open = stitch_loops(segs, tol=5e-4)
+        closed = [pts for pts, closed_ok in loops
+                  if closed_ok and len(pts) >= 6]
+        layer_stats[layer] = {
+            'n_lines': len(segs), 'n_closed_loops': len(closed),
+            'n_open_edges': n_open}
+        if closed:
+            carriers.append({'layer': layer, 'loops': closed})
+
+    if not panels and not carriers:
+        raise ValueError('در فایل DXF نه POLYLINE پنل و نه LINE پیدا شد')
+
+    # ── خروجی به قرارداد مشترک (اندیس سراسری برای گزارش) ──
+    components = []
+    global_verts = []
+    gid = 0
+    for layer in panels:
+        p = panels[layer]
+        ids = list(range(gid, gid + len(p['verts'])))
+        gid += len(p['verts'])
+        global_verts.extend(p['verts'])
+        components.append({
+            'name': layer, 'groups': [layer],
+            'vertices': p['verts'], 'faces': p['faces'],
+            'polylines': [],
+            'global_vertex_ids': ids,
+            'materials': [], 'errors': [],
+        })
+    for car in carriers:
+        verts, polylines = [], []
+        for loop in car['loops']:
+            base = len(verts)
+            verts.extend(loop)
+            polylines.append(list(range(base, len(verts))))
+        ids = list(range(gid, gid + len(verts)))
+        gid += len(verts)
+        global_verts.extend(verts)
+        components.append({
+            'name': car['layer'], 'groups': [car['layer']],
+            'vertices': verts, 'faces': [],
+            'polylines': polylines,
+            'global_vertex_ids': ids,
+            'materials': [], 'errors': [],
+        })
+
+    return {
+        'vertices': global_verts,
+        'faces': [f for c in components for f in c['faces']],
+        'components': components,
+        'parse_report': {
+            'format': 'dxf',
+            'n_entities': len(ents),
+            'n_panel_layers': len(panels),
+            'n_polylines': sum(len(v) for v in outlines.values()),
+            'n_line_entities': sum(s['n_lines']
+                                   for s in layer_stats.values()),
+            'layer_stats': layer_stats,
+            'n_closed_loops': sum(s['n_closed_loops']
+                                  for s in layer_stats.values()),
+            'n_components': len(components),
+            'n_vertices': len(global_verts),
+            'notes': merge_notes,
+            'errors': [],
+        },
+    }
+
+
 # ── GLB (glTF باینری) ─────────────────────────────────────────────────
 
 GLB_MAGIC = 0x46546C67
@@ -245,8 +547,13 @@ def parse_glb(data: bytes) -> dict:
     """GLB کامل → همان قرارداد parse_obj (مختصات جهانی با کل زنجیرهٔ
     تبدیل والد: matrix/translation/rotation/scale همه اعمال می‌شوند).
 
+    primitiveهای مثلثی (mode 4) وجه‌های قطعه‌اند؛ primitiveهای خطی
+    (mode 1 — صادرات SketchUp) دوخته می‌شوند: حلقهٔ بستهٔ دایره‌ای =
+    نشانگر سوراخ ABF (polyline) و خطوط باز (متن/نشانگر عمق) فقط
+    گزارش می‌شوند. واحد glTF متر است؛ سرویس مقیاس را نرمال می‌کند.
+
     محدودیت صریح (گزارش می‌شود): فقط buffer 0؛ POSITION باید
-    FLOAT/VEC3 باشد؛ اندیس uint16/uint32؛ mode فقط مثلث (۴)."""
+    FLOAT/VEC3 باشد؛ اندیس uint16/uint32."""
     if not isinstance(data, (bytes, bytearray)) or len(data) < 12:
         raise ValueError('فایل GLB خالی یا ناقص است')
     if len(data) > MAX_FILE_BYTES:
@@ -355,33 +662,71 @@ def parse_glb(data: bytes) -> dict:
             n_mesh_nodes += 1
             mesh = meshes_def[mesh_i]
             verts, faces = [], []
+            polylines: list[list[int]] = []
+            line_segs: list = []
             prim_errors = []
             for prim in (mesh.get('primitives') or []):
-                if prim.get('mode', 4) != 4:
-                    prim_errors.append('فقط primitive مثلثی (mode 4)')
-                    continue
-                pv, err = _read_positions(prim)
-                if err:
-                    prim_errors.append(err)
-                    continue
-                idx, err2 = _read_indices(prim, len(pv))
-                if err2:
-                    prim_errors.append(err2)
-                    continue
-                base = len(verts)
-                verts.extend(_apply(m, v) for v in pv)
-                faces.extend(
-                    [idx[i] + base, idx[i + 1] + base, idx[i + 2] + base]
-                    for i in range(0, len(idx) - 2, 3))
-            if verts and faces:
+                mode = prim.get('mode', 4)
+                if mode == 4:
+                    pv, err = _read_positions(prim)
+                    if err:
+                        prim_errors.append(err)
+                        continue
+                    idx, err2 = _read_indices(prim, len(pv))
+                    if err2:
+                        prim_errors.append(err2)
+                        continue
+                    # فقط رأس‌های ارجاع‌شدهٔ اندیس‌ها مؤلفه‌اند — رأس
+                    # بلااستفادهٔ accessor جزء هندسه نیست
+                    used = sorted({i for i in idx
+                                   if isinstance(i, int) and 0 <= i < len(pv)})
+                    remap = {g: i for i, g in enumerate(used)}
+                    base = len(verts)
+                    verts.extend(_apply(m, pv[g]) for g in used)
+                    faces.extend(
+                        [remap[idx[i]] + base, remap[idx[i + 1]] + base,
+                         remap[idx[i + 2]] + base]
+                        for i in range(0, len(idx) - 2, 3)
+                        if all(0 <= idx[k] < len(pv)
+                               for k in (i, i + 1, i + 2)))
+                elif mode == 1:
+                    # خطوط صادرات SketchUp: دایره‌های دوبعدی سوراخ ABF
+                    # (هر node معمولاً یک حلقه) + متن/نشانگر باز
+                    pv, err = _read_positions(prim)
+                    if err:
+                        prim_errors.append(err)
+                        continue
+                    idx, err2 = _read_indices(prim, len(pv))
+                    if err2:
+                        prim_errors.append(err2)
+                        continue
+                    for i in range(0, len(idx) - 1, 2):
+                        if 0 <= idx[i] < len(pv) and 0 <= idx[i + 1] < len(pv):
+                            line_segs.append((pv[idx[i]], pv[idx[i + 1]]))
+                else:
+                    prim_errors.append(
+                        f'primitive با mode {mode} پشتیبانی نمی‌شود '
+                        '(فقط ۱=خط و ۴=مثلث)')
+            n_open_edges = 0
+            if line_segs:
+                # دوختن در مختصات محلی (سرها بیتی-یکسان‌اند)؛ سپس تبدیل جهانی
+                loops, n_open_edges = stitch_loops(line_segs, tol=1e-5)
+                for lpts, closed in loops:
+                    if closed and len(lpts) >= 6:
+                        base = len(verts)
+                        verts.extend(_apply(m, p) for p in lpts)
+                        polylines.append(
+                            list(range(base, len(verts))))
+            if verts and (faces or polylines):
                 components.append({
                     'name': node.get('name') or f'(node {node_i})',
                     'groups': list(path),
                     'vertices': verts, 'faces': faces,
-                    'materials': sorted({
-                        (mesh.get('primitives') or [{}])[0].get(
-                            'material') or ''}) if False else [],
-                    'errors': prim_errors,
+                    'polylines': polylines,
+                    'materials': [],
+                    'errors': prim_errors + (
+                        [f'{n_open_edges} خط باز (متن/نشانگر عمق) — '
+                         'دایره حساب نمی‌شود'] if n_open_edges else []),
                 })
             elif prim_errors:
                 errors.append(f'node {node_i}: ' + '؛ '.join(prim_errors))
@@ -395,6 +740,73 @@ def parse_glb(data: bytes) -> dict:
             _walk(root, identity, [])
     if not n_mesh_nodes:
         raise ValueError('در فایل GLB مؤلفهٔ مش‌داری نیست')
+
+    # نوار تختِ درون جعبهٔ قطعهٔ دیگر = لبهٔ مشترک تقاطع SketchUp (در
+    # DXF معادلش لایهٔ _ABF_Intersect است) — هندسهٔ تکراری همان قطعه؛
+    # به کوچک‌ترین جعبهٔ دربرگیرنده می‌چسبد تا مؤلفهٔ مستقل قلابی نسازد
+    def _bbox(c):
+        vs = c['vertices']
+        return ([min(v[k] for v in vs) for k in range(3)],
+                [max(v[k] for v in vs) for k in range(3)])
+
+    def _is_flat(c):
+        lo, hi = _bbox(c)
+        return any(hi[k] - lo[k] < 1e-4 for k in range(3))
+
+    boxes = [c for c in components if c['faces'] and not _is_flat(c)]
+    merge_notes = []
+    for f in [c for c in components if c['faces'] and _is_flat(c)]:
+        lo, hi = _bbox(f)
+        hosts = []
+        for b in boxes:
+            blo, bhi = _bbox(b)
+            if all(lo[k] >= blo[k] - 1e-4 and hi[k] <= bhi[k] + 1e-4
+                   for k in range(3)):
+                vol = 1.0
+                for k in range(3):
+                    vol *= max(bhi[k] - blo[k], 1e-6)
+                hosts.append((vol, b))
+        if not hosts:
+            continue
+        _, host = min(hosts, key=lambda t: t[0])
+        # به‌طور کامل درون جعبهٔ میزبان است (لبهٔ مشترک تقاطع) — هندسهٔ
+        # تکراری؛ اگر به مش بچسبد، اتصال رأسی ندارد و در تفکیک مؤلفه‌ها
+        # دوباره ورقهٔ مستقل می‌شود. پس فقط گزارش می‌شود.
+        components.remove(f)
+        merge_notes.append(
+            f'قطعهٔ تخت «{f["name"]}» (لبهٔ مشترک تقاطع) درون جعبهٔ '
+            f'«{host["name"]}» است — هندسهٔ تکراری؛ فقط گزارش شد')
+
+    # اندیس سراسری: مش‌های glTF رأس مشترک فیزیکی ندارند (هر مش بافر
+    # خودش را دارد)؛ شماره‌گذاری ترتیبی یگانه یعنی هیچ ادغام اشتباهی
+    # در تفکیک مؤلفه‌ها رخ نمی‌دهد (§۴-۲).
+    # جوش رأس‌های تکراری درون مؤلفه: برخلاف OBJ، صادرکنندهٔ glTF هر
+    # مثلث را با رأس‌های خودش می‌نویسد — گوشهٔ مشترکِ دو مثلثِ مجاور
+    # مقدار یکسان دارد ولی اندیس جدا. بدون جوش، تفکیکِ اتصال رأسی
+    # جعبهٔ پنل را به ورقه‌های مجزا می‌شکند (۱۸۸ تکه در دادهٔ واقعی).
+    for c in components:
+        seen: dict = {}
+        remap: list[int] = []
+        welded: list = []
+        for v in c['vertices']:
+            k = (round(v[0], 6), round(v[1], 6), round(v[2], 6))
+            j = seen.get(k)
+            if j is None:
+                j = len(welded)
+                seen[k] = j
+                welded.append(v)
+            remap.append(j)
+        if len(welded) != len(c['vertices']):
+            c['vertices'] = welded
+            c['faces'] = [[remap[i] for i in f] for f in c['faces']]
+            c['polylines'] = [[remap[i] for i in pl]
+                              for pl in (c.get('polylines') or [])]
+
+    gid = 0
+    for c in components:
+        c['global_vertex_ids'] = list(range(gid, gid + len(c['vertices'])))
+        gid += len(c['vertices'])
+
     return {
         'vertices': [v for c in components for v in c['vertices']],
         'faces': [f for c in components for f in c['faces']],
@@ -406,6 +818,12 @@ def parse_glb(data: bytes) -> dict:
             'n_vertices': sum(len(c['vertices'])
                               for c in components),
             'n_faces': sum(len(c['faces']) for c in components),
+            'n_polylines': sum(len(c.get('polylines') or [])
+                               for c in components),
+            'n_components_line_only': sum(
+                1 for c in components
+                if not c['faces'] and c.get('polylines')),
+            'notes': merge_notes,
             'errors': errors[:20],
         },
     }

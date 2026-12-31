@@ -239,15 +239,15 @@
           <span class="badge bg-warning text-dark">{{ vm.report.n_weak_name_match }} تطبیق فقط-نامی</span>
           {% endif %}
           {% else %}
-          <span class="text-muted">مدل ظاهری نگاشت نشده — خروجی OBJ یا GLB از SketchUp (میلی‌متر، مبدأ گوشهٔ عقب) بارگذاری کنید؛
+          <span class="text-muted">مدل ظاهری نگاشت نشده — خروجی OBJ، GLB یا DXF از SketchUp/ABF بارگذاری کنید (OBJ/GLB میلی‌متر؛ DXF لایه‌های ABF را می‌خواند)؛
             حالت هندسی به نام گروه‌ها وابسته نیست (Mesh1/Untitled هم کار می‌کند).</span>
           {% endif %}
           <select id="geo-visual-mode" class="form-select form-select-sm" style="max-width: 190px;">
             <option value="geometry" selected>حالت هندسی (بدون نام)</option>
-            <option value="names">حالت نام‌گذاری قدیمی</option>
+            <option value="names">حالت نام‌گذاری قدیمی (فقط OBJ/GLB)</option>
           </select>
-          <input type="file" id="geo-visual-file" accept=".obj,.glb,text/plain,application/octet-stream" class="form-control form-control-sm" style="max-width: 260px;">
-          <button type="button" id="geo-visual-import" class="btn btn-sm btn-outline-primary">نگاشت فایل OBJ/GLB</button>
+          <input type="file" id="geo-visual-file" accept=".obj,.glb,.dxf,text/plain,application/octet-stream" class="form-control form-control-sm" style="max-width: 260px;">
+          <button type="button" id="geo-visual-import" class="btn btn-sm btn-outline-primary">نگاشت فایل OBJ/GLB/DXF</button>
         </div>
         {% if not gv and vm and vm.unmatched %}
         <div class="text-warning-emphasis mt-1">گروه‌های بی‌تطبیق:
@@ -794,14 +794,15 @@ function geoApproveSubmit(form) {
       .split('=')[1];
   btn.addEventListener('click', async () => {
     const f = fileEl.files[0];
-    if (!f) { alert('ابتدا فایل OBJ یا GLB را انتخاب کنید.'); return; }
+    if (!f) { alert('ابتدا فایل OBJ، GLB یا DXF را انتخاب کنید.'); return; }
     const modeSel = document.getElementById('geo-visual-mode');
     const mode = modeSel ? modeSel.value : 'geometry';
     btn.disabled = true;
     try {
-      // OBJ متنی؛ GLB باینری → base64 در فیلد glb (§۸ فرمت تبادلی)
+      // OBJ متنی؛ GLB باینری → base64 در فیلد glb؛ DXF متنی در فیلد dxf
       const isGlb = /\.glb$/i.test(f.name)
         || f.type === 'model/gltf-binary';
+      const isDxf = /\.dxf$/i.test(f.name);
       let body;
       if (isGlb) {
         const buf = new Uint8Array(await f.arrayBuffer());
@@ -811,6 +812,8 @@ function geoApproveSubmit(form) {
             null, buf.subarray(i, i + 0x8000));
         }
         body = JSON.stringify({ glb: btoa(bin), mode });
+      } else if (isDxf) {
+        body = JSON.stringify({ dxf: await f.text(), mode });
       } else {
         body = JSON.stringify({ obj: await f.text(), mode });
       }
