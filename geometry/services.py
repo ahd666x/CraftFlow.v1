@@ -711,6 +711,102 @@ def bootstrap_product_blueprint(product, user=None,
     return report, errors
 
 
+# ── بازسازی پارامتریک از مدل سه‌بعدی (§۴ مأموریت — فاز E) ─────────────
+
+def _stored_geometric_overrides(product) -> list:
+    """Overrideهای ذخیره‌شدهٔ کاربر (§۷ — با اجرای مجدد از بین نمی‌روند)."""
+    defn = getattr(product, 'geometry_def', None)
+    if defn is None:
+        return []
+    return [o for o in (((defn.visual_map or {}).get('geometric')
+                        or {}).get('overrides') or [])
+            if isinstance(o, dict) and o.get('sig')]
+
+
+def generate_blueprint_from_visual(product, obj_text: str = '',
+                                   glb_data: bytes = b'',
+                                   dxf_text: str = '',
+                                   user=None, overrides: list | None = None,
+                                   ) -> tuple:
+    """مدل سه‌بعدی + آرشیو + BOM → پیش‌نویس بازنگری origin=geometric.
+
+    - مولد (blueprint_gen) سند و گزارش را می‌سازد؛ این‌جا ذخیرهٔ نسخه‌دار.
+    - Overrideهای ذخیره‌شده با ورودی تازه ادغام می‌شوند (اصلاح کاربر با
+      اجرای مجدد تشخیص از بین نمی‌رود — §۷ مأموریت).
+    - اصلاحات دستی/تأییدهای مبنای فعلی با همان ادغام امن بوت‌استرپ
+      منتقل می‌شوند (§۱۰)؛ بازنگری تأییدشده هرگز لمس نمی‌شود.
+    - نتیجه همیشه «پیش‌نویس» است؛ تأیید/انتشار از همان چرخهٔ نسخه.
+    خروجی: (گزارش مولد، خطاهای اسکیما)."""
+    from .reconstruction.blueprint_gen import generate_from_model
+    from .reconstruction.service import GeometricImportError
+    merged = {str(o.get('sig')): o
+              for o in _stored_geometric_overrides(product)}
+    for o in overrides or []:
+        if isinstance(o, dict) and o.get('sig'):
+            merged[str(o['sig'])] = o
+    overrides = list(merged.values())
+    try:
+        doc, report = generate_from_model(
+            product, obj_text=obj_text, glb_data=glb_data,
+            dxf_text=dxf_text, overrides=overrides)
+    except GeometricImportError as e:
+        raise RevisionError(str(e))
+    if not doc.get('parts'):
+        raise RevisionError(
+            'هیچ قطعه‌ای از مدل/آرشیو ساخته نشد — مدل یا آرشیو این محصول '
+            'قابل تحلیل نیست: ' + '؛ '.join(
+                (report.get('frame_notes') or [])[:3]))
+    # مالکیت فایل‌ها برای ادغام امن (P0): مجموعهٔ مجاز همین محصول
+    from product.ownership import resolve_product_archive_files
+    own = None
+    try:
+        own = resolve_product_archive_files(product)
+    except Exception:
+        own = None
+    base = editor_revision(product)
+    if base is not None:
+        base_rev, base_kind = base
+        merged_doc = copy.deepcopy(doc)
+        carried, conflicts = _merge_manual_edits(
+            merged_doc, base_rev.data, product=product,
+            allowed_files=(own.get('allowed') if own else None))
+        _, merr = validate_blueprint(merged_doc)
+        if not merr:
+            doc = merged_doc
+            report['merge'] = {
+                'base_revision': base_rev.number, 'base': base_kind,
+                'carried': carried, 'conflicts': conflicts,
+            }
+        elif carried.get('parts') or carried.get('joints') \
+                or carried.get('holes') or carried.get('instances'):
+            report['merge'] = {
+                'base_revision': base_rev.number, 'base': base_kind,
+                'applied': False,
+                'carried': {'parts': [], 'joints': [], 'holes': [],
+                            'instances': []},
+                'conflicts': conflicts + [{
+                    'item': '', 'kind': 'merge',
+                    'reason': 'ادغام اصلاحات دستی سند نامعتبر می‌ساخت؛ '
+                              f'تغییرات دستی در بازنگری #{base_rev.number} '
+                              'موجودند — از ویرایشگر دوباره اعمال کنید'}],
+            }
+    rev, errors = save_revision(product, doc, origin='geometric', user=user)
+    report['revision'] = rev.number
+    report['schema_errors'] = errors
+    report['overrides'] = dict(report.get('overrides') or {},
+                               stored=overrides)
+    # پیشنهاد مولد + Overrideها در visual_map (آینه — نقشه خودش در بازنگری است)
+    defn = get_definition(product)
+    vm = dict(defn.visual_map or {})
+    geo = dict(vm.get('geometric') or {})
+    geo['overrides'] = overrides
+    vm['geometric'] = geo
+    vm['generated'] = report
+    defn.visual_map = vm
+    defn.save(update_fields=['visual_map', 'updated_at'])
+    return report, errors
+
+
 # ── ویرایشگر هندسی (مرحلهٔ دوم ممیزی — r72) ───────────────────────────
 
 def editor_revision(product):
