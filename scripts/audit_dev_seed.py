@@ -46,5 +46,10 @@ Part.objects.filter(productbom__product=p).update(routing_code='dr.pvc')
 from geometry.services import (approve_revision, bootstrap_product_blueprint,
                                 draft_revision)
 bootstrap_product_blueprint(p)
-approve_revision(p, draft_revision(p))
+# بوت‌استرپ آیتم‌های proposed دارد (سوراخ‌های مش/کپی‌های مفقود) — تأیید
+# بدون دلیل اورراید ممکن نیست و RevisionError می‌دهد (A4 بازبینی مرورگر)؛
+# بذر dev با دلیل صریح چشم‌پوشی می‌کند (رویداد در ApprovalEvent ثبت می‌شود).
+approve_revision(p, draft_revision(p),
+                 override_reason='بذر dev ممیزی مرورگر — آیتم‌های '
+                                 'پیشنهادیٔ بوت‌استرپ بازبینی‌شده تلقی شدند')
 print('SEEDED product', p.pk, 'admin=audit_admin')

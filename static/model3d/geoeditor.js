@@ -41,8 +41,25 @@ let previewTimer = null;
 let baselineDoc = null;      // سند سرور (مبنای تشخیص پارامتر ویرایش‌شده — §۹)
 let lastPreview = null;     // آخرین نتیجهٔ solve (نوار وضعیت)
 let lastErrors = [];        // آخرین خطاهای اسکیما/solve — هایلایت فیلد (§۷)
+/* A5 (بازبینی مرورگر): مقدار «آزمایشی» پارامترها — فقط به پیش‌نمایش
+ * داده می‌شود (given)؛ سند و پیش‌فرض محصول را تغییر نمی‌دهد. سرور
+ * __GEO_PREVIEW_URL__ از قبل given را می‌پذیرد؛ قبلاً UI کنترلی نداشت و
+ * کاربر به‌جای آزمایش مقدار، ناخواسته «پیش‌فرض (عبارت)» را ویرایش می‌کرد. */
+let givenVals = {};
+let givenTimer = null;
 /* فیلتر پنل قطعات (§۹): جست‌وجو + نقش + وضعیت */
 const partsFilter = { q: '', role: '', status: '' };
+
+/* B2 (بازبینی مرورگر): نشانگر #save-state تا حالا فقط در ویرایشگر
+ * رسپی قدیمی به‌روز می‌شد — در حالت هندسی هم وضعیت ذخیره را صادقانه
+ * نشان می‌دهد. */
+function setSaveState(text, tone) {
+  const b = document.getElementById('save-state');
+  if (!b) return;
+  b.textContent = text;
+  b.className = 'badge ' + (tone === 'warn' ? 'bg-warning text-dark'
+    : tone === 'ok' ? 'bg-success' : 'bg-secondary');
+}
 
 const AXES = {
   'x': [1, 0, 0], 'y': [0, 1, 0], 'z': [0, 0, 1],
@@ -662,7 +679,12 @@ function applyErrorHighlights() {
 
 async function preview() {
   if (!state) return;
-  const r = await api(window.__GEO_PREVIEW_URL__, { doc: state.doc });
+  /* A5: مقدارهای آزمایشی فقط این‌جا اِعمال می‌شوند — نه در سند.
+   * سند بدون تغییر می‌ماند؛ «ذخیره» همیشه given را نادیده می‌گیرد. */
+  const gkeys = Object.keys(givenVals);
+  const r = await api(window.__GEO_PREVIEW_URL__, gkeys.length
+    ? { doc: state.doc, given: givenVals }
+    : { doc: state.doc });
   if (r.data?.ok) {
     payload = r.data;
     lastPreview = { ok: true, warnings: r.data.warnings,
@@ -670,7 +692,10 @@ async function preview() {
     rebuildScene();
     updateCounts();
     const revB = document.getElementById('geo-rev');
-    revB.textContent = `پیش‌نمایش روی بازنگری #${toFa(state.revision)}`;
+    revB.textContent = `پیش‌نمایش روی بازنگری #${toFa(state.revision)}`
+      + (gkeys.length
+        ? ` · با ${gkeys.map((k) => `${k}=${toFa(givenVals[k])}`).join('، ')}`
+        : '');
     // §۷: هشدارهای solve (از جمله بررسی کمینه/بیشینهٔ ابعاد بدنه) — از
     // خروجی واقعی موتور، نه محاسبهٔ مستقل مرورگر
     const warns = (r.data.warnings || []).slice(0, 5);
@@ -692,6 +717,7 @@ async function preview() {
 
 function markDirty() {
   dirty = true;
+  setSaveState('ذخیره‌نشده', 'warn');   // B2: نشانگر وضعیت ذخیره
   updateCounts();
   clearTimeout(previewTimer);
   previewTimer = setTimeout(preview, 1000);
@@ -827,6 +853,7 @@ async function approveItems(kind, ids) {
   const r = await api(window.__GEO_APPROVE_ITEM_URL__, { kind, ids });
   if (r.data?.ok) {
     dirty = false;
+    setSaveState('—', '');      // B2: تأیید آیتم خودش بازنگری ساخت — ذخیره‌نشده‌ای نیست
     await refreshEditState();   // سند تازه (بازنگری item_ok) ملاک است
     renderPartEditor();
     renderJointEditor();
@@ -923,7 +950,7 @@ function renderParams() {
   const changed = new Set(changedParams());
   // §۹: گروه‌بندی — پارامترهای بدنه (W/H/D) جدا از وابسته‌ها
   const groupRow = (title) => `
-    <tr class="geo-param-group"><td colspan="11">${title}</td></tr>`;
+    <tr class="geo-param-group"><td colspan="12">${title}</td></tr>`;
   const rowOf = (p, i) => `
     <tr data-geo-param="${i}" ${changed.has(p.key) ? 'class="geo-param-changed"' : ''}>
       <td>${changed.has(p.key)
@@ -936,6 +963,10 @@ function renderParams() {
       <td><input class="form-control form-control-sm" dir="ltr" style="min-width:92px"
                  data-pf="expr" value="${p.expr ?? ''}"
                  data-err-where="params[${p.key}].expr"></td>
+      <td><input type="number" step="any" class="form-control form-control-sm" dir="ltr" style="min-width:86px"
+                 data-given-key="${p.key ?? ''}" value="${givenVals[p.key] ?? ''}"
+                 placeholder="${p.expr ?? ''}"
+                 title="مقدار آزمایشی — فقط روی پیش‌نمایش اِعمال می‌شود (A5)"></td>
       <td><input class="form-control form-control-sm" dir="ltr" style="min-width:80px"
                  data-pf="min" value="${p.min ?? ''}"
                  data-err-where="params[${p.key}].min"></td>
@@ -962,9 +993,22 @@ function renderParams() {
     ? groupRow('پارامترهای بدنه (W/H/D) — ابعاد محصول') + bodyRows.join('') : '')
     + (depRows.length
       ? groupRow('پارامترهای وابسته — از عبارت‌ها محاسبه می‌شوند') + depRows.join('')
-      : '') || '<tr><td colspan="11" class="small text-muted p-2">پارامتری نیست</td></tr>';
+      : '') || '<tr><td colspan="12" class="small text-muted p-2">پارامتری نیست</td></tr>';
 
   params.forEach((p, i) => {
+    // A5: مقدار آزمایشی — در سند نوشته نمی‌شود؛ فقط پیش‌نمایش given
+    const gEl = paramsEl.querySelector(
+      `tr[data-geo-param="${i}"] input[data-given-key]`);
+    if (gEl) gEl.addEventListener('input', () => {
+      const v = String(gEl.value).trim();
+      if (v === '') delete givenVals[p.key];
+      else {
+        const n = Number(v);
+        if (!Number.isNaN(n)) givenVals[p.key] = n;
+      }
+      clearTimeout(givenTimer);
+      givenTimer = setTimeout(preview, 700);
+    });
     paramsEl.querySelectorAll(`tr[data-geo-param="${i}"] [data-pf]`)
       .forEach((inp) => {
         const f = inp.dataset.pf;
@@ -1622,6 +1666,11 @@ function renderPartEditor() {
   }
   const hasInsts = !!(p.instances || []).length;
   const pend = unapprovedIds(state.unapproved_parts).has(p.id);
+  /* A1 (بازبینی مرورگر): سوراخ‌های پیشنهادی همین قطعه — تأیید گروهی با
+   * همان الگوی «تأیید همهٔ اتصال‌ها». بدون این، بازسازی dayan32 یعنی
+   * ۱۱۸ کلیک تک‌تک؛ شناسهٔ سرور «part_id/k» (یا «part_id/k@inst») است. */
+  const pendHoleIds = [...unapprovedIds(state.unapproved_holes)]
+    .filter((x) => x.startsWith(p.id + '/'));
   const a = p.anchor || {};
   const o = p.orient || {};
   const sz = p.size || {};
@@ -1672,7 +1721,12 @@ function renderPartEditor() {
     <div class="d-flex align-items-center gap-2 mb-2">
       <b class="small">سوراخ‌های مشترک قطعه (${toFa((p.holes || []).length)})</b>
       <span class="small text-muted">مختصات محلی — برای همهٔ نمونه‌ها یکی است</span>
-      <button type="button" id="geo-hole-add" class="btn btn-sm btn-outline-primary ms-auto">+ سوراخ ثابت</button>
+      ${pendHoleIds.length ? `<button type="button" id="geo-holes-ok"
+          class="btn btn-sm btn-outline-success ms-auto"
+          title="تأیید همهٔ سوراخ‌های پیشنهادی این قطعه در یک مرحله (A1)">
+          تأیید همهٔ سوراخ‌ها (${toFa(pendHoleIds.length)})</button>` : ''}
+      <button type="button" id="geo-hole-add"
+              class="btn btn-sm btn-outline-primary ${pendHoleIds.length ? '' : 'ms-auto'}">+ سوراخ ثابت</button>
     </div>
     <div id="geo-holes">${(p.holes || []).map((h, i) => _holeRowHtml(h, i, p.id)).join('')
       || '<div class="small text-muted">سوراخی ندارد</div>'}</div>`;
@@ -1706,6 +1760,10 @@ function renderPartEditor() {
 
   document.getElementById('geo-p-name').addEventListener('input', (e) => {
     p.name = e.target.value; markDirty();
+  });
+  const holesOkBtn = partEdEl.querySelector('#geo-holes-ok');   // A1
+  if (holesOkBtn) holesOkBtn.addEventListener('click', () => {
+    approveItems('hole', pendHoleIds);
   });
   document.getElementById('geo-p-role').addEventListener('change', (e) => {
     p.role = e.target.value; markDirty();
@@ -1932,6 +1990,8 @@ document.getElementById('geo-save-btn').addEventListener('click', async () => {
   });
   if (r.data?.ok) {
     const errs = r.data.schema_errors || [];
+    setSaveState(errs.length ? 'ذخیره شد (خطای اسکیما)' : 'ذخیره شد ✓',
+                 errs.length ? 'warn' : 'ok');       // B2
     showErrors([
       { where: '', message: errs.length
         ? `بازنگری #${toFa(r.data.revision)} ذخیره شد اما خطای اسکیما دارد — پیش از تأیید اصلاح کنید. صفحه بازتولید می‌شود…`
@@ -1987,6 +2047,8 @@ document.getElementById('geo-approve-btn').addEventListener('click', async () =>
 
 document.getElementById('geo-reset-btn').addEventListener('click', async () => {
   dirty = false;
+  givenVals = {};              // A5: مقدارهای آزمایشی هم واگذار شوند
+  setSaveState('—', '');       // B2
   selPart = null;
   selJoint = null;
   payload = INITIAL_PAYLOAD;

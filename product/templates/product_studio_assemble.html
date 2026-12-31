@@ -247,6 +247,7 @@
             <option value="names">حالت نام‌گذاری قدیمی (فقط OBJ/GLB)</option>
           </select>
           <input type="file" id="geo-visual-file" accept=".obj,.glb,.dxf,text/plain,application/octet-stream" class="form-control form-control-sm" style="max-width: 260px;">
+          <span id="geo-file-note" class="small text-muted" hidden></span>
           <button type="button" id="geo-visual-import" class="btn btn-sm btn-outline-primary">نگاشت فایل OBJ/GLB/DXF</button>
           <button type="button" id="geo-visual-generate" class="btn btn-sm btn-success"
                   title="مدل سه‌بعدی + آرشیو سوراخ‌کاری + BOM را به یک نقشهٔ پارامتریک تبدیل می‌کند — نتیجه پیش‌نویس است؛ تأییدشده لمس نمی‌شود">
@@ -287,7 +288,7 @@
                     <td>
                       {% for g in c.groups %}<code dir="ltr">{{ g|default:"(بی‌نام)" }}</code>{% if not forloop.last %}،{% endif %}{% endfor %}
                     </td>
-                    <td dir="ltr">{{ c.dims_mm.0 }}×{{ c.dims_mm.1 }}×{{ c.dims_mm.2 }}</td>
+                    <td dir="ltr">{# B1 بازبینی مرورگر: نویز اعشار چرخش (600.001) گرد شود #}{{ c.dims_mm.0|floatformat }}×{{ c.dims_mm.1|floatformat }}×{{ c.dims_mm.2|floatformat }}</td>
                     <td>{{ c.n_holes }}</td>
                     <td>
                       {% if c.match.status == 'unmatched' %}
@@ -386,13 +387,16 @@
       </div>
       <div class="d-flex flex-wrap align-items-center gap-2 mt-3 small">
         <b>از مدل سه‌بعدی:</b>
-        <input type="file" id="geo-visual-file" accept=".obj,.glb,.dxf,text/plain,application/octet-stream" class="form-control form-control-sm" style="max-width: 260px;">
-        <button type="button" id="geo-visual-generate" class="btn btn-sm btn-success"
+        {# B3 بازبینی مرورگر: این شاخه با شاخهٔ موتور هندسی تناوبی است؛ #}
+        {# IDها پسوند -intro دارند تا هیچ‌وقت ID تکراری در DOM نباشد. #}
+        <input type="file" id="geo-visual-file-intro" accept=".obj,.glb,.dxf,text/plain,application/octet-stream" class="form-control form-control-sm" style="max-width: 260px;">
+        <span id="geo-file-note-intro" class="small text-muted" hidden></span>
+        <button type="button" id="geo-visual-generate-intro" class="btn btn-sm btn-success"
                 title="مدل سه‌بعدی + آرشیو سوراخ‌کاری + BOM را به یک نقشهٔ پارامتریک تبدیل می‌کند — نتیجه پیش‌نویس است">
           ساخت نقشهٔ پارامتریک از مدل
         </button>
       </div>
-      <div id="geo-generate-report" class="alert alert-light border py-2 px-3 mt-2 mb-0" hidden></div>
+      <div id="geo-generate-report-intro" class="alert alert-light border py-2 px-3 mt-2 mb-0" hidden></div>
     </div>
   </div>
   {% endif %}
@@ -617,13 +621,14 @@
           <div class="card-header bg-dark text-white d-flex align-items-center flex-wrap gap-2">
             <h5 class="mb-0">پارامترها</h5>
             <button type="button" id="geo-param-add" class="btn btn-sm btn-light ms-auto">+ پارامتر</button>
-            <span class="small text-muted">ویرایش کامل: کلید/برچسب/حدود/گام/واحد/نمایش/بدنه/شمارش</span>
+            <span class="small text-muted">ویرایش کامل: کلید/برچسب/حدود/گام/واحد/نمایش/بدنه/شمارش — «مقدار آزمایشی» فقط روی پیش‌نمایش اِعمال می‌شود (A5): برای تغییر پیش‌فرض، ستون «پیش‌فرض» را ویرایش و ذخیره کنید.</span>
           </div>
           <div class="card-body p-0 table-responsive">
             <table class="table table-sm mb-0 align-middle">
               <thead>
                 <tr>
                   <th>کلید</th><th>برچسب</th><th>پیش‌فرض (عبارت)</th>
+                  <th>مقدار آزمایشی</th>
                   <th>کمینه</th><th>بیشینه</th><th>گام</th><th>واحد</th>
                   <th>نمایش مشتری</th><th>نقش بدنه</th><th>شمارشی</th><th></th>
                 </tr>
@@ -816,14 +821,45 @@ function geoApproveSubmit(form) {
   // r74: درِ ایمپورت نگاشت ظاهری + §۴ مأموریت: مولد نقشهٔ پارامتریک از
   // مدل + رابط اصلاح تطبیق (Override). فایل آخرین ایمپورت در حافظه
   // می‌ماند تا بازتولید/تصحیح بدون انتخاب مجدد ممکن باشد.
-  const fileEl = document.getElementById('geo-visual-file');
+  // B3 بازبینی: دو شاخهٔ تناوبی قالب (موتور هندسی / درِ ورود intro) —
+  // انتخابگرها هرکدام که در DOM باشد برمی‌دارند.
+  const fileEl = document.getElementById('geo-visual-file')
+    || document.getElementById('geo-visual-file-intro');
   const btn = document.getElementById('geo-visual-import');
-  const genBtn = document.getElementById('geo-visual-generate');
-  const reportBox = document.getElementById('geo-generate-report');
+  const genBtn = document.getElementById('geo-visual-generate')
+    || document.getElementById('geo-visual-generate-intro');
+  const reportBox = document.getElementById('geo-generate-report')
+    || document.getElementById('geo-generate-report-intro');
+  const fileNote = document.getElementById('geo-file-note')
+    || document.getElementById('geo-file-note-intro');
   const csrf = document.querySelector('[name=csrfmiddlewaretoken]')?.value ||
     (document.cookie.split('; ').find((r) => r.startsWith('csrftoken=')) || '')
       .split('=')[1];
   let lastFile = null;        // {kind: 'obj'|'glb'|'dxf', data: string}
+
+  // A2 بازبینی مرورگر: «نگاشت» بعد از موفقیت صفحه را reload می‌کند و
+  // lastFileِ درون‌حافظه از بین می‌رفت — دقیقاً خلاف وعدهٔ کامنت بالا.
+  // فایل در sessionStorage این محصول می‌ماند و بعد از reload، «ساخت
+  // نقشه»/«اعمال تصحیح» بدون بازانتخاب فایل کار می‌کند.
+  const FILE_KEY = 'geoVisualFile:' + window.__DRILL_PID__;
+  function storeFile(file) {
+    try {
+      if (file && file.data && file.data.length < 3500000)
+        sessionStorage.setItem(FILE_KEY, JSON.stringify(file));
+    } catch (e) { /* پر بودن/خطا — بی‌صدا؛ فقط بازانتخاب لازم می‌شود */ }
+  }
+  function restoreFile() {
+    try {
+      const raw = sessionStorage.getItem(FILE_KEY);
+      const f = raw ? JSON.parse(raw) : null;
+      return (f && ['obj', 'glb', 'dxf'].includes(f.kind)) ? f : null;
+    } catch (e) { return null; }
+  }
+  lastFile = restoreFile();
+  if (lastFile && fileNote && !fileEl?.files?.length) {
+    fileNote.hidden = false;
+    fileNote.textContent = 'فایل مدل همین جلسه در حافظه است — «ساخت نقشه» بدون بازانتخاب کار می‌کند.';
+  }
 
   async function readFile(f) {
     const isGlb = /\.glb$/i.test(f.name) || f.type === 'model/gltf-binary';
@@ -871,6 +907,7 @@ function geoApproveSubmit(form) {
       try {
         const file = await readFile(f);
         lastFile = file;
+        storeFile(file);
         const { res, data } = await postJson(
           window.__GEO_VISUAL_URL__, bodyFor(file, { mode }));
         if (res.ok && data?.ok) {
@@ -893,6 +930,11 @@ function geoApproveSubmit(form) {
     return String(t ?? '').replace(/[&<>"]/g,
       (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   }
+  // B1 بازبینی مرورگر: ابعاد نمایشی — نویز اعشار چرخش گرد شود
+  function fmtDim(v) {
+    if (v == null) return '؟';
+    return String(Math.round(v * 10) / 10).replace(/\.0$/, '');
+  }
 
   function renderReport(rep, schemaErrors) {
     const parts = [];
@@ -914,8 +956,8 @@ function geoApproveSubmit(form) {
     // پیام‌های قابل‌فهم مشکلات (§۹) — نه خطای فنی
     const issues = [];
     (rep.unmatched_components || []).forEach((u) => issues.push(
-      'قطعه‌ای در مدل (' + esc(u.dims && u.dims[0]) + '×' +
-      esc(u.dims && u.dims[1]) + ') در فایل‌های تولید این محصول ' +
+      'قطعه‌ای در مدل (' + fmtDim(u.dims && u.dims[0]) + '×' +
+      fmtDim(u.dims && u.dims[1]) + ') در فایل‌های تولید این محصول ' +
       'شناخته نشد — بررسی کنید.'));
     (rep.panels_without_model || []).forEach((u) => issues.push(
       'قطعهٔ «' + esc(u.name) + '» در مدل سه‌بعدی دیده نشد.'));
@@ -1025,21 +1067,24 @@ function geoApproveSubmit(form) {
       const f = fileEl && fileEl.files[0];
       if (f) {                     // فایل تازه انتخاب شده — استفاده شود
         lastFile = await readFile(f);
+        storeFile(lastFile);
       }
       runGenerate([]);
     });
   }
 
   // تصحیح تطبیق در جدول پیشنهاد هندسی (حالت نقشهٔ موجود) — §۷: تصحیح
-  // با فایلِ انتخاب‌شده اعمال می‌شود (تحلیل همیشه با دادهٔ واقعی است) و
-  // با امضای هندسی ذخیره می‌شود — با اجرای بعدی از بین نمی‌رود.
+  // با فایلِ انتخاب‌شده (یا فایل جلسهٔ ذخیره‌شده — A2) اعمال می‌شود
+  // (تحلیل همیشه با دادهٔ واقعی است) و با امضای هندسی/uid ذخیره
+  // می‌شود — با اجرای بعدی از بین نمی‌رود.
   document.querySelectorAll('button[data-geo-ov-apply]').forEach((b) => {
     b.addEventListener('click', async () => {
       const cid = b.getAttribute('data-geo-ov-apply');
       const sel = document.querySelector(
         'select[data-geo-ov-sel="' + cid + '"]');
       const f = fileEl && fileEl.files[0];
-      if (!sel || !f) {
+      const file = f ? await readFile(f) : lastFile;
+      if (!sel || !file) {
         alert('ابتدا فایل مدل سه‌بعدی را در «انتخاب فایل» همین بخش ' +
               'انتخاب کنید — تحلیل مجدد با فایل واقعی انجام می‌شود.');
         if (fileEl) fileEl.focus();
@@ -1050,8 +1095,8 @@ function geoApproveSubmit(form) {
         ? JSON.parse(payloadEl.textContent || '{}') : {};
       const comp = (payload.components || []).find((c) => c.id === cid);
       if (!comp || !(comp.uid || comp.sig)) return;
-      const file = await readFile(f);
       lastFile = file;
+      storeFile(file);
       const { res, data } = await postJson(
         window.__GEO_VISUAL_URL__,
         bodyFor(file, { mode: 'geometry',
@@ -1069,7 +1114,7 @@ function geoApproveSubmit(form) {
 </script>
 <script type="module" src="{% static 'model3d/drillstudio.js' %}?v=11"></script>
 {% if geometry_mode %}
-<script type="module" src="{% static 'model3d/geoeditor.js' %}?v=11"></script>
+<script type="module" src="{% static 'model3d/geoeditor.js' %}?v=12"></script>
 <script type="module" src="{% static 'model3d/geoimport.js' %}?v=1"></script>
 {% endif %}
 <script>

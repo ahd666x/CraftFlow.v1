@@ -681,9 +681,12 @@
 
     function selectDate(jy, jm, jd) {
         var pad = function(n) { return n < 10 ? '0' + n : '' + n; };
-        activeInput.value = jy + '-' + pad(jm) + '-' + pad(jd);
+        /* closePopup مقدار activeInput را خالی می‌کند — اول ارجاع را
+           نگه می‌داریم وگرنه dispatchEvent روی null خطا می‌دهد. */
+        var input = activeInput;
+        input.value = jy + '-' + pad(jm) + '-' + pad(jd);
         closePopup();
-        activeInput.dispatchEvent(new Event('change'));
+        input.dispatchEvent(new Event('change'));
     }
 
     function openPopup(input) {
