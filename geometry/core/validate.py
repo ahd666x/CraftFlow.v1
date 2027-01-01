@@ -225,7 +225,7 @@ def _check_constraints(instances, joints, bp, values, bounds, joint_vals,
                                'message': 'دو قطعهٔ تقارن هم‌اندازه نیستند'})
 
 
-def _check_containment(instances, errors):
+def _check_containment(instances, errors, warnings):
     """سوراخ باید داخل بدنهٔ قطعهٔ خودش باشد (جِبش کم برای سوراخ لبه‌ای)."""
     for inst in instances:
         L, Wd = inst['L'], inst['Wd']
@@ -259,7 +259,7 @@ def validate_solved(instances, joints, bp, values, bounds, joint_vals):
     errors, warnings = [], []
     _check_joints(joints, errors, warnings)
     _check_constraints(instances, joints, bp, values, bounds, joint_vals, errors)
-    _check_containment(instances, errors)
+    _check_containment(instances, errors, warnings)
     _check_fronts(instances, errors)
     for it in instances:
         if it['anchor'].get('kind') == 'loose':

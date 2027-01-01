@@ -444,14 +444,29 @@ def _create_order(request, cart, items):
     # مدل/نسخه‌ای ندیده که سفارشش را بر اساسش بسته باشد. سفارش آنلاینِ
     # چنین محصولی صریحاً متوقف می‌شود — نه اینکه بی‌صدا از نسخهٔ فعلی
     # تولیدش فایل ساخته شود. مسیر مدیریتی/دستی جدا و صریح است (پین پسینی).
+    # r89 (بازتولید مشکل کاربر): آیتمِ «قبل از انتشار» به سبد افتاده و
+    # بعد محصول منتشر شده؟ در تسویه، نسخهٔ منتشرشدهٔ فعلی به همان آیتم
+    # پین می‌شود (رزولوشن پسینی، با ثبت روی خود آیتم — همان چیزی که
+    # صفحهٔ سبد در آینده نشان می‌دهد). پیکربندی عددی آیتم حفظ می‌شود.
     for item in items:
         product = item.product
         if getattr(product, 'geometry_def', None) is not None \
                 and not item.blueprint_revision_id:
-            return _invalid(
-                f'«{product.name}» هنوز مدل سه‌بعدی منتشرشده ندارد؛ '
-                'سفارش آنلاین این محصول فعلاً ممکن نیست — برای ثبت سفارش '
-                'با ما تماس بگیرید.')
+            from cart.services import _blueprint_snapshot
+            revision, params = _blueprint_snapshot(
+                product, item.blueprint_params,
+                item.custom_length, item.custom_width, item.custom_height)
+            if revision is not None:
+                item.blueprint_revision = revision
+                item.blueprint_params = params
+                item.save(update_fields=['blueprint_revision',
+                                          'blueprint_params'])
+                item.product = product      # رفرش نمی‌خواهد؛ ادامه
+            else:
+                return _invalid(
+                    f'«{product.name}» هنوز مدل سه‌بعدی منتشرشده ندارد؛ '
+                    'سفارش آنلاین این محصول فعلاً ممکن نیست — برای ثبت '
+                    'سفارش با ما تماس بگیرید.')
 
     # اعتبار کد تخفیف *قبل از ساخت سفارش* قفل و بررسی می‌شود. اگر این بررسی بعد از
     # ساخت سفارش بود، بازگرداندن پاسخ خطا از داخل transaction.atomic تراکنش را commit

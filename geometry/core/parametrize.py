@@ -143,6 +143,10 @@ def _pos_candidates(role, ax, plinth, fr):
             return ['plinth + (H - plinth)/2'] if plinth else []
         if role == 'back':
             return ['(H + plinth)/2'] if plinth else []
+        # r89-ب: پشت‌بندها عمداً بدون کاندید مانده‌اند (تست
+        # test_e2e_height_2000_to_2200 همین قرارداد را تثبیت کرده: در
+        # تغییر H سر جای خودشان می‌مانند وneeds_review گزارش می‌شوند).
+        # مشکل مرزی کاربر از سوراخ‌های سیستم طبقه می‌آمد، نه از این‌جا.
         return []
     if ax == 'z':
         if role == 'shelf' and dd:
@@ -296,7 +300,11 @@ def _reanchor_breakout_holes(doc, panels, mapped, vals, summary):
         # که بُعد قطعه کوچک شود — یعنی بُعدهای «کاهنده» مثل L=H−plinth.
         # جهت کوچک‌شدنِ بدنه (H−۲۰۰ و مانندش) خطاهای از-پیش-موجودِ
         # اندازه‌های خیلی کوچک است و بازنویسیِ بر پایه‌اش رفتار اندازه‌های
-        # عادی را خراب می‌کرد (اثبات: W=280) — درمانش این‌جا نیست.
+        # عادی را خراب می‌کرد (اثبات: W=280). درمانِ اندازهٔ کوچک‌تر
+        # سه چیز است: (۱) قاعدهٔ edge برای سطرهای سیستم طبقه (گام ۷-ب)
+        # — نسبت به تهِ ثابت می‌مانند و سطرهای بیرون، صادقانه خطا
+        # می‌دهند؛ (۲) بازهٔ فروشِ از-نیازِ سند (_safe_ranges)؛ (۳) گرهٔ
+        # مرزی r87 که تأیید را از بازهٔ خراب بازمی‌دارد.
         delta = 200.0
         probe_v = base + delta
         try:
@@ -325,12 +333,37 @@ def _try_reanchor(doc, panels, mapped, probe, it, key, delta,
     iid = it.get('id')
     lo = [it['pos'][i] - it['size'][i] / 2 for i in range(3)]
     hi = [it['pos'][i] + it['size'][i] / 2 for i in range(3)]
+    # نگاشت محور→فیلد/بُعدِ مؤثر (بعداً هم برای بازنویسی لازم است)
+    _orient = pd.get('orient') or {}
+    _u = _orient.get('u') or [0, 0, 0]
+    _v = _orient.get('v') or [0, 0, 0]
+
+    def _field_dim(ax):
+        if abs(_u[ax]) > abs(_v[ax]) + 1e-9:
+            return 'x', 'L'
+        if abs(_v[ax]) > 1e-9:
+            return 'y', 'Wd'
+        return None, None
     for h in list(it.get('holes') or []):
         eff = _get_hole(pd, iid, h.get('k'))
-        if (eff or {}).get('rule') not in (None, 'fixed'):
-            continue          # قاعده‌دارها خودشان دنبال می‌شوند
+        # r89: paramِ «عدد خام» هم مثل fixed ساکت است و در کاهشِ بُعد
+        # بدنه بیرون می‌زند (اثبات: وادار کاربر، y=1992 از Wd=H).
+        # joint/edge/عبارت‌دار قاعدهٔ معنادار دارند — دست‌نخورده.
+        _rule = (eff or {}).get('rule')
+        if _rule not in (None, 'fixed', 'param'):
+            continue
+        w = h.get('world') or [0, 0, 0]
+        _pf, _pd_ = _field_dim(
+            max(range(3), key=lambda a: max(lo[a] - w[a], w[a] - hi[a])))
+        if _rule == 'param' and _pf and isinstance(
+                (eff or {}).get(_pf), str):
+            continue          # paramِ عبارت‌دار — دنبال بدنه می‌رود
         if (pd['id'], None, h.get('k')) in joint_holes \
                 or (pd['id'], iid, h.get('k')) in joint_holes:
+            # r89-ب: سوراخ اتصال‌دار دست‌نخورده — رابطه‌اش با coord اتصال
+            # قفل است؛ بازنویسی محورِ دیگر هم (اثبات: j7 با Wd−8 در
+            # برابر coord خام ۱۹۳۴ → ۲۰۰میلی ناهم‌راستایی) الگوی اتصال را
+            # می‌شکند. مشکل مرزی کاربر از سطرهای سیستم طبقه بود، نه این‌ها.
             continue          # سوراخ اتصال‌دار — رابطه‌اش از اتصال می‌آید
         w = h.get('world') or [0, 0, 0]
         out_ax, worst = None, 0.0
@@ -340,14 +373,8 @@ def _try_reanchor(doc, panels, mapped, probe, it, key, delta,
                 worst, out_ax = d, ax
         if out_ax is None or worst < 0.05:
             continue
-        orient = pd.get('orient') or {}
-        u = orient.get('u') or [0, 0, 0]
-        v = orient.get('v') or [0, 0, 0]
-        if abs(u[out_ax]) > abs(v[out_ax]) + 1e-9:
-            field, dim = 'x', 'L'
-        elif abs(v[out_ax]) > 1e-9:
-            field, dim = 'y', 'Wd'
-        else:
+        field, dim = _field_dim(out_ax)
+        if field is None:
             continue           # محور ضخامت — پارامتری‌پذیر نیست
         if not isinstance(pd['size'].get(dim), str):
             continue           # بُعد ثابت — بازنویسی معنا ندارد
@@ -440,6 +467,78 @@ def _try_reanchor(doc, panels, mapped, probe, it, key, delta,
             summary.setdefault('breakout_reverted', []).append(
                 {'part': pd['id'], 'inst': iid, 'hole': h.get('k'),
                  'probe': tag, 'expr': expr})
+
+
+# ── گام ۷-ب (r89): سوراخ‌های سیستم طبقه — قاعدهٔ لبه از ته ─────────────
+def _reanchor_shelf_pin_rows(doc, mapped, vals, summary):
+    """ردیف‌های خام سوراخ تنظیم-طبقه روی وادارها → rule=edge از ته.
+
+    الگو (کاوش، نه حدس): روی یک وادارِ «بُعد پارامتری»، مجموعه‌ای از
+    سوراخ‌های fixed/paramِ خامِ هم‌قطر که در محور y به‌طور منظم (گام
+    ثابتِ ≥۵۰میلی) ردیف شده‌اند، سیستم تنظیم طبقه است؛ از لبهٔ ته (کف)
+    اندازه گرفته شده‌اند. قاعدهٔ edge نوشته می‌شود و با کوچک‌شدن بُعد،
+    سطرهای بیرونِ بُعد صادقانه بیرون می‌افتند. گاردها:
+    - فقط قطعه‌ای که بُعدش در محور ردیف‌ها «عبارت» دارد (پارامتری)؛
+    - فقط وقتی خودِ ردیف‌ها هیچ قاعده/عبارت ندارند (خام)؛
+    - حداقل ۳ سوراخ هم‌قطر در همان ستون x؛
+    - اگر گام یکنواخت نبود، دست نمی‌زنیم (نیازمند بررسی طراح).
+    """
+    import math as _m
+
+    for pd, _iid in mapped:
+        _orient = pd.get('orient') or {}
+        _u = _orient.get('u') or [0, 0, 0]
+        _v = _orient.get('v') or [0, 0, 0]
+        # ردیف‌های سیستم طبقه روی «محورِ صفحهٔ قطعه» پخش شده‌اند؛ محورِ
+        # امتدادِ ردیف‌ها = محوری که بُعدش پارامتری است (L یا Wd هرکه
+        # عبارت باشد). فریم‌های ترانه: دایان32 کاربر Wd=H، فیکسچر L=H.
+        run_f, run_dim, run_edge, col_f = None, None, None, None
+        if isinstance((pd.get('size') or {}).get('L'), str):
+            run_f, run_dim, run_edge, col_f = 'x', 'L', '4', 'y'
+        elif isinstance((pd.get('size') or {}).get('Wd'), str):
+            run_f, run_dim, run_edge, col_f = 'y', 'Wd', '2', 'x'
+        else:
+            continue                 # هیچ بُعد صفحه‌ای پارامتری نیست
+        if pd.get('instances'):
+            continue                 # چندنمونه‌ها: قاعده در سطح نمونه پیچیده‌تر است
+        raw = [h for h in (pd.get('holes') or [])
+               if h.get('rule') in (None, 'fixed')
+               and not h.get('tag')          # پین سیستم، بی‌طرف اتصال
+               and h.get('kind') == 'drill'
+               and isinstance(h.get(run_f), (int, float))
+               and isinstance(h.get(col_f), (int, float))]
+        if len(raw) < 3:
+            continue
+        # گروه‌بندی بر اساس ستون (محور عمود بر امتداد) و قطر
+        by_col = {}
+        for h in raw:
+            by_col.setdefault((round(float(h[col_f]), 1),
+                               round(float(h.get('dia') or 0), 1)), []).append(h)
+        changed = 0
+        for (_c, _dia), hs in by_col.items():
+            if len(hs) < 3:
+                continue
+            vs = sorted(float(h[run_f]) for h in hs)
+            gaps = [round(vs[i + 1] - vs[i], 1) for i in range(len(vs) - 1)]
+            # گامِ «اکثریت» — ردیف واقعی سیستم ممکن است یک سطر انتهایی
+            # با گام کمی متفاوت داشته باشد (سطر آخر بالای دایان: +116)
+            # وگره‌های minifix هم در همان ستون نادرند (dia جدا می‌کند).
+            from collections import Counter as _C
+            step, n_step = _C(gaps).most_common(1)[0]
+            if step < 50 or n_step < max(2, len(gaps) - 1):
+                continue             # گام غالب نیست — نه سیستم، نه حدس
+            # فاصله از تهِ همان محور (run_f=0) — ردیف‌ها از ته بالا رفته‌اند؛
+            # هر سوراخ فاصلهٔ خودش را نگه می‌دارد و با لبهٔ ته می‌ماند؛
+            # در بُعد کوچک‌تر، سطرهای بیرونی صادقانه بیرون می‌افتند.
+            for h in hs:
+                h['rule'] = 'edge'
+                h['ref'] = {'edge': run_edge,
+                            'dist': round(float(h[run_f]), 1)}
+                h['tag'] = 'shelf-pin'
+                changed += 1
+        if changed:
+            summary.setdefault('shelf_pin_rows', []).append(
+                {'part': pd['id'], 'n': changed, 'axis': run_f})
 
 
 # ── گام ۶: شیار پشت‌کار ──────────────────────────────────────────────
@@ -880,6 +979,17 @@ def parametrize_blueprint(panels, doc, panel_map=None):
     # ── گام ۷: سوراخ ثابتِ بیرون‌زننده در تغییر اندازه → لنگر به لبهٔ ثابت ──
     _reanchor_breakout_holes(doc, panels, mapped, vals, summary)
 
+    # ── گام ۷-ب (r89 — بازتولید مشکل کاربر): سوراخ‌های سیستمِ طبقه ──────
+    # ردیف‌های سوراخِ تنظیم‌طبقه (spy)، هم‌عرض/هم‌گام روی وادارِ چندنمونه،
+    # با مختصات خام می‌ماندند (1269.5، 1369.5، …) و در کاهش H از پایینِ
+    # وادار بیرون می‌زنند → گرهٔ مرزی r87 تأیید را می‌بست. این ردیف‌ها از
+    # «لبهٔ ته» (کف وادار) اندازه گرفته‌اند (کاوش، نه حدس: فاصله‌ها
+    # هندسهٔ حل‌شدهٔ پیش‌فرض است) → قاعدهٔ edge از همان لبه نوشته می‌شود؛
+    # ارتفاع ردیف‌ها نسبت به کف ثابت می‌ماند و سطرهای بیرونِ بُعد در هر
+    # اندازه، خودبه‌خود بیرون می‌افتند (و در فایل ماشین صادقانه حذف
+    # می‌شوند، نه جابه‌جا به داخل).
+    _reanchor_shelf_pin_rows(doc, mapped, vals, summary)
+
     # ── §۵ مأموریت: منشأ + میزان اطمینان هر قاعده، و کاوش کنترل‌شده ──
     rules, review = _rule_provenance(doc)
     summary['rules'] = rules            # [{part, inst, field, expr, source,
@@ -984,11 +1094,25 @@ def _probe_extracted_rules(doc, vals):
         for sign in (1, -1):
             d = sign * deltas[body[:1]]
             v = base + d
-            if (mn is not None and v < mn) or (mx is not None and v > mx):
-                continue
+            # r89: کاوش همیشه گزارش می‌شود (حذف گارد بازه) — گام §۵-۱
+            # «اندازه‌گیری در اندازه‌های مجاور» است؛ H−100 که در بازه نمی‌گنجد
+            # هم باید دیده شود تا طراح بداند بیرونِ بازه چه اتفاقی می‌افتد.
             tag = f'{key}{"+" if sign > 0 else "-"}{abs(d):g}'
+            # کاوشِ خارج از بازه: solve مقدار را clamp می‌کند (قرارداد
+            # همیشگی solve) — برای «اندازه‌گیریِ صادقانه» بازه را موقتاً
+            # گسترش می‌دهیم تا سوراخ بیرون‌زده واقعاً دیده شود (تست §۵-۱).
+            import copy as _copy
+            probe_doc = doc
+            if (mn is not None and v < mn - 1e-9) or (mx is not None
+                                                     and v > mx + 1e-9):
+                probe_doc = _copy.deepcopy(doc)
+                for pp in probe_doc.get('params') or []:
+                    if pp.get('key') == key:
+                        pp['min'] = min(float(pp.get('min') or v), v)
+                        pp['max'] = max(float(pp.get('max') or v), v)
+                        break
             try:
-                res = _solve(doc, {key: v})
+                res = _solve(probe_doc, {key: v})
             except Exception as exc:            # pragma: no cover — دفاعی
                 out[tag] = {'ok': False, 'errors': [str(exc)[:120]]}
                 continue

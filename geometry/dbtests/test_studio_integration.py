@@ -160,10 +160,13 @@ class StudioBlueprintModeTest(TestCase):
         # پیام موفقیت
         msgs = [str(m) for m in r.wsgi_request._messages]
         self.assertTrue(any('تأیید' in m for m in msgs))
-        # و رویداد اورراید هم ثبت شد (رد ممیزی)
+        # و رویداد ممیزی ثبت شد — r89: با بازهٔ فروشِ از-نیازِ سند، لباسشویی
+        # دیگر مرزی نمی‌شکند → رویداد «approve» ساده؛ اگر طراح بازهٔ خراب
+        # پذیرفته باشد همان «approve_override» با دلیل. هر دو رد ممیزی‌اند.
         from geometry.models import ApprovalEvent
         self.assertTrue(ApprovalEvent.objects.filter(
-            definition=defn, action='approve_override').exists())
+            definition=defn,
+            action__in=('approve', 'approve_override')).exists())
 
     def test_approve_refused_when_solve_broken(self):
         """اتصال تأییدشدهٔ شکسته → تأیید از UI هم رد می‌شود (الزام §۴)."""
@@ -368,16 +371,33 @@ class PublishFlowTest(TestCase):
 
     def test_preview_reports_extreme_size_warnings(self):
         """الزام §۷: بررسی نتیجه در ابعاد حداقل/حداکثر — پیش‌نمایش
-        هشدار می‌دهد که نقشه در کمینهٔ H حل نمی‌شود (سوراخ ثابت درب)."""
+        هشدارِ نقشهٔ مرزی‌شکن را می‌دهد و نقشهٔ سالم بی‌هشدار است.
+
+        r89: بازهٔ فروش از نیازهای خود سند ساخته می‌شود (کمینهٔ H=۱۹۰۰
+        برای لباسشویی چون سوراخ ثابت درب بالای بدنه است) — در این بازه
+        مرزی شکسته نمی‌شود و هشداری نیست؛ برای اثبات همین سازوکار، بازهٔ
+        مصنوعیِ خراب (کمینهٔ ۱۰۰) می‌گذاریم و هشدار را می‌بینیم."""
         bootstrap_product_blueprint(self.p)
         from geometry.services import draft_revision, preview_blueprint
         doc = draft_revision(self.p).data
         solved, errs = preview_blueprint(self.p, doc)
         self.assertEqual(errs, [])
         self.assertTrue(solved['ok'])
+        # بازهٔ سالمِ از-نیازِ سند: هشدار مرزی نمی‌دهد
+        self.assertFalse([w for w in solved['warnings'] if 'کمینه' in w],
+                         solved['warnings'])
+        # بازهٔ مصنوعیِ زیرِ نیاز سند: همان هشدار §۷ ظاهر می‌شود
+        import copy
+        doc2 = copy.deepcopy(doc)
+        for p in doc2.get('params') or []:
+            if p.get('body') == 'H':
+                p['min'] = 100
+        solved2, errs2 = preview_blueprint(self.p, doc2)
+        self.assertEqual(errs2, [])
+        self.assertTrue(solved2['ok'])
         self.assertTrue(any('کمینه' in w or 'بیشینه' in w
-                            for w in solved['warnings']),
-                        solved['warnings'])
+                            for w in solved2['warnings']),
+                        solved2['warnings'])
 
     def _studio_page(self):
         return self.client.get(reverse('product_assemble_studio',

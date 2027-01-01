@@ -1130,6 +1130,42 @@ def machine_files_for(product, given=None, rev=None, rev_source=None):
     own_errs = ownership_errors(product, rev.data)
     if own_errs:
         return None, None, own_errs
+    # r89 (بازتولید مشکل کاربر): اندازهٔ خارج از بازهٔ فروش برای «تولید»
+    # رد صریح است — solve برای پیش‌نمایش مرزها را نرم می‌گیرد (clamp)،
+    # اما فایل ماشینِ اندازهٔ ناموجود هرگز خاموشه ساخته نمی‌شود (صداقت
+    # §۷: نه فایل W=320 در پاسخ به سفارش W=100، نه خطای مبهم).
+    if given:
+        from .core.expr import ExprError, eval_expr
+        vals = {}
+        for p in rev.data.get('params') or []:
+            try:
+                vals[p['key']] = float(p.get('expr'))
+            except (TypeError, ValueError):
+                pass
+        oob = []
+        for k, v in given.items():
+            spec = next((p for p in rev.data.get('params') or []
+                        if p.get('key') == k), None)
+            if not spec:
+                continue
+            try:
+                lo = float(eval_expr(spec.get('min'), vals))
+                hi = float(eval_expr(spec.get('max'), vals))
+            except (ExprError, TypeError, ValueError):
+                continue
+            try:
+                v = float(v)
+            except (TypeError, ValueError):
+                continue
+            if v < lo - 1e-9 or v > hi + 1e-9:
+                oob.append(
+                    {'where': f'params[{k}]',
+                     'message': (f'اندازهٔ {spec.get("label") or k} خارج از '
+                                 f'بازهٔ قابل ساخت این محصول است '
+                                 f'({lo:g} تا {hi:g}میلی‌متر؛ درخواست {v:g}) '
+                                 '— سفارش قابل تولید نیست')})
+        if oob:
+            return None, None, oob
     solved = solve(rev.data, given)
     if not solved['ok']:
         return None, None, solved['errors']

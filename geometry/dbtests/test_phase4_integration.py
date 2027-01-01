@@ -284,13 +284,18 @@ class MachineFilesTest(TestCase):
                              if not c['status']['ok']])
 
     def test_broken_size_refuses_files(self):
-        """اندازه‌ای که هندسه را می‌شکند: خروجی تولید نمی‌شود — نه بی‌صدا."""
+        """اندازه‌ای که هندسه را می‌شکند: خروجی تولید نمی‌شود — نه بی‌صدا.
+
+        r89: با بازهٔ فروشِ از-نیازِ سند (کمینهٔ پهنا ۳۲۰)، این اندازه در
+        مرز تولید با «خارج از بازهٔ قابل ساخت» رد می‌شود — همان گره با
+        پیام دقیق‌تر؛ اندازهٔ داخل بازه که هندسه بشکند، همان «بیرون بدنه»."""
         outcome = machine_files_for(self.p, {'W': 100.0})
         files, manifest, errors = outcome
         self.assertIsNone(files)
         self.assertTrue(errors)
-        self.assertTrue(any('بیرون بدنه' in e['message'] or 'هم‌راستا' in e['message']
-                            for e in errors), errors)
+        self.assertTrue(any(
+            'خارج از بازه' in e['message'] or 'بیرون بدنه' in e['message']
+            or 'هم‌راستا' in e['message'] for e in errors), errors)
 
     def test_broken_draft_does_not_touch_approved_output(self):
         """پیش‌نویس خراب (بدون تأیید) خروجی نسخهٔ تأییدشده را خراب نمی‌کند."""
@@ -543,9 +548,13 @@ class CustomerViewParityTest(TestCase):
         # اسلایدرها: پارامترها با کمینه/بیشینهٔ عددی
         defs = {d['key']: d for d in data['param_defs']}
         self.assertIn('H', defs)
-        # کمینه/بیشینهٔ عمومی بوت‌استرپ (۱۰۰..۸۰۰۰) به‌صورت عددی برای اسلایدر
-        self.assertEqual(defs['H']['min'], 100.0)
-        self.assertEqual(defs['H']['max'], 8000.0)
+        # r89: بازهٔ فروش از نیازهای خود سند می‌آید (نه ۱۰۰..۸۰۰0 هاردکد)؛
+        # برای اسلایدر عددی است و بازه معتبر دارد
+        self.assertIsInstance(defs['H']['min'], (int, float))
+        self.assertIsInstance(defs['H']['max'], (int, float))
+        self.assertLess(defs['H']['min'], defs['H']['max'])
+        self.assertLessEqual(defs['H']['min'], 2000.0)   # کمینه زیر ارتفاع فعلی
+        self.assertGreater(defs['H']['max'], 2000.0)    # بیشینه بالای فعلی
         self.assertEqual(defs['H']['value'], 2000.0)
         self.assertIsNotNone(data['price'])
 

@@ -556,9 +556,81 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None,
         })
 
     n_instances = sum(len(p.get('instances') or []) for p in parts_doc)
+
+    # ── بازهٔ پارامترهای بدنه (r88 — بازتولید مشکل کاربر) ─────────────
+    # پیش از این min=100/max=8000 هاردکد بود؛ کمد واقعی در W=100 حل
+    # نمی‌شود (سوراخ بیرون بدنه) و گرهٔ مرزی r87 تأیید را می‌بست — کاربر
+    # واقعی با پیام «تأیید ممکن نیست» بی‌راهنما رها می‌شد. بازهٔ ایمن از
+    # نیازهای خود سند: برای هر بعد بدنه، بیشینهٔ مختصات سوراخ/ابعاد قطعه
+    # در راستای همان بعد + حاشیه، ملاک «کمینه» است؛ بیشینه = مقدار فعلی
+    # ×۲ (سقف معقول سفارش)؛ اگر سند کوچک‌تر از آن شد، همین مقدار فعلی.
+    def _safe_ranges(W, H, D):
+        import math as _m
+
+        def rng(cur, need):
+            # need = بیشینهٔ نیازِ قطعه/سوراخ در این بعد (یا None)
+            lo = None
+            try:
+                cur = float(cur)
+            except (TypeError, ValueError):
+                return (100, 8000)
+            if need is not None and need > 0:
+                # نیاز واقعی + ۴۰٪ حاشیه؛ هرگز کمتر از نصف اندازهٔ فعلی
+                lo = max(need * 1.4, cur * 0.5)
+                lo = _m.ceil(lo / 10.0) * 10      # رُند به ده
+                lo = min(lo, cur)                 # از اندازهٔ فعلی بیشتر نه
+            if not lo or lo <= 0:
+                lo = max(100.0, _m.ceil(cur * 0.6 / 10.0) * 10)
+            # بیشینه: حداقل دو برابر فعلی + سرِ کافی برای سفارش‌های
+            # بزرگ‌تر (تست §۱۲: W=۶۵۰ روی بدنهٔ ۶۰۰ باید آزاد باشد)؛
+            # سقف مطلق ۸۰۰۰ همیشه رعایت شود (عادت کارگاه)
+            hi = _m.ceil(max(cur * 2.0, cur + 600.0) / 10.0) * 10
+            hi = min(hi, 8000)
+            hi = max(hi, lo + 100)                # همیشه بازهٔ معتبر
+            return (int(lo), int(hi))
+        needs = {'W': None, 'H': None, 'D': None}
+        for p in parts_doc:
+            sz = p.get('size') or {}
+            orient = p.get('orient') or {}
+            u = orient.get('u') or [0, 0, 0]
+            v = orient.get('v') or [0, 0, 0]
+            # نگاشت ابعاد محلی → محور جهانی: L در راستای u، Wd در راستای v
+            # (فریم‌های کارگاه ممکن است ترانه باشند — مثل خودِ نقشه)
+            def _dim_axis(uv):
+                return max(range(3), key=lambda i: abs(uv[i])) if any(uv) else None
+            L_ax, Wd_ax = _dim_axis(u), _dim_axis(v)
+            # نیازِ هر بعد بدنه = بیشینهٔ «مختصات سوراخ/بُعدِ قطعه» که در
+            # راستای همان محور جهانی است؛ سوراخ خامِ بالا (شبیه ۱۷۸۵ روی
+            # وادار Wd=H) نیاز H را بالا می‌برد تا در کمینهٔ بازه بیرون نزند
+            for h in (p.get('holes') or []):
+                for fld, ax in (('x', L_ax), ('y', Wd_ax)):
+                    if ax is None:
+                        continue
+                    val = h.get(fld)
+                    try:
+                        val = float(val)
+                    except (TypeError, ValueError):
+                        continue
+                    key = ('W', 'H', 'D')[ax]
+                    needs[key] = max(needs[key] or 0, val)
+            for fld, ax in (('L', L_ax), ('Wd', Wd_ax)):
+                if ax is None:
+                    continue
+                val = sz.get(fld)
+                try:
+                    val = float(val)
+                except (TypeError, ValueError):
+                    continue
+                key = ('W', 'H', 'D')[ax]
+                needs[key] = max(needs[key] or 0, val)
+        return {'W': rng(W, needs['W']), 'H': rng(H, needs['H']),
+                'D': rng(D, needs['D'])}
+
+    r = _safe_ranges(W, H, D)
     report = {
         'source': 'bootstrap',
         'bounds': {'w': W, 'h': H, 'd': D, 't': T},
+        'param_ranges': r,
         'n_parts': len(parts_doc),
         'n_instances': len(panels) + sum(s for _g, s in surplus_specs),
         'n_explicit_instances': n_instances,
@@ -580,12 +652,12 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None,
         'schema_version': 1,
         'units': 'mm',
         'params': [
-            {'key': 'W', 'label': 'پهنا', 'expr': float(W), 'min': 100,
-             'max': 8000, 'body': 'W'},
-            {'key': 'H', 'label': 'ارتفاع', 'expr': float(H), 'min': 100,
-             'max': 8000, 'body': 'H'},
-            {'key': 'D', 'label': 'عمق', 'expr': float(D), 'min': 100,
-             'max': 8000, 'body': 'D'},
+            {'key': 'W', 'label': 'پهنا', 'expr': float(W),
+             'min': r['W'][0], 'max': r['W'][1], 'body': 'W'},
+            {'key': 'H', 'label': 'ارتفاع', 'expr': float(H),
+             'min': r['H'][0], 'max': r['H'][1], 'body': 'H'},
+            {'key': 'D', 'label': 'عمق', 'expr': float(D),
+             'min': r['D'][0], 'max': r['D'][1], 'body': 'D'},
             {'key': 'thick', 'label': 'ضخامت ورق', 'expr': float(T),
              'min': 6, 'max': 30},
         ],

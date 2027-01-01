@@ -286,14 +286,19 @@ class RevisionSnapshotTest(TestCase):
     # ── اعتبارسنجی مرز سبد ───────────────────────────────────────────
 
     def test_cart_add_rejects_unsolvable_config(self):
-        """پهنای ۱۰ سانتی‌متر: حل نقشه خراب است (سوراخ بیرون بدنه) —
-        افزودن به سبد باید همین‌جا رد شود، نه در خط تولید."""
+        """پهنای ۱۰ سانتی‌متر: افزودن به سبد باید همین‌جا رد شود، نه در خط
+        تولید.
+
+        r89: با بازهٔ فروشِ از-نیازِ سند (min=320)، این پهنا «هم‌خوان نیست»
+        اعلام می‌شود و همان گرهٔ قدیمی را نگه می‌دارد (رد در مرز سبد)؛
+        پهنای داخل بازه ولی ناهم‌خوان پیکربندی همان پیام قبلی را می‌گیرد."""
         r = self._add({'thick': 16, 'plinth': 60, 'shelf1_y': 484},
                       length=10, width=60, height=200)
         from cart.models import CartItem
         self.assertEqual(CartItem.objects.filter(product=self.p).count(), 0)
         msgs = [str(m) for m in r.wsgi_request._messages]
-        self.assertTrue(any('قابل ساخت نیست' in m for m in msgs), msgs)
+        self.assertTrue(any('قابل ساخت نیست' in m or 'هم‌خوان نیست' in m
+                            for m in msgs), msgs)
 
     def test_two_configs_same_dims_are_separate_rows(self):
         """همان محصول، همان ابعاد، طبقهٔ ثابت متفاوت → دو ردیف مستقل سبد."""

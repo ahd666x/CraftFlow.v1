@@ -119,15 +119,19 @@ class OrderDrillFlowTest(TestCase):
         self.assertEqual(rep['params']['H'], 2000.0)    # قاعدهٔ نقشه
 
     def test_solve_failure_is_warning_not_order_failure(self):
-        """پهنای ۱۰۰میلی: پشت‌بندهای ثابتِ 238 بیرون بدنهٔ کوچک‌شده می‌افتند
-        → validate رد می‌کند. سفارش سالم می‌ماند؛ فایل نه؛ هشدار می‌آید."""
+        """پهنای ۱۰۰میلی: سفارش سالم می‌ماند؛ فایل نه؛ هشدار می‌آید.
+
+        r89: با بازهٔ فروشِ از-نیازِ سند (min=320)، این پهنا در مرز تولید
+        با «خارج از بازهٔ قابل ساخت» رد می‌شود (همان گره، پیامِ دقیق‌تر)؛
+        پهنای داخل بازه ولی هندسه‌شکن، همان «بیرون بدنه» را می‌دهد."""
         order, item, result = self._gen(length=10, width=60, height=200)
         self.assertTrue(result['success'])
         self.assertTrue(order.tasks.exists())
         self.assertEqual(stored_order_files(item), [])
-        self.assertTrue(any('تولید نشد' in n and 'بیرون بدنه' in n
-                            for n in result.get('drill_notes', [])),
-                        result.get('drill_notes'))
+        self.assertTrue(any(
+            'تولید نشد' in n and ('بیرون بدنه' in n or 'خارج از بازه' in n)
+            for n in result.get('drill_notes', [])),
+            result.get('drill_notes'))
 
     def test_larger_size_solves_cleanly(self):
         """سایز بزرگ‌تر (۴۰×۶۰×۲۲۰): همهٔ قواعد دنبال بدنه می‌روند و سوراخ‌ها
