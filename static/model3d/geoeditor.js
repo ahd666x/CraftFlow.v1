@@ -1653,6 +1653,127 @@ function _checkOrthoOrient(o, root) {
     : '';
 }
 
+/* ── درب فرم‌رفتگی + برنامهٔ CNC پارامتریک (مأموریت درب) ───────────── */
+function doorProfileHtml(p) {
+  const pr = p.profile || {};
+  const cnc = p.cnc || {};
+  const hasCnc = !!(cnc.text || '').trim();
+  const kb = hasCnc ? Math.max(1, Math.round((cnc.text || '').length / 1024)) : 0;
+  return `
+  <div class="border rounded-3 p-2 mb-2 bg-light">
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <b class="small">پروفایل درب (فرورفتگی)</b>
+      <span class="small text-muted">نمای فروشگاه: قاب + پنل فرورفته</span>
+      ${pr.kind === 'recess' ? '<span class="badge bg-success ms-auto">فعال</span>'
+        : '<span class="badge bg-secondary ms-auto">خاموش</span>'}
+    </div>
+    <div class="row g-2">
+      <div class="col-4"><label class="small text-muted">پهنای قاب (mm)</label>
+        <input id="geo-d-frame" class="form-control form-control-sm" dir="ltr"
+               value="${pr.frame ?? ''}" placeholder="مثلاً 70"
+               data-err-where="parts[${p.id}].profile.frame"></div>
+      <div class="col-4"><label class="small text-muted">عمق فرورفتگی (mm)</label>
+        <input id="geo-d-depth" class="form-control form-control-sm" dir="ltr"
+               value="${pr.depth ?? ''}" placeholder="مثلاً 8"
+               data-err-where="parts[${p.id}].profile.depth"></div>
+      <div class="col-4"><label class="small text-muted">ریل وسط (mm، اختیاری)</label>
+        <input id="geo-d-mid" class="form-control form-control-sm" dir="ltr"
+               value="${pr.mid ?? ''}" placeholder="مثلاً 90"
+               data-err-where="parts[${p.id}].profile.mid"></div>
+    </div>
+    <hr class="my-2">
+    <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">
+      <b class="small">برنامهٔ CNC پارامتریک</b>
+      ${hasCnc ? `<span class="badge bg-success">پیوست (${toFa(kb)}KB)</span>` : ''}
+      <span class="small text-muted">در سفارش، خودکار به اندازهٔ مشتری کشیده می‌شود</span>
+    </div>
+    <div class="row g-2 align-items-end">
+      <div class="col-7">
+        <label class="small text-muted">فایل G-code (.cnc/.nc/.tap)</label>
+        <input id="geo-c-file" type="file" class="form-control form-control-sm"
+               accept=".cnc,.nc,.tap,.txt">
+      </div>
+      <div class="col-5">
+        <label class="small text-muted">محور طول فایل</label>
+        <select id="geo-c-axis" class="form-select form-select-sm">
+          <option value="Wd" ${cnc.axis !== 'L' ? 'selected' : ''}>Wd (بُعد دوم قطعه)</option>
+          <option value="L" ${cnc.axis === 'L' ? 'selected' : ''}>L (طول قطعه)</option>
+        </select>
+      </div>
+      <div class="col-5">
+        <label class="small text-muted">طول مبنای فایل (mm)</label>
+        <input id="geo-c-base" class="form-control form-control-sm" dir="ltr"
+               value="${cnc.base ?? ''}" placeholder="مثلاً 2000"
+               data-err-where="parts[${p.id}].cnc.base">
+      </div>
+      <div class="col-7 d-flex gap-2">
+        ${hasCnc ? `<button type="button" id="geo-c-del" class="btn btn-sm btn-outline-danger">حذف برنامه</button>` : ''}
+      </div>
+    </div>
+  </div>`;
+}
+
+function wireDoorProfile(p) {
+  const fr = document.getElementById('geo-d-frame');
+  const dep = document.getElementById('geo-d-depth');
+  const mid = document.getElementById('geo-d-mid');
+  const axis = document.getElementById('geo-c-axis');
+  const base = document.getElementById('geo-c-base');
+  const file = document.getElementById('geo-c-file');
+  if (!fr || !dep) return;
+  const ensure = () => { p.profile = p.profile || {}; return p.profile; };
+  const onExpr = (el, key) => el.addEventListener('input', () => {
+    const v = el.value.trim();
+    if (!v) {
+      const pr = ensure();
+      delete pr[key];
+      if (!pr.frame && !pr.depth && !pr.mid && !pr.kind) delete p.profile;
+      markDirty();
+      return;
+    }
+    ensure()[key] = _numOrStr(v);
+    ensure().kind = 'recess';
+    markDirty();
+  });
+  onExpr(fr, 'frame');
+  onExpr(dep, 'depth');
+  onExpr(mid, 'mid');
+  if (axis) axis.addEventListener('change', () => {
+    if (p.cnc) { p.cnc.axis = axis.value; markDirty(); }
+  });
+  if (base) base.addEventListener('input', () => {
+    if (p.cnc || base.value.trim()) {
+      p.cnc = p.cnc || {};
+      p.cnc.base = _numOrStr(base.value);
+      markDirty();
+    }
+  });
+  if (file) file.addEventListener('change', async () => {
+    const f = file.files && file.files[0];
+    if (!f) return;
+    if (f.size > 2 * 1024 * 1024) {
+      alertEl.innerHTML = '<div class="text-danger small">فایل CNC بیش از ۲ مگابایت است.</div>';
+      return;
+    }
+    const text = await f.text();
+    p.cnc = p.cnc || {};
+    p.cnc.text = text;
+    if (!p.cnc.axis) p.cnc.axis = 'Wd';
+    if (p.cnc.base == null) {
+      p.cnc.base = _numOrStr(String(
+        (p.cnc.axis === 'L' ? (p.size || {}).L : (p.size || {}).Wd) ?? ''));
+    }
+    markDirty();
+    renderPartEditor();
+  });
+  const del = document.getElementById('geo-c-del');
+  if (del) del.addEventListener('click', () => {
+    delete p.cnc;
+    markDirty();
+    renderPartEditor();
+  });
+}
+
 function renderPartEditor() {
   const p = selPart && docPart(selPart);
   if (!p) {
@@ -1711,6 +1832,7 @@ function renderPartEditor() {
       <div class="col-4"><label class="small text-muted">ضخامت T (عبارت)</label>
         <input id="geo-p-T" class="form-control form-control-sm" dir="ltr" value="${sz.T ?? ''}" data-err-where="parts[${p.id}].size.T"></div>
     </div>
+    ${(p.role === 'door' || p.role === 'drawer_front') ? doorProfileHtml(p) : ''}
     ${hasInsts ? '' : `<div id="geo-part-anchor">${anchorFieldsHtml(a, `parts[${p.id}].anchor`, 'geo-p')}</div>`}
     ${hasInsts ? '' : `
       ${fieldRow('جهت: محور u', selectHtml('geo-p-u', AXIS_OPTS, vecKey(o.u)))}
@@ -1767,6 +1889,8 @@ function renderPartEditor() {
   });
   document.getElementById('geo-p-role').addEventListener('change', (e) => {
     p.role = e.target.value; markDirty();
+    // نقش درب/درب کشو → بخش پروفایل/CNC ظاهر می‌شود (مأموریت درب)
+    if (p.role === 'door' || p.role === 'drawer_front') renderPartEditor();
   });
   if (!hasInsts) {
     document.getElementById('geo-p-qty').addEventListener('input', (e) => {
@@ -1781,6 +1905,7 @@ function renderPartEditor() {
       markDirty();
     });
   });
+  if (p.role === 'door' || p.role === 'drawer_front') wireDoorProfile(p);
   _wireHoleInputs(partEdEl.querySelector('#geo-holes'), p);
   document.getElementById('geo-hole-add').addEventListener('click', () => {
     p.holes = p.holes || [];

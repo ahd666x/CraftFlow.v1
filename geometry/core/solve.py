@@ -72,6 +72,33 @@ def _ev(expr, names, where, errors):
         return None
 
 
+def _eval_profile(profile, ns, where, errors):
+    """پروفایل درب فرم‌رفتگی با پارامترهای حل — اعداد خام برای رندر/مانیفست.
+
+    مقادیر نامثبت (مثلاً قاب منفی) خطا می‌شوند؛ فرورفتگی بیش از ضخامت
+    هم همین‌جا گرفته می‌شود تا سندِ ناسازگار به فروشگاه/تولید نرسد."""
+    if not profile:
+        return None
+    out = {'kind': profile.get('kind')}
+    for f in ('frame', 'depth', 'mid'):
+        v = profile.get(f)
+        if v is None:
+            continue
+        r = _ev(v, ns, f'{where}.{f}', errors)
+        if r is None:
+            return None
+        out[f] = r
+    if out.get('frame') is not None and out['frame'] <= 0:
+        errors.append({'where': f'{where}.frame',
+                       'message': 'پهنای قاب درب باید مثبت باشد'})
+        return None
+    if out.get('depth') is not None and out['depth'] < 0:
+        errors.append({'where': f'{where}.depth',
+                       'message': 'عمق فرورفتگی نمی‌تواند منفی باشد'})
+        return None
+    return out
+
+
 def _fail(errors, warnings=None):
     return {'ok': False, 'units': 'mm', 'params': {}, 'bounds': {},
             'instances': [], 'joints': [], 'errors': errors,
@@ -694,6 +721,14 @@ def solve(doc, given=None) -> dict:
                       anchor_ov=anchor_ov)
 
 
+def _defaults_ns(bp: Blueprint):
+    """مقدارهای پیش‌فرض پارامترها (بدون انتخاب مشتری) — مبنای ارزیابی
+    «طول مبنای فایل CNC»: فایل برای اندازهٔ پیش‌فرض نوشته شده و دیلتای
+    سفارش باید نسبت به همین محاسبه شود، نه نسبت به اندازهٔ سفارش."""
+    d_errs, d_warns = [], []
+    return _resolve_params(bp, None, d_errs, d_warns)
+
+
 def _solve_core(bp: Blueprint, values, bounds, joint_vals, errors, warnings,
                 anchor_ov: dict | None = None, validate: bool = True) -> dict:
     """یک دورِ حل کامل (فریم‌ها، سوراخ‌ها، اتصال‌ها، اعتبارسنجی).
@@ -707,6 +742,7 @@ def _solve_core(bp: Blueprint, values, bounds, joint_vals, errors, warnings,
     instances_by_part = {}
     inst_by_id = {}
     hole_defs_of = {}          # id نمونه → [(Hole, سطح), …]
+    defaults_cache = None      # مبنای CNC: پیش‌فرض‌های سند (تنبل — یکبار)
     loose_cursor = {'x': (bounds['w'] or 0.0) + 40.0}
     for part in bp.parts:
         where = f'parts[{part.id}]'
@@ -802,11 +838,31 @@ def _solve_core(bp: Blueprint, values, bounds, joint_vals, errors, warnings,
             # (شناسهٔ پایدار id است؛ نام فقط برچسب — نام تکراری مانیفست و
             # panelByName در JS را تصادم می‌داد و داده از دست می‌رفت)
             name = part.name if n == 1 else f'{part.name} {fa_num(i + 1)}'
+            # درب فرم‌رفتگی + برنامهٔ CNC (مأموریت درب): عبارت‌ها با
+            # پارامترها ارزیابی می‌شوند؛ متن CNC عیناً منتقل می‌شود
+            prof = _eval_profile(part.profile, ns,
+                                  f'{where}.profile', errors)
+            if prof is not None and prof.get('depth') is not None \
+                    and prof['depth'] >= T:
+                errors.append({'where': f'{where}.profile.depth',
+                               'message': f'عمق فرورفتگی ({prof["depth"]:g}) '
+                                          f'باید از ضخامت ورق ({T:g}) کمتر باشد'})
+                continue
+            cnc = None
+            if part.cnc:
+                cnc = dict(part.cnc)
+                if defaults_cache is None:
+                    defaults_cache = _defaults_ns(bp)
+                # طول مبنای فایل با «پیش‌فرض‌های سند» حل می‌شود — فایل برای
+                # اندازهٔ پایه نوشته شده؛ دیلتای سفارش = اندازهٔ سفارش − این
+                cnc['base_len'] = _ev(part.cnc.get('base'), defaults_cache,
+                                      f'{where}.cnc.base', errors)
             inst = {
                 'id': inst_id, 'part': part.id, 'i': i, 'n': n,
                 'name': name, 'role': part.role,
                 'status': status, 'origin': origin,
                 'L': L, 'Wd': Wd, 'T': T,
+                'profile': prof, 'cnc': cnc,
                 'size': [round(v, 2) for v in size],
                 'pos': [round(v, 2) for v in pos],
                 'u_hat': orient['u'], 'v_hat': orient['v'], 'n6': orient['n6'],

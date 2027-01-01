@@ -22,6 +22,7 @@ ORIGIN_CHOICES = [
     ('edit', 'ویرایش نقشه'),
     ('item_ok', 'تأیید آیتم مبهم'),
     ('rollback', 'بازگشت به نسخهٔ قبلی'),
+    ('range_fix', 'تعمیر بازهٔ پارامترهای بدنه'),
 ]
 
 STATUS_CHOICES = [

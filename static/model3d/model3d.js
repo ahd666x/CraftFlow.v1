@@ -104,6 +104,8 @@ function modelFromRecipe(data) {
     role: p.kind, name: p.name, mat: p.mat,
     // §۷ مأموریت — هندسهٔ سوراخ‌ها (محلی) + قاب تبدیل
     holes: p.holes, axes: p.axes, lwd: p.lwd,
+    // مأموریت درب: پروفایل فرورفتگی + هویت پایدار نمونه (لولا/بازشدن)
+    profile: p.profile, iid: p.iid, i: p.i,
   }));
   return { W: data.bounds.w, H: data.bounds.h, D: data.bounds.d, boxes };
 }
@@ -168,6 +170,21 @@ function draw2D(root, data, model) {
       'fill-opacity': b.role === 'door' ? 0.55 : 1,
       stroke: '#a98a5e', 'stroke-width': 1.5, rx: 4,
     }));
+    // درب فرم‌رفتگی (مأموریت درب): کادر فرورفتگی + ریل وسط در نمای ۲بعدی
+    if (b.role === 'door' && b.profile && b.profile.frame) {
+      const f = Math.min(b.profile.frame,
+                         Math.min(b.dx, b.dy) / 2 - 1);
+      if (f > 0) {
+        svg.appendChild(el('rect', {
+          x: x + f, y: y + f, width: b.dx - 2 * f, height: b.dy - 2 * f,
+          fill: 'none', stroke: '#8a6f47', 'stroke-width': 1.2, rx: 2,
+        }));
+        if (b.profile.mid) svg.appendChild(el('line', {
+          x1: x + b.dx / 2, y1: y + f, x2: x + b.dx / 2, y2: y + b.dy - f,
+          stroke: '#8a6f47', 'stroke-width': 1.2,
+        }));
+      }
+    }
   }
 
   // خطوط اندازه
@@ -452,25 +469,184 @@ async function start3D(root, data, model) {
     return geo;
   };
 
-  const fillParts = (m) => {
-    for (const mesh of [...partsG.children]) {
-      mesh.geometry.dispose();
-      partsG.remove(mesh);
+  /* ── درب (مأموریت درب فرم‌رفتگی): هندسهٔ قاب + پنل فرورفته و لولای
+     تعاملی. درب بدون پروفایل هم لولا می‌گیرد (تختهٔ ساده) — کلیک روی
+     هر درب آن را باز/بسته می‌کند؛ وضعیت به هویت نمونه (iid) سپرده
+     می‌شود تا با حرکت اسلایدرها باز نِبندد. ── */
+  const AXV = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  const doorFrameOf = (b) => {
+    const s = [b.dx, b.dy, b.dz];
+    const thin = s.indexOf(Math.min(...s));
+    if (s[thin] * 2 >= Math.max(...s)) return null;      // تخته نیست — درب نیست
+    const others = [0, 1, 2].filter((k) => k !== thin);
+    if (thin === 1) {              // درب خوابیده (کلاهک): لولا روی محور بلند
+      const a1 = s[others[0]] >= s[others[1]] ? others[0] : others[1];
+      const a2 = a1 === others[0] ? others[1] : others[0];
+      return { thin, a1, a2, A: s[a1], B: s[a2], T: s[thin] };
     }
+    return { thin, a1: thin === 0 ? 2 : 0, a2: 1,       // درب عمودی
+             A: s[thin === 0 ? 2 : 0], B: s[1], T: s[thin] };
+  };
+  const doorHingeOf = (b, fr) => {
+    const pos = [b.x, b.y, b.z];
+    pos[fr.thin] += fr.T / 2;                       // روی صفحهٔ جلو (سمت بیننده)
+    if (fr.a2 === 1) {                              // عمودی: لولا چپ/راست
+      const left = (Number(b.i || 0) % 2) === 0;     // جفت‌درب‌ها قرینه باز می‌شوند
+      pos[fr.a1] += ((left ? -1 : 1) * fr.A) / 2;
+      return { pos, axis: 'y', dir: left ? -1 : 1 };
+    }
+    pos[fr.a2] -= fr.B / 2;                         // خوابیده: لولا لبهٔ پشتی
+    return { pos, axis: fr.a1 === 0 ? 'x' : 'z', dir: fr.a1 === 0 ? -1 : 1 };
+  };
+  const doorShapeRect = (A, B, inset) => {
+    const sh = new THREE.Shape();
+    const w = u(A / 2 - inset), h = u(B / 2 - inset);
+    sh.moveTo(-w, -h); sh.lineTo(w, -h); sh.lineTo(w, h); sh.lineTo(-w, h);
+    sh.closePath();
+    return sh;
+  };
+  const scaleUv = (geo) => {
+    const uv = geo.attributes.uv;
+    if (uv) for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 25, uv.getY(i) / 25);
+  };
+  /* سوراخ‌های صورت ۵/۶ درب → مختصات صفحهٔ درب (p1,p2) با قاب u/v قطعه */
+  const doorHolePlane = (b, h) => {
+    if (!b.axes || !b.lwd) return null;
+    if (h.kind !== 'drill' || !h.through) return null;
+    if (h.face !== '5' && h.face !== '6') return null;
+    if (!(h.dia > 0)) return null;
+    const fr = b._doorFr;
+    const au = b.axes.u, av = b.axes.v;
+    const ox = (h.x - b.lwd[0] / 2), oy = (h.y - b.lwd[1] / 2);
+    const p1 = au[fr.a1] * ox + av[fr.a1] * oy;
+    const p2 = au[fr.a2] * ox + av[fr.a2] * oy;
+    return { p1, p2, r: Math.max(h.dia / 2, 1.5) };
+  };
+  const doorGeometry = (b) => {
+    /* قاب بیرونی (با سوراخ‌های ناحیهٔ قاب) + پنل فرورفته (با سوراخ‌های
+       داخل فرورفتگی) + ریل وسط اختیاری. بدون پروفایل = همان جعبه/پنل
+       سوراخ‌دار ساده — فقط داخل لولا می‌رود. مختصات شکل در «سانتی‌متر
+       صحنه» ساخته می‌شوند (u) و بعد با ماتریس قاب به جهان می‌روند. */
+    const fr = b._doorFr;
+    const A = fr.A, B = fr.B, T = fr.T;
+    if (!b.profile || !b.profile.frame) return null;   // بدون فرورفتگی
+    const f = Math.min(b.profile.frame, Math.min(A, B) / 2 - 2);
+    const depth = Math.min(b.profile.depth || 0, T - 1);
+    if (!(f > 0) || depth < 0) return null;
+    const inFrameBand = (p1, p2) =>
+      Math.abs(p1) > A / 2 - f - 0.6 || Math.abs(p2) > B / 2 - f - 0.6;
+    const holes = (b.holes || [])
+      .map((h) => doorHolePlane(b, h))
+      .filter((x) => x && Math.abs(x.p1) <= A / 2 && Math.abs(x.p2) <= B / 2);
+    const circlePath = (hp) => {
+      const p = new THREE.Path();
+      p.absarc(u(hp.p1), u(hp.p2), u(hp.r), 0, Math.PI * 2, true);
+      return p;
+    };
+    const geos = [];
+    const frameShape = doorShapeRect(A, B, 0);
+    const inner = new THREE.Path();
+    const iw = u(A / 2 - f), ih = u(B / 2 - f);
+    inner.moveTo(-iw, -ih); inner.lineTo(iw, -ih); inner.lineTo(iw, ih);
+    inner.lineTo(-iw, ih); inner.closePath();
+    frameShape.holes.push(inner);
+    for (const hp of holes.filter((hp2) => inFrameBand(hp2.p1, hp2.p2))) {
+      frameShape.holes.push(circlePath(hp));
+    }
+    const frameGeo = new THREE.ExtrudeGeometry(frameShape, {
+      depth: u(T), bevelEnabled: false, curveSegments: 18 });
+    frameGeo.translate(0, 0, u(-T / 2));
+    scaleUv(frameGeo);
+    geos.push(frameGeo);
+    if (T - depth > 0.5) {                           // پنل فرورفته
+      const panelShape = doorShapeRect(A, B, f);
+      for (const hp of holes.filter((hp2) => !inFrameBand(hp2.p1, hp2.p2))) {
+        panelShape.holes.push(circlePath(hp));
+      }
+      const panelGeo = new THREE.ExtrudeGeometry(panelShape, {
+        depth: u(T - depth), bevelEnabled: false, curveSegments: 18 });
+      panelGeo.translate(0, 0, u(-T / 2));
+      scaleUv(panelGeo);
+      geos.push(panelGeo);
+    }
+    if (b.profile.mid > 0 && B - 2 * f > b.profile.mid) {   // ریل وسط
+      const midGeo = new THREE.BoxGeometry(u(A - 2 * f), u(b.profile.mid), u(depth));
+      const mc = new THREE.Vector3(0, 0, u(T / 2 - depth / 2));
+      midGeo.translate(mc.x, mc.y, mc.z);
+      geos.push(midGeo);
+    }
+    // چرخش از فضای شکل (x→a1، y→a2، z→thin) به جهان
+    const M = new THREE.Matrix4().makeBasis(
+      new THREE.Vector3(...AXV[fr.a1]), new THREE.Vector3(...AXV[fr.a2]),
+      new THREE.Vector3(...AXV[fr.thin]));
+    for (const g of geos) g.applyMatrix4(M);
+    return geos;
+  };
+  const doors = [];
+  const doorState = root._m3dDoorState || (root._m3dDoorState = {});
+
+  const fillParts = (m) => {
+    for (const obj of [...partsG.children]) {
+      if (obj.traverse) obj.traverse((o) => {
+        if (o.isMesh && o.geometry) o.geometry.dispose();
+      });
+      partsG.remove(obj);
+    }
+    doors.length = 0;
     let nRealHolePanels = 0;
+    let nDoors = 0;
     for (const b of m.boxes) {
-      const holeGeo = panelWithHoles(b);
-      if (holeGeo) nRealHolePanels++;
-      const geo = holeGeo || new THREE.BoxGeometry(u(b.dx), u(b.dy), u(b.dz));
-      const mesh = new THREE.Mesh(geo, b.role === 'slide' ? metalMat : materialFor(b.role, b.mat));
-      mesh.position.set(u(b.x), u(b.y), u(b.z));
-      if (!holeGeo && b.rot && (b.rot[0] || b.rot[1] || b.rot[2])) mesh.rotation.set(...b.rot);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      partsG.add(mesh);
+      // درب: لولای تعاملی — قاب فرورفته/جعبهٔ ساده، هر دو داخل پیوت
+      const fr = b.role === 'door' ? doorFrameOf(b) : null;
+      let host = partsG, pivot = null, hinge = null, idx = null;
+      if (fr) {
+        nDoors++;
+        hinge = doorHingeOf(b, fr);
+        b._doorFr = fr;
+        pivot = new THREE.Group();
+        pivot.position.set(u(hinge.pos[0]), u(hinge.pos[1]), u(hinge.pos[2]));
+        idx = doors.length;
+        const iid = b.iid || (b.part || b.name);
+        const swing = 1.12;                     // ≈ ۶۴ درجه — بازِ طبیعی
+        doors.push({ pivot, axis: hinge.axis, dir: hinge.dir, swing,
+                     angle: 0, target: doorState[iid] ? swing : 0, iid });
+        pivot.userData.doorIdx = idx;
+        partsG.add(pivot);
+        host = pivot;
+      }
+      const profGeos = fr ? doorGeometry(b) : null;
+      if (profGeos) {
+        for (const g of profGeos) {
+          const mesh = new THREE.Mesh(g, materialFor(b.role, b.mat));
+          mesh.userData.doorIdx = idx;
+          mesh.position.set(u(b.x) - u(hinge.pos[0]), u(b.y) - u(hinge.pos[1]),
+                            u(b.z) - u(hinge.pos[2]));
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          host.add(mesh);
+        }
+      } else {
+        const holeGeo = panelWithHoles(b);
+        if (holeGeo) nRealHolePanels++;
+        const geo = holeGeo || new THREE.BoxGeometry(u(b.dx), u(b.dy), u(b.dz));
+        const mesh = new THREE.Mesh(geo, b.role === 'slide' ? metalMat : materialFor(b.role, b.mat));
+        mesh.position.set(u(b.x) - (pivot ? u(hinge.pos[0]) : 0),
+                         u(b.y) - (pivot ? u(hinge.pos[1]) : 0),
+                         u(b.z) - (pivot ? u(hinge.pos[2]) : 0));
+        if (pivot) mesh.userData.doorIdx = idx;
+        if (!holeGeo && b.rot && (b.rot[0] || b.rot[1] || b.rot[2])) mesh.rotation.set(...b.rot);
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        host.add(mesh);
+      }
     }
     // قابلیت‌دیدگی QA (بدون منطق نمایشی): چند پنل حفرهٔ عبوریِ واقعی دارند
     root.dataset.m3dRealHoles = String(nRealHolePanels);
+    root.dataset.m3dDoors = String(nDoors);
+    const hintEl = root.querySelector('.m3d-hint');
+    if (hintEl && nDoors) {
+      hintEl.textContent = 'برای چرخش بکشید · روی درب کلیک کنید تا باز شود';
+    }
   };
 
   const fillDims = (w, h, d) => {
@@ -580,6 +756,64 @@ async function start3D(root, data, model) {
     tween = { t0: performance.now(), fromP: camera.position.clone(), fromT: controls.target.clone() };
   };
 
+  /* ── تعامل درب (مأموریت درب): کلیک = باز/بسته؛ هاور = اشاره‌گر ──
+     کلیک از درگ orbit جدا می‌شود (جابه‌جایی > ۶px = درگ). */
+  const raycaster = new THREE.Raycaster();
+  const ndcOf = (e) => {
+    const r = renderer.domElement.getBoundingClientRect();
+    return new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1,
+                             -((e.clientY - r.top) / r.height) * 2 + 1);
+  };
+  const doorIdxAt = (e) => {
+    raycaster.setFromCamera(ndcOf(e), camera);
+    const hits = raycaster.intersectObjects(partsG.children, true);
+    for (const h of hits) {
+      let o = h.object;
+      while (o) {
+        if (o.userData && o.userData.doorIdx !== undefined) return o.userData.doorIdx;
+        o = o.parent;
+      }
+    }
+    return null;
+  };
+  const toggleDoor = (idx) => {
+    const d = doors[idx];
+    if (!d) return;
+    doorState[d.iid] = !doorState[d.iid];
+    d.target = doorState[d.iid] ? d.swing : 0;
+    needsRender = true;
+  };
+  let downAt = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    downAt = [e.clientX, e.clientY];
+  });
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!downAt) return;
+    const moved = Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]);
+    downAt = null;
+    if (moved > 6) return;              // درگِ دوربین بود، نه کلیک
+    const idx = doorIdxAt(e);
+    if (idx !== null) toggleDoor(idx);
+  });
+  renderer.domElement.addEventListener('pointermove', (e) => {
+    if (!doors.length) return;
+    const idx = doorIdxAt(e);
+    renderer.domElement.style.cursor = idx !== null ? 'pointer' : '';
+  });
+  /* قلاب راستی‌آزمایی E2E/اشکال‌زدایی (همان الگوی __geoEditor): پرتاب
+     پرتو از مختصات صفحه و وضعیت درب‌ها — بدون هیچ منطق نمایشی */
+  root._m3dDoorRayAt = (x, y) => doorIdxAt({ clientX: x, clientY: y });
+  root._m3dDoorsInfo = () => doors.map((d) => ({
+    iid: d.iid, angle: d.angle, target: d.target, axis: d.axis, dir: d.dir,
+    meshes: d.pivot.children.length, visible: d.pivot.visible,
+    pos: d.pivot.position.toArray().map((v) => Math.round(v * 10)),
+    box: (() => {
+      const b = new THREE.Box3().setFromObject(d.pivot);
+      return [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z]
+        .map((v) => Math.round(v * 10));
+    })(),
+  }));
+
   const sizeIt = () => {
     const r = host.getBoundingClientRect();
     if (!r.width || !r.height) return;
@@ -616,6 +850,15 @@ async function start3D(root, data, model) {
       controls.target.lerpVectors(tween.fromT, CAM0.tgt, e);
       if (k >= 1) tween = null;
       needsRender = true;
+    }
+    // انیمیشن درب‌ها — باز/بسته با میرایی نرم تا نقطهٔ هدف
+    for (const d of doors) {
+      const gap = d.target - d.angle;
+      if (Math.abs(gap) > 0.0015) {
+        d.angle += gap * 0.11;
+        d.pivot.rotation[d.axis] = d.angle * d.dir;
+        needsRender = true;
+      }
     }
     controls.update();
     if (needsRender) { renderer.render(scene, camera); needsRender = false; }

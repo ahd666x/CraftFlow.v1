@@ -134,6 +134,13 @@ class Part:
     orient: dict | None = None        # {'u','v','n6'} بردارهای واحد محورها
     instances: list = field(default_factory=list)   # [Instance] — v2
     source: dict = field(default_factory=dict)   # {'kind':'scx'|'bom', 'file', 'sha256'}
+    # درب فرم‌رفتگی (مأموریت درب): قاب + پنل فرورفته — اعداد یا عبارت
+    # از پارامترها. kind='recess': frame پهنای قاب، depth عمق فرورفتگی،
+    # mid پهنای ریل وسط (اختیاری، 0 = بدون ریل).
+    profile: dict = field(default_factory=dict)
+    # برنامهٔ CNC قطعه (پارامتریک): متن G-code + محور طول فایل و طول
+    # مبنای آن. در سفارش با cnc_resizer به اندازهٔ جدید کشیده می‌شود.
+    cnc: dict = field(default_factory=dict)
     barcode: str = ''
     bom_part_id: int | None = None
     bom_row_id: int | None = None
@@ -216,6 +223,10 @@ class Blueprint:
             'bom_part_id': q.bom_part_id, 'bom_row_id': q.bom_row_id,
             'status': q.status, 'origin': q.origin,
         }
+        if q.profile:
+            out['profile'] = dict(q.profile)
+        if q.cnc:
+            out['cnc'] = dict(q.cnc)
         if q.instances:
             # v2: شمار نمونه‌ها = خود instances[]؛ qty مفهوم v1 است و
             # نمی‌شود تا ابهام پارس مجدد نویسد — لنگر/جهت‌گیری هم مالِ

@@ -38,6 +38,12 @@ HOLE_K_RE = re.compile(r'^[a-z][a-z0-9_]{0,31}$')
 ROLES = {'panel_v', 'bottom', 'top', 'shelf', 'post', 'back_rail', 'door',
          'drawer_front', 'drawer_box', 'back', 'part'}
 HOLE_KINDS = {'drill', 'pocket', 'groove'}
+
+# درب فرم‌رفتگی (مأموریت درب): kind + فیلدهای عدد/عبارت
+PROFILE_KINDS = {'recess'}
+# برنامهٔ CNC پارامتریک قطعه — محور «طول فایل» روی کدام بُعد محلی است
+CNC_AXES = {'L', 'Wd'}
+CNC_MAX_TEXT = 2 * 1024 * 1024     # همان سقف cnc_resizer
 FACES = {'1', '2', '3', '4', '5', '6'}
 RULES = {'fixed', 'edge', 'param', 'part_ref', 'joint'}
 EDGE_FACES = {'1', '2', '3', '4'}     # لبه‌ها: 4=u=0، 3=u=L، 2=v=0، 1=v=Wd
@@ -510,6 +516,89 @@ def _parse_instances(raw, part, param_names, errors, seen_iids):
     return out
 
 
+# ── پروفایل درب و برنامهٔ CNC (مأموریت درب فرم‌رفتگی) ──────────────────
+def _parse_profile(raw, pid, param_names, errors):
+    """پروفایل درب فرم‌رفتگی → dict یا {}.
+
+    {'kind':'recess', 'frame': عدد|عبارت, 'depth': عدد|عبارت,
+     'mid': عدد|عبارت (اختیاری — ریل وسط)}
+    مقادیر در solve با پارامترها ارزیابی می‌شوند؛ این‌جا فقط صیغه/ارجاع."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        _err(errors, f'parts[{pid}].profile', 'پروفایل باید آبجکت باشد')
+        return {}
+    kind = raw.get('kind')
+    if kind not in PROFILE_KINDS:
+        _err(errors, f'parts[{pid}].profile.kind',
+             'نوع پروفایل فقط recess است (درب قاب + پنل فرورفته)')
+        return {}
+    allowed = param_names | RESERVED_NAMES
+    out = {'kind': kind}
+    missing = False
+    for f in ('frame', 'depth'):
+        v = _num_or_expr(raw.get(f), f'parts[{pid}].profile.{f}', errors)
+        if v is None:
+            missing = True
+            continue
+        _check_names(v, allowed, f'parts[{pid}].profile.{f}', errors)
+        out[f] = v
+    if missing:
+        return {}
+    mid = raw.get('mid')
+    if mid is not None:
+        v = _num_or_expr(mid, f'parts[{pid}].profile.mid', errors,
+                         required=False)
+        if v is not None:
+            _check_names(v, allowed, f'parts[{pid}].profile.mid', errors)
+            out['mid'] = v
+    return out
+
+
+def _parse_cnc(raw, pid, param_names, errors):
+    """برنامهٔ CNC پارامتریک قطعه → dict یا {}.
+
+    {'text': G-code, 'axis': 'L'|'Wd' (بعد محلی که محور Y فایل است),
+     'base': عدد|عبارت (طول مبنای فایل), 'dia': قطر فرز پیش‌فرض}
+    متن در سند ذخیره می‌شود (خودکفا و نسخه‌دار)؛ در سفارش با موتور
+    cnc_resizer به اندازهٔ جدید کشیده می‌شود."""
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        _err(errors, f'parts[{pid}].cnc', 'برنامهٔ CNC باید آبجکت باشد')
+        return {}
+    text = raw.get('text')
+    if not isinstance(text, str) or not text.strip():
+        _err(errors, f'parts[{pid}].cnc.text', 'متن G-code الزامی است')
+        return {}
+    if len(text) > CNC_MAX_TEXT:
+        _err(errors, f'parts[{pid}].cnc.text',
+             f'برنامهٔ CNC بیش از {CNC_MAX_TEXT // 1024} کیلوبایت است')
+        return {}
+    if not re.search(r'G[0-3](?!\d)', text):
+        _err(errors, f'parts[{pid}].cnc.text',
+             'متن شبیه G-code نیست (فرمان G0/G1/G2/G3 پیدا نشد)')
+        return {}
+    axis = raw.get('axis', 'Wd')
+    if axis not in CNC_AXES:
+        _err(errors, f'parts[{pid}].cnc.axis',
+             'محور طول فایل باید L یا Wd (بُعد محلی قطعه) باشد')
+        axis = 'Wd'
+    allowed = param_names | RESERVED_NAMES
+    base = _num_or_expr(raw.get('base'), f'parts[{pid}].cnc.base', errors)
+    if base is None:
+        return {}
+    _check_names(base, allowed, f'parts[{pid}].cnc.base', errors)
+    out = {'text': text, 'axis': axis, 'base': base}
+    dia = raw.get('dia')
+    if dia is not None:
+        v = _num_or_expr(dia, f'parts[{pid}].cnc.dia', errors, required=False)
+        if v is not None:
+            _check_names(v, allowed, f'parts[{pid}].cnc.dia', errors)
+            out['dia'] = v
+    return out
+
+
 # ── قطعه‌ها ──────────────────────────────────────────────────────────
 def _parse_parts(raw, param_names, errors, seen_iids):
     if raw is None:
@@ -607,6 +696,10 @@ def _parse_parts(raw, param_names, errors, seen_iids):
         if src.get('kind') not in ('scx', 'bom'):
             src = {'kind': 'bom'}
         part.source = src
+        # درب فرم‌رفتگی + برنامهٔ CNC (مأموریت درب)
+        part.profile = _parse_profile(q.get('profile'), pid, param_names,
+                                      errors)
+        part.cnc = _parse_cnc(q.get('cnc'), pid, param_names, errors)
         bc = q.get('barcode') if isinstance(q.get('barcode'), str) else ''
         part.barcode = bc
         for f in ('bom_part_id', 'bom_row_id'):

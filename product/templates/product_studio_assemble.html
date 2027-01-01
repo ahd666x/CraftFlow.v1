@@ -792,7 +792,7 @@ function geoApproveSubmit(form) {
 <script type="importmap">
 { "imports": { "three": "/static/model3d/three.module.min.js", "three/addons/": "/static/model3d/addons/" } }
 </script>
-<script type="module" src="{% static 'model3d/model3d.js' %}?v=44"></script>
+<script type="module" src="{% static 'model3d/model3d.js' %}?v=50"></script>
 {% if drill_payload %}
 <script>
   window.__DRILL_PID__ = {{ product.id }};
@@ -1114,7 +1114,7 @@ function geoApproveSubmit(form) {
 </script>
 <script type="module" src="{% static 'model3d/drillstudio.js' %}?v=11"></script>
 {% if geometry_mode %}
-<script type="module" src="{% static 'model3d/geoeditor.js' %}?v=12"></script>
+<script type="module" src="{% static 'model3d/geoeditor.js' %}?v=13"></script>
 <script type="module" src="{% static 'model3d/geoimport.js' %}?v=1"></script>
 {% endif %}
 <script>

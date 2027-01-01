@@ -667,3 +667,119 @@ def blueprint_from_analysis(an, sha256_map=None, bom_row_map=None,
         'meta': {'bootstrap': report},
     }
     return doc, report
+
+
+# ── تعمیر بازهٔ پارامترهای بدنه در اسناد موجود (r90 — «باز هم انتشار
+# پیدا نمی‌کند») ────────────────────────────────────────────────────────
+# اصلاح r88 بازهٔ ایمن را فقط برای بوت‌استرپ‌های «تازه» ساخت؛ پیش‌نویس‌های
+# قدیمی (مثل نسخهٔ ۴۵ کاربر با min=100/max=8000) همچنان در گرهٔ مرزی r87
+# گیر می‌کنند — کمد واقعی در W=100 حل نمی‌شود. این تابع همان منطق
+# _safe_ranges را برای سند موجود اجرا می‌کند: کمینهٔ هر بعدِ بدنه را تا
+# «نیازِ واقعی سند» بالا می‌برد (سوراخ/بُعد قطعه در همان راستا) و بیشینه
+# را فقط در صورت بی‌اعتباری باز می‌کند. بازه هیچ‌وقت تنگ‌تر نمی‌شود —
+# تصمیم طراح برای دامنهٔ کوچکتر محترم است؛ فقط دامنهٔ ناممکن اصلاح می‌شود.
+def repair_body_param_ranges(doc):
+    """بازهٔ پارامترهای W/H/D سند موجود → (سندِ تعمیرشده، فهرست تغییرات).
+
+    خروجی (None, []) یعنی چیزی برای تعمیر نیست (بازه‌ها از قبل سالم‌اند).
+    تغییری روی ورودی اعمال نمی‌شود — یک کپی تازه برگردانده می‌شود."""
+    import copy
+    import math as _m
+
+    parts = doc.get('parts') or []
+    if not parts:
+        return None, []
+    # نیاز هر بعدِ بدنه از خود سند: جهت‌گیری یا سطح قطعه (v1) یا نمونه‌ها
+    # (v2) + سوراخ‌های خام همان سطح. سوراخ‌های نمونه (extra_holes) هم
+    # محلی‌اند و همین‌جا دیده می‌شوند. قطعهٔ side-anchored بدون orient
+    # صریح، همان جهت‌گیری پیش‌فرض solve را دارد (_SIDE_ORIENT). قطعهٔ
+    # loose بیرون بدنه می‌نشیند (loose_cursor) — در نیازِ ابعاد حساب نیست.
+    def _orients_of(p):
+        kind = (p.get('anchor') or {}).get('kind')
+        if kind == 'loose' and not p.get('instances'):
+            return []
+        if p.get('instances'):
+            out = [it.get('orient') for it in p['instances'] if it.get('orient')]
+        else:
+            out = [p.get('orient')] if p.get('orient') else []
+        if out:
+            return out
+        if kind == 'side':
+            from .solve import _SIDE_ORIENT
+            o = _SIDE_ORIENT.get((p.get('anchor') or {}).get('side'))
+            return [o] if o else []
+        return []
+
+    def _dim_axis(uv):
+        return max(range(3), key=lambda i: abs(uv[i])) if any(uv) else None
+
+    needs = {'W': None, 'H': None, 'D': None}
+    for p in parts:
+        holes = list(p.get('holes') or [])
+        for it in p.get('instances') or []:
+            holes += list(it.get('extra_holes') or [])
+        for orient in _orients_of(p):
+            u = orient.get('u') or [0, 0, 0]
+            v = orient.get('v') or [0, 0, 0]
+            L_ax, Wd_ax = _dim_axis(u), _dim_axis(v)
+            for h in holes:
+                for fld, ax in (('x', L_ax), ('y', Wd_ax)):
+                    if ax is None:
+                        continue
+                    try:
+                        val = float(h.get(fld))
+                    except (TypeError, ValueError):
+                        continue
+                    key = ('W', 'H', 'D')[ax]
+                    needs[key] = max(needs[key] or 0, val)
+            sz = p.get('size') or {}
+            for fld, ax in (('L', L_ax), ('Wd', Wd_ax)):
+                if ax is None:
+                    continue
+                try:
+                    val = float(sz.get(fld))
+                except (TypeError, ValueError):
+                    continue
+                key = ('W', 'H', 'D')[ax]
+                needs[key] = max(needs[key] or 0, val)
+
+    changes = []
+    new_doc = copy.deepcopy(doc)
+    for prm in new_doc.get('params') or []:
+        body = prm.get('body')
+        if not body or body not in needs:
+            continue
+        try:
+            cur = float(prm.get('expr'))
+            cur_min = float(prm.get('min'))
+            cur_max = float(prm.get('max'))
+        except (TypeError, ValueError):
+            continue                     # عبارتی/غیرعددی — دست نمی‌زنیم
+        need = needs.get(body)
+        # همان فرمول r88: نیاز واقعی + ۴۰٪ حاشیه، نه بیشتر از اندازهٔ فعلی
+        lo = None
+        if need is not None and need > 0:
+            lo = max(need * 1.4, cur * 0.5)
+            lo = _m.ceil(lo / 10.0) * 10
+            lo = min(lo, cur)
+        if not lo or lo <= 0:
+            lo = max(100.0, _m.ceil(cur * 0.6 / 10.0) * 10)
+        hi = _m.ceil(max(cur * 2.0, cur + 600.0) / 10.0) * 10
+        hi = min(hi, 8000)
+        # فقط «باز کردن» دامنهٔ ناممکن: کمینه را بالا می‌بریم اگر سند در
+        # کمینهٔ فعلی حل نمی‌شود؛ بیشینه فقط اگر از اندازهٔ فعلی کوچکتر
+        # است (دامنهٔ بی‌معنا) باز می‌شود. بازهٔ سالم طراح دست‌نخورده می‌ماند.
+        new_min = int(max(cur_min, lo)) if cur_min < lo else cur_min
+        new_max = int(max(cur_max, max(hi, new_min + 100))) \
+            if cur_max < cur else max(cur_max, new_min + 100)
+        if (new_min, new_max) != (cur_min, cur_max):
+            changes.append({
+                'param': prm.get('key'), 'body': body,
+                'was': [cur_min, cur_max], 'now': [new_min, new_max],
+                'need': round(need, 1) if need else None,
+            })
+            prm['min'] = new_min
+            prm['max'] = new_max
+    if not changes:
+        return None, []
+    return new_doc, changes

@@ -62,6 +62,9 @@ def build_blueprint_payload(product, solved: dict, revision,
             'axes': {'u': it['u_hat'], 'v': it['v_hat'], 'n6': it['n6']},
             'lwd': [it['L'], it['Wd'], it['T']],
             'holes': holes,
+            # درب فرم‌رفتگی (مأموریت درب): فقط اعداد حل‌شده برای رندر
+            # مشتری — متن CNC تولیدی هرگز به فروشگاه نمی‌رود.
+            'profile': it.get('profile') or None,
         })
         legend[it['role']] = legend.get(it['role'], 0) + 1
         dims = sorted((it['size'][0], it['size'][1], it['size'][2]))

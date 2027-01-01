@@ -70,6 +70,50 @@ def _holes_local(inst: dict, joint_side: dict, solved: dict):
     return holes
 
 
+def _resize_cnc(inst: dict):
+    """برنامهٔ CNC قطعه را به اندازهٔ حل‌شده کشیدن (مأموریت درب).
+
+    موتور cnc_resizer فقط محور Y (طول) فایل را جابه‌جا می‌کند؛ دیلتا =
+    بُعد محلی حل‌شده منهای طول مبنای فایل. خروجی: (متن, گزارش) —
+    شکست هرگز بقیهٔ فایل‌های سفارش را نمی‌بندد؛ صادقانه گزارش می‌شود."""
+    cnc = inst.get('cnc') or {}
+    text = cnc.get('text') or ''
+    if not text:
+        return None, None
+    base = cnc.get('base_len')
+    try:
+        base = float(base)
+    except (TypeError, ValueError):
+        return None, {'part': inst['id'], 'ok': False,
+                      'error': 'طول مبنای فایل CNC حل نشد'}
+    axis = cnc.get('axis') or 'Wd'
+    new_len = inst['Wd'] if axis == 'Wd' else inst['L']
+    delta = float(new_len) - base
+    try:
+        from cnc_resizer.core import process as cnc_process
+        params = {'mode': 'equal', 'delta': delta, 'symmetric': True}
+        if cnc.get('dia') is not None:
+            params['tool_dia'] = cnc['dia']
+        result = cnc_process(text, params)
+    except Exception as exc:            # CncError و غیره — گزارش صادقانه
+        return None, {'part': inst['id'], 'ok': False,
+                      'error': f'موتور تغییر اندازهٔ CNC نپذیرفت: {exc}',
+                      'delta': round(delta, 2)}
+    if not result.get('resizable'):
+        return None, {'part': inst['id'], 'ok': False,
+                      'error': 'فایل CNC فقط قابل نمایش است؛ برای تغییر '
+                               'اندازه قواعد feature لازم دارد',
+                      'delta': round(delta, 2)}
+    return (result.get('cnc_text') or text), {
+        'part': inst['id'], 'ok': True,
+        'delta': round(delta, 2),
+        'axis': axis, 'base': round(base, 2), 'new': round(float(new_len), 2),
+        'length_before': result.get('length_before'),
+        'length_after': result.get('length_after'),
+        'finished_length_after': result.get('finished_length_after'),
+    }
+
+
 def machine_files(solved: dict, revision, materials_map=None,
                   label: str = ''):
     """خروجی solve → (فایل‌ها، مانیفست). solved باید ok باشد.
@@ -82,6 +126,7 @@ def machine_files(solved: dict, revision, materials_map=None,
     panels_manifest = {}
     cut_groups = {}          # نام متریال → [(ln, wd, name, code)]
     dims_counter = {}        # (L,Wd) → شمارندهٔ فایل (شناسهٔ یکتا)
+    cnc_report = []          # مأموریت درب: وضعیت هر برنامهٔ CNC
 
     for inst in solved['instances']:
         L, Wd, T = inst['L'], inst['Wd'], inst['T']
@@ -93,19 +138,33 @@ def machine_files(solved: dict, revision, materials_map=None,
                                holes=[_hole_ns(h) for h in inst['holes']])
         ident = panel_id(shim, fid, idx)
         files[f'{ident}.scx'] = panel_scx(shim, fid, idx)
+        # مأموریت درب: برنامهٔ CNC پارامتریک همین قطعه — به اندازهٔ
+        # سفارش کشیده می‌شود؛ شکست فقط گزارش می‌شود (بقیهٔ فایل‌ها سالم)
+        if inst.get('cnc'):
+            cnc_text, rep = _resize_cnc(inst)
+            if rep:
+                cnc_report.append(rep)
+            if cnc_text is not None:
+                files[f'{ident}.cnc'] = cnc_text
+                inst = dict(inst, cnc_file=f'{ident}.cnc')
         mat = materials_map.get(inst.get('bom_part_id')) \
             or (_MAT_DEFAULT_THICK if T > 6 else _MAT_DEFAULT_THIN)
         cut_groups.setdefault(mat, []).append((L, Wd, inst['name'], ident))
         # r71 (ایراد ممیزی ۶): کلید مانیفست = شناسهٔ پایدار نمونه، نه نام
         # نمایشی — قطعه‌های چندنمونه‌ای با نام همسان دیگر داده را بازنویسی
         # نمی‌کنند (اثبات ممیزی: qty=2 → یک ورودی به‌جای دو)
-        panels_manifest[inst['id']] = {
+        entry = {
             'id': inst['id'], 'name': inst['name'],
             'part': inst['part'], 'length': L, 'width': Wd, 'thickness': T,
             'holes': len(inst['holes']), 'file': ident,
             'barcode': ident, 'role': inst['role'],
             'bom_part_id': inst.get('bom_part_id'),
         }
+        if inst.get('profile'):
+            entry['profile'] = inst['profile']
+        if inst.get('cnc_file'):
+            entry['cnc'] = inst['cnc_file']
+        panels_manifest[inst['id']] = entry
     for mat, items in sorted(cut_groups.items()):
         files[f'{mat}.CUT'] = cut_xml(items, mat)
 
@@ -140,6 +199,8 @@ def machine_files(solved: dict, revision, materials_map=None,
         'overridden': False,
         'warnings': solved.get('warnings', []),
     }
+    if cnc_report:
+        manifest['cnc'] = cnc_report
     if label:
         manifest['product'] = label
     return files, manifest

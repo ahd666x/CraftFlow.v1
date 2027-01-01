@@ -218,6 +218,37 @@ def approve_revision(product, rev=None, user=None,
             + '؛ '.join(e['message'] for e in own_errs[:5]))
     errors, (parts, joints, holes) = unapproved_items(rev)
     extremes = check_blueprint_extremes(rev.data, values=res['params'])
+    # ── r90 (تعمیر خودکار بازهٔ قدیمی): اصلاح r88 فقط بوت‌استرپ تازه را
+    # پوشش می‌داد؛ پیش‌نویس‌های موجود با min=100 هاردکدِ قدیم همچنان در
+    # گرهٔ مرزی می‌مانند و کاربر بی‌راهنما رها می‌شود («باز هم انتشار پیدا
+    # نمی‌کند»). بازهٔ ناممکن پیش از رد، از نیازهای خود سند تعمیر و به‌صورت
+    # بازنگری صریح (origin=range_fix) ثبت می‌شود — زنجیرهٔ ممیزی سالم؛ اگر
+    # تعمیر گره را باز نکرد، همان پیام صادقانهٔ قبل برقرار است.
+    range_note = ''
+    if extremes and not override_reason:
+        from .core.assemble import repair_body_param_ranges
+        repaired_doc, changes = repair_body_param_ranges(rev.data)
+        if repaired_doc is not None:
+            from .core.solve import solve as _solve
+            if _solve(repaired_doc)['ok'] \
+                    and not check_blueprint_extremes(repaired_doc,
+                                                    values=res['params']):
+                old_rev = rev
+                rev = GeometryRevision.objects.create(
+                    definition=defn, number=_next_number(defn),
+                    schema_version=old_rev.schema_version,
+                    data=repaired_doc, origin='range_fix', parent=old_rev,
+                    created_by=user)
+                draft_fixed = False
+                if defn.draft_id == old_rev.pk:
+                    # پیش‌نویس هم روی نسخهٔ تعمیرشده می‌مانَد تا ویرایش بعدی
+                    # دوباره از بازهٔ قدیمی شروع نشود
+                    defn.draft = rev
+                    draft_fixed = True
+                extremes = []
+                range_note = 'بازهٔ پارامترهای بدنه تعمیر شد: ' + '، '.join(
+                    f'{c["param"]}: {c["was"][0]}–{c["was"][1]}'
+                    f' ← {c["now"][0]}–{c["now"][1]}' for c in changes)
     if (errors or extremes) and not override_reason:
         head = ('تأیید ممکن نیست؛ این نسخه هنوز '
                 f'{len(parts)} قطعه، {len(joints)} اتصال و '
@@ -231,11 +262,14 @@ def approve_revision(product, rev=None, user=None,
         raise RevisionError(head + '؛ '.join(extremes[:4]))
     defn.approved = rev
     defn.status = 'approved'
-    defn.save(update_fields=['approved', 'status', 'updated_at'])
+    if range_note and draft_fixed:
+        defn.save(update_fields=['approved', 'status', 'draft', 'updated_at'])
+    else:
+        defn.save(update_fields=['approved', 'status', 'updated_at'])
     _log_event(defn, 'approve_override' if ((errors or extremes)
                                             and override_reason)
                else 'approve', rev=rev, user=user,
-               note=override_reason or '')
+               note=override_reason or range_note)
     return rev
 
 
